@@ -27,8 +27,8 @@ Before you start implementing, you must, in order:
 
 1. Lay out the approaches in a message of their own, and have your
    human partner pick one (see Lay out the approaches).
-2. Write the design doc, short or full (see Size the Work).
-3. Get their approval of that doc.
+2. Write the short or full design in the existing issue or owning document (see Size the Work).
+3. Get their approval of that design.
 4. Return the agreed decisions to [Specify](../rill-specify/SKILL.md) before planning.
 
 If nothing is open when you write your first message and there's one
@@ -73,7 +73,7 @@ Move the work forward, with one of these:
   sensible way: end with the short design itself (the approach, a line on
   why the others don't fit, and the design in a few lines) and ask them
   to approve it. Their approval covers the approach and the design: write
-  the short design doc as approved and go on to the plan.
+  the approved short design in its owning record and return to Specify.
   Specs are often incomplete, so confirm before you build on one.
 - **They haven't:** one open question, in their own terms, about the
   biggest thing their request leaves unsettled. Say why you're asking:

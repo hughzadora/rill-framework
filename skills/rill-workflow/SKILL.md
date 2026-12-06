@@ -10,7 +10,7 @@ Load [rill](../rill/SKILL.md) for engineering principles. Use this map to choose
 ## Choose the entry path
 
 - One obvious, low-risk change: use [rill-quick-change](../rill-quick-change/SKILL.md) directly. Do not produce a prototype, design, or lifecycle checklist for a routine fix.
-- Bounded defect or behavior-preserving maintenance: reproduce or establish a baseline, then use only the parts of [Validate](../rill-validate/SKILL.md) needed to prove the fix or refactor. Do not restart product discovery unless the approved behavior needs to change.
+- Bounded defect or behavior-preserving maintenance: reproduce it or establish a baseline, make the focused fix or refactor, then use only the parts of [Validate](../rill-validate/SKILL.md) needed to prove the result. Do not restart discovery unless the approved behavior needs to change.
 - Existing-product replacement or major restructuring: use [rill-migration](../rill-migration/SKILL.md) for inventory, disposition, and rollback readiness, then enter this map with the recorded evidence. A skill reorganization or ordinary refactor with no product replacement does not require migration.
 - Standalone portal work: use [Deliver](../rill-deliver/SKILL.md) in portal mode; a read-only audit does not need a development branch.
 
