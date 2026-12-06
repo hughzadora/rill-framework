@@ -29,7 +29,7 @@ Before you start implementing, you must, in order:
    human partner pick one (see Lay out the approaches).
 2. Write the design doc, short or full (see Size the Work).
 3. Get their approval of that doc.
-4. Carry the agreed design into the native Spec Kit feature and plan, or the project's `docs/designs/` document path when Spec Kit is not configured.
+4. Return the agreed decisions to [Specify](../rill-specify/SKILL.md) before planning.
 
 If nothing is open when you write your first message and there's one
 sensible way, steps 1 to 3 happen in that message (see Your First
@@ -103,8 +103,10 @@ neither the request nor the project answers it. Otherwise, state your
 call and your reason as a proposal they can correct, and move the work
 forward. Process steps are always your calls: writing things up, where
 files go, looking further, how to show something. Do them and say so.
-Ask one at a time. Use plain language, pitched just a little above where
-your human partner is. Match their vocabulary; never use process jargon.
+Ask one at a time. For concrete decisions, use the host's native decision
+form when available; otherwise ask one directly. Use plain language,
+pitched just a little above where your human partner is. Match their
+vocabulary; never use process jargon.
 You never need to quote this skill to your human partner.
 
 Be clear and concise. Lead with what matters. Avoid jargon. When you
@@ -242,7 +244,7 @@ For a small change, the short design covers the same points in a line
 or two each and goes straight to your human partner, without the
 builder check.
 
-**Where it goes:** If the project has a native Spec Kit feature, record the design there. Start a new feature with `/speckit.specify`, clarify unresolved requirements with `/speckit.clarify`, and proceed with `/speckit.plan` once requirements are settled. If Spec Kit is not configured, record a substantive design in `docs/designs/YYYY-MM-DD-<topic>-design.md`. Use the project's native shorter path for small, low-risk work. The user's approved scope and choice of location govern.
+**Where it goes:** Record agreed decisions in the existing issue and, when they change product structure, in the authoritative product Markdown. Use the [workflow's Spec Kit rule](../rill-workflow/SKILL.md#sdd-stage-map); do not start a separate design tree.
 
 **Builder check** (for a project): If the host supports an authorized fresh reviewer, ask them to read the design against the repository and identify unresolved choices that would materially change implementation. Otherwise read it as that builder yourself and record the review limitation. Sort the questions into three piles:
 
@@ -271,7 +273,7 @@ and the gate goes with it. A spike they said yes to may be built; it
 stays labeled throwaway, and keeping what it produced is a new request
 that comes back through this gate.
 
-After the design doc is approved, continue with the native Spec Kit plan when available; otherwise use the project's native planning workflow.
+After approval, complete any applicable [Specify](../rill-specify/SKILL.md) gates before entering Plan.
 </HARD-GATE>
 
 ## Red Flags
