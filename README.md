@@ -8,7 +8,43 @@ Start at [Rill's engineering principles](skills/rill/SKILL.md) and the [SDD stag
 
 ## Skill discovery
 
-The canonical tree is [`skills/`](skills/), with each native Skill at `skills/<name>/SKILL.md` and detailed references kept alongside the Skill that uses them. The distribution unit is the whole Framework, not individual Skill packages. Whole-bundle marketplace setup and host-specific installation instructions are tracked in [#28](https://github.com/hughzadora/rill-framework/issues/28).
+The canonical tree is [`skills/`](skills/), with each native Skill at `skills/<name>/SKILL.md` and detailed references kept alongside the Skill that uses them. The distribution unit is the whole Framework, not individual Skill packages.
+
+### Install from a marketplace
+
+Claude Code (CLI):
+
+```sh
+claude plugin marketplace add hughzadora/rill-framework
+claude plugin install rill-framework@rill-framework
+```
+
+Or, in Claude Code's plugin UI, run `/plugin install rill-framework --marketplace hughzadora/rill-framework`.
+
+OMP:
+
+```sh
+omp plugin marketplace add hughzadora/rill-framework
+omp plugin install rill-framework@rill-framework
+```
+
+To refresh and upgrade later:
+
+```sh
+claude plugin marketplace update rill-framework
+claude plugin update rill-framework@rill-framework
+
+omp plugin marketplace update rill-framework
+omp plugin upgrade rill-framework@rill-framework
+```
+
+Codex CLI (not machine-verified in this environment):
+
+```sh
+codex plugin marketplace add hughzadora/rill-framework
+codex plugin add rill-framework@rill-framework
+codex plugin marketplace upgrade rill-framework
+```
 
 ## Upstream attribution
 

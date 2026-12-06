@@ -1,0 +1,12 @@
+{
+  "name": "rill-framework",
+  "owner": { "name": "hughzadora" },
+  "description": "The complete Rill Framework skill bundle.",
+  "plugins": [
+    {
+      "name": "rill-framework",
+      "source": "./",
+      "description": "Spec-driven engineering skills for product discovery, implementation, verification, and delivery."
+    }
+  ]
+}
