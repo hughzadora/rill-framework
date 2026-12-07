@@ -146,7 +146,9 @@ claude plugin validate . --strict
 - `bun run check:rules` scans the repository with the pinned Semgrep rules; `bun run check:rules:fixtures` proves each rule fires on its true positive and stays quiet on its legitimate negative. A missing scanner fails the gate rather than passing it.
 - `bun run check:contracts` compares an OpenAPI, CLI, or SDK contract against a previous version and fails on breaking changes; it takes the boundary and paths as arguments.
 - `bun run check:metadata` validates the repository identity contract and compares the live repository; `--local` skips the network half.
-- `bun test` runs the checker's unit tests, including the negative cases that prove each check fails on the defect it targets.
+- `cd packages/rill-compiler && bun test` runs the compiler package's behavioral tests: distinct projects render distinct output, drift is detected with a line number, invalid input never renders, and writes refuse undeclared or escaping paths.
+- `packages/rill-compiler` exposes `rill-compiler build|check --config <input.json>` with the same guards; the package's `src/schema/input.schema.json` is the contract.
+- `bun test` runs the repository checker's unit tests, including the negative cases that prove each check fails on the defect it targets.
 - `claude plugin validate . --strict` validates the plugin bundle as a host would.
 
 Follow the repository's own method when changing it: open or reuse an issue, work on a focused branch, run the checks above, and deliver through a pull request that states the commands and results.

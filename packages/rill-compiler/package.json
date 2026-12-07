@@ -1,0 +1,27 @@
+{
+  "name": "rill-compiler",
+  "version": "0.1.0",
+  "description": "Contract-driven project compiler: validated inputs in, deterministic README/manual and derived artifacts out.",
+  "license": "MIT",
+  "repository": "https://github.com/hughzadora/rill-framework",
+  "type": "module",
+  "bin": {
+    "rill-compiler": "./bin/rill-compiler.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema/input.schema.json"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "!src/**/*.test.ts"
+  ],
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "eta": "4.6.1"
+  }
+}

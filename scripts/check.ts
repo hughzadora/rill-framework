@@ -9,6 +9,11 @@ export type Result = { ok: boolean; message: string };
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const readJson = (p: string) => JSON.parse(read(p)) as unknown;
 
+/** Paths that belong to installed dependencies, not to the repository's own sources. */
+export function isDependencyPath(path: string): boolean {
+  return path.split("/").includes("node_modules");
+}
+
 function listFiles(dir: string, filter: (name: string) => boolean): string[] {
   const out: string[] = [];
   const walk = (rel: string) => {
@@ -844,7 +849,9 @@ export function checkHeritage(
     if (
       entry.status === "active" &&
       versionSource.startsWith("package.json") &&
-      !directDependencies.includes(String(entry.name))
+      !directDependencies.some(
+        (dependency) => dependency.toLowerCase() === String(entry.name).toLowerCase(),
+      )
     ) {
       results.push({
         ok: false,
@@ -928,7 +935,10 @@ function main(): void {
   groups.push(["skills", checkSkills(skillFiles)]);
 
   const linkFiles = listFiles(".", (n) => n.endsWith(".md"))
-    .filter((p) => !p.startsWith("node_modules"))
+    .filter((p) => !isDependencyPath(p))
+    // Template sources hold render expressions, not prose links; the compiler's
+    // own tests verify rendered output instead.
+    .filter((p) => !p.includes("/templates/"))
     .map((path) => ({ path, text: read(path) }));
   groups.push(["links", checkLinks(linkFiles)]);
 

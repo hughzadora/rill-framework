@@ -12,6 +12,7 @@ import {
   checkSourceMap,
   globExists,
   headings,
+  isDependencyPath,
   integrationExists,
   parseFrontmatter,
   slug,
@@ -357,6 +358,12 @@ describe("frontmatter parsing", () => {
 });
 
 describe("links", () => {
+  test("exclude dependency paths at any depth", () => {
+    expect(isDependencyPath("packages/rill-compiler/node_modules/ajv/README.md")).toBe(true);
+    expect(isDependencyPath("node_modules/ajv/README.md")).toBe(true);
+    expect(isDependencyPath("packages/rill-compiler/src/index.ts")).toBe(false);
+  });
+
   test("reject a missing relative target", () => {
     const results = checkLinks([
       { path: "skills/rill/SKILL.md", text: "[gone](references/nope.md)" },
@@ -672,7 +679,7 @@ describe("heritage register", () => {
 
   test("accept the real register", () => {
     const data = readJson("skills/rill-heritage/references/register.json");
-    const results = checkHeritage(heritageSchema, data, exists, ["ajv"]);
+    const results = checkHeritage(heritageSchema, data, exists, ["ajv", "eta"]);
     expect(results.every((r) => r.ok)).toBe(true);
   });
 
@@ -773,6 +780,16 @@ describe("heritage register", () => {
       }),
     );
     expect(checkHeritage(heritageSchema, other, exists, [], pin).every((r) => r.ok)).toBe(true);
+  });
+
+  test("accept a registry name that differs in case from the dependency key", () => {
+    const results = checkHeritage(
+      heritageSchema,
+      register(entry({ name: "Eta", version_source: "package.json devDependencies" })),
+      exists,
+      ["eta"],
+    );
+    expect(results.every((r) => r.ok)).toBe(true);
   });
 
   test("reject an entry claiming a package.json version that is not a dependency", () => {
