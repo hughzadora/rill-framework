@@ -296,13 +296,37 @@
         "retrieved": "2026-12-07"
       },
       "license": {
-        "spdx": "MIT"
+        "spdx": "Apache-2.0"
       },
       "integration": [
         "skills/rill/references/contracts.md"
       ],
       "version_source": "GitHub release tag v1.42.0",
       "follow_up": "Review upstream releases before moving the pin; integrate into contract compatibility checks when compiler tooling is added."
+    },
+    {
+      "id": "semgrep",
+      "name": "Semgrep Community Edition",
+      "category": "tool",
+      "relation": "direct",
+      "status": "active",
+      "purpose": "Local, pinned static analysis that makes predictable patch-style cheating and gate bypass fail deterministically; runs the targeted rules in scripts/rules/no-cheating.yaml.",
+      "source": {
+        "url": "https://github.com/semgrep/semgrep",
+        "revision": "v1.188.0",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "LGPL-2.1-only",
+        "notice": "Executed as a separate CLI process; not linked into or redistributed with Rill."
+      },
+      "integration": [
+        "scripts/rules/no-cheating.yaml",
+        "scripts/rules.ts",
+        "scripts/rules.test.ts"
+      ],
+      "version_source": "GitHub release tag v1.188.0; installed locally with uv tool",
+      "follow_up": "Pin and distribute with the reusable toolchain (#45/#46); re-run the rule fixtures after any upgrade, and treat a missing scanner as a failed gate."
     }
   ]
 }

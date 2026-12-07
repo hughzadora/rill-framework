@@ -113,6 +113,7 @@ Each fact has one authority. Other files either derive from it or are checked ag
 | `skills/rill/references/*.md` | Contract | Reference method for contracts, standards, verification, architecture, and provenance | The stage skills that link them | A method change invalidates the stages that link it | `scripts/check.ts` links |
 | `skills/rill-heritage/references/register.json` | Evidence | The project's upstream lineage | `skills/rill-heritage/SKILL.md`, README attribution, consumers of the register | A new, dropped, or changed dependency, tool, standard, or idea needs an entry; the pinned revision must match the README pin and the coverage rows | `register.schema.json` and the dependency cross-check in `scripts/check.ts` |
 | `.github/repo-metadata.json` | Contract | Writable GitHub identity: description, homepage, topics, README status markers, and declared artwork | README status line, repository metadata sync, generated icon and Social Preview | A description, topic, maturity, or version change must be made here first, then synchronized and read back | `.github/repo-metadata.schema.json` via `bun run check`; `bun run check:metadata` for remote drift |
+| `scripts/rules/no-cheating.yaml` | Contract | Deterministic anti-bypass rules: swallowed errors, fake success, weakened tests, type bypasses, inline suppressions, hardcoded home paths, floating promises, hand-edited generated files | `scripts/rules.ts` and the `bun run check` gate | A new predictable bypass needs a rule plus a true-positive fixture and a legitimate negative that must stay clean | `scripts/rules.test.ts` and `bun run check:rules:fixtures` |
 
 A change to an authority must update or invalidate its consumers in the same change; `bun run check` fails on a manifest that has drifted and on a link or fixture that no longer resolves.
 
@@ -130,7 +131,7 @@ GitHub has no documented CLI or public API for uploading a Social Preview. The g
 
 ## Development
 
-Rill Framework is a skills repository with no application build. Requirements: [Bun](https://bun.sh) and the Claude Code CLI for strict plugin validation.
+Rill Framework is a skills repository with no application build. Requirements: [Bun](https://bun.sh), [Semgrep Community Edition](https://semgrep.dev) for the anti-bypass rules, and the Claude Code CLI for strict plugin validation. Install Semgrep with `uv tool install semgrep` or the platform's package manager.
 
 ```sh
 git clone https://github.com/hughzadora/rill-framework
@@ -141,7 +142,10 @@ bun test
 claude plugin validate . --strict
 ```
 
-- `bun run check` validates manifests, catalogs, eval fixtures, skill frontmatter, relative links and anchors, principle coverage, the source-of-truth map, the heritage register, and the repository metadata contract.
+- `bun run check` validates manifests, catalogs, eval fixtures, skill frontmatter, relative links and anchors, principle coverage, the source-of-truth map, the heritage register, the repository metadata contract, and the anti-bypass rules.
+- `bun run check:rules` scans the repository with the pinned Semgrep rules; `bun run check:rules:fixtures` proves each rule fires on its true positive and stays quiet on its legitimate negative. A missing scanner fails the gate rather than passing it.
+- `bun run check:contracts` compares an OpenAPI, CLI, or SDK contract against a previous version and fails on breaking changes; it takes the boundary and paths as arguments.
+- `bun run check:metadata` validates the repository identity contract and compares the live repository; `--local` skips the network half.
 - `bun test` runs the checker's unit tests, including the negative cases that prove each check fails on the defect it targets.
 - `claude plugin validate . --strict` validates the plugin bundle as a host would.
 

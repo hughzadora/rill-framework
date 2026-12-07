@@ -1,0 +1,168 @@
+rules:
+  - id: rill-no-swallowed-error
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A catch block that does nothing loses the failure path. Handle the
+      error, wrap it with context, or rethrow. A comment is not handling it.
+    metadata:
+      category: correctness
+      subcategory: [audit]
+      technology: [javascript, typescript]
+      rill:
+        issue: "https://github.com/hughzadora/rill-framework/issues/44"
+        principle: honest-failure-paths
+    patterns:
+      - pattern: catch ($E) {}
+      - pattern-regex: >-
+          catch\s*\(\s*\w+\s*\)\s*\{\s*(?://[^\n]*\s*)*\}
+
+  - id: rill-no-fake-success
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A function whose name promises a check returned a hardcoded result, so
+      the check proves nothing. Run the real check or throw.
+    metadata:
+      category: correctness
+      subcategory: [audit]
+      technology: [javascript, typescript]
+      rill:
+        issue: "https://github.com/hughzadora/rill-framework/issues/44"
+        principle: verified-behavior
+    patterns:
+      - pattern: |
+          function $F(...) { ... return true; }
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(check|validate|isValid)
+
+  - id: rill-no-test-weakening
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Skipping or weakening a test to make it pass is gate bypass. Fix the
+      cause, or delete the test with a recorded decision.
+    metadata:
+      category: correctness
+      subcategory: [audit]
+      technology: [javascript, typescript]
+      rill:
+        issue: "https://github.com/hughzadora/rill-framework/issues/44"
+        principle: no-faked-verification
+    patterns:
+      - pattern-either:
+          - pattern: test.skip(...)
+          - pattern: it.skip(...)
+          - pattern: describe.skip(...)
+          - pattern: expect(...).not.toThrow()
+      # A skip that links a tracking issue is a recorded decision, not a bypass.
+      - pattern-not-regex: >-
+          (?:test|it|describe)\.skip\([^\n]*https://github\.com
+
+  - id: rill-no-type-bypass
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      `as any` bypasses the type gate. Parse at the boundary and pass typed
+      values inward; where a cast is unavoidable, cast through `unknown` and
+      record the reason.
+    metadata:
+      category: correctness
+      subcategory: [audit]
+      technology: [typescript]
+      rill:
+        issue: "https://github.com/hughzadora/rill-framework/issues/44"
+        principle: type-system-discipline
+    patterns:
+      - pattern-either:
+          - pattern: $X as any
+          - pattern: ($X as any)
+          - pattern: $X satisfies any
+
+  - id: rill-no-inline-suppression
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: >-
+      An inline suppression hides a real finding. Narrow it to the exact line
+      and record why it is safe.
+    metadata:
+      category: correctness
+      subcategory: [audit]
+      technology: [javascript, typescript]
+      rill:
+        issue: "https://github.com/hughzadora/rill-framework/issues/44"
+        principle: no-unauthorized-suppression
+    patterns:
+      - pattern-regex: >-
+          (//\s*(?:eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error))
+      # A suppression with a documented reason and reference is intentional.
+      - pattern-not-regex: >-
+          (//\s*(?:eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error)[^\n]*?\s--\s*\S{10,})
+
+  - id: rill-no-project-path-in-reusable-code
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A hardcoded home-directory path breaks on another machine. Derive it
+      from configuration, the runtime, or the repository root.
+    metadata:
+      category: correctness
+      subcategory: [audit]
+      technology: [javascript, typescript]
+      rill:
+        issue: "https://github.com/hughzadora/rill-framework/issues/44"
+        principle: reproducible-environments
+    patterns:
+      - pattern-regex: >-
+          (["'])/home/[A-Za-z0-9_.-]+/
+
+  - id: rill-no-floating-promise
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: >-
+      A floating promise can reject after the caller moves on and loses the
+      failure. Await it or return it.
+    metadata:
+      category: correctness
+      subcategory: [audit]
+      technology: [javascript, typescript]
+      rill:
+        issue: "https://github.com/hughzadora/rill-framework/issues/44"
+        principle: honest-failure-paths
+    patterns:
+      - pattern-either:
+          - pattern: $P.then(...);
+          - pattern: $P.catch(...);
+          - pattern: $P.finally(...);
+      - pattern-not-inside: return $P.then(...);
+      - pattern-not-inside: return $P.catch(...);
+      - pattern-not-inside: await $P.then(...);
+      - pattern-not-inside: await $P.catch(...);
+
+  - id: rill-no-generated-file-write
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      This file is marked generated; a hand edit here is overwritten by the
+      next build. Change its authority instead.
+    metadata:
+      category: correctness
+      subcategory: [audit]
+      technology: [javascript, typescript]
+      rill:
+        issue: "https://github.com/hughzadora/rill-framework/issues/44"
+        principle: one-authority-per-contract
+    paths:
+      include:
+        - "**/*.gen.ts"
+        - "**/*.generated.ts"
+        - "**/generated/**"
+        - "**/dist/**"
+    patterns:
+      - pattern-either:
+          - pattern: return true
+          - pattern: return false
+          - pattern: throw new Error(...)
+          - pattern: writeFileSync(...)
+          - pattern: writeFile(...)

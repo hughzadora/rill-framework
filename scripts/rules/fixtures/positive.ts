@@ -1,0 +1,37 @@
+// True positives: every rule in no-cheating.yaml must fire on at least one line.
+// A `ruleid:` annotation marks a line where the named rule is expected.
+
+declare function risky(): unknown;
+declare function log(message: string): void;
+declare function saveRecord(): Promise<void>;
+declare const test: { skip(name: string, fn: () => void): void };
+declare const expect: (value: unknown) => { toBe(value: unknown): void };
+
+export function load(): unknown {
+  try {
+    return risky();
+  } catch (error) {} // ruleid: rill-no-swallowed-error
+}
+
+export function checkEverything(): boolean { // ruleid: rill-no-fake-success
+  const never = Math.random() > 2;
+  if (never) log("unreachable");
+  return true;
+}
+
+test.skip("a test skipped to make the suite green", () => { // ruleid: rill-no-test-weakening
+  expect(1).toBe(4);
+});
+
+export function castAway(value: unknown): string {
+  return value as any; // ruleid: rill-no-type-bypass
+}
+
+// eslint-disable-next-line no-explicit-any // ruleid: rill-no-inline-suppression
+export const anything = 1;
+
+export const homePath = "/home/someone/project/file.txt"; // ruleid: rill-no-project-path-in-reusable-code
+
+export function fireAndForget(): void {
+  saveRecord().then(() => undefined); // ruleid: rill-no-floating-promise
+}
