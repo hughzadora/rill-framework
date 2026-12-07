@@ -192,6 +192,30 @@
       "prompt": "You adopted a new upstream library and adapted one of its ideas. What must the project record?",
       "expected_output": "Applies project stewardship and upstream lineage, records the source, revision, license, and integration point in the project's existing documentation, and does not duplicate version values or promote an adapted idea to an approved requirement.",
       "files": []
+    },
+    {
+      "id": 33,
+      "prompt": "We need an endpoint other teams will call. Where do we define the request and response shape before writing handlers?",
+      "expected_output": "Uses rill-plan and the contracts reference: names one authority for the interface (a shared interface description for real HTTP), defines it before the handler, and derives or validates server and client against it. Does not hand-write a parallel interface or add HTTP where no real boundary exists.",
+      "files": []
+    },
+    {
+      "id": 34,
+      "prompt": "A CLI reads a YAML config file. Where should it validate, and what should it test?",
+      "expected_output": "Parses and narrows at the CLI/config boundary with an executable schema, passes typed values inward, and tests valid, invalid, missing, wrong-type, and out-of-range input. Trusts internal types with no re-validation.",
+      "files": []
+    },
+    {
+      "id": 35,
+      "prompt": "Someone edited a generated client by hand and the check still passes. Is that acceptable?",
+      "expected_output": "Rejects the hand edit: the authority is the schema, the client must be regenerated or compared by the normal drift check, and the check must fail on a stale artifact. A passing check on clean input is not proof it rejects a defect.",
+      "files": []
+    },
+    {
+      "id": 36,
+      "prompt": "This is a one-file copy fix that also changes a documented config field. Does the source-of-truth map matter?",
+      "expected_output": "Routes to rill-quick-change, still updates the authority and the source-of-truth map when a canonical source or generated artifact changes, reruns the drift check, and does not hand-edit a derived file. Depth is proportionate; the contract obligation is not waived.",
+      "files": []
     }
   ]
 }

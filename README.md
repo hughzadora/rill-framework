@@ -4,7 +4,21 @@ Rill Framework is an upstream-first engineering method organized around spec-dri
 
 Start at [Rill's engineering philosophy](skills/rill/SKILL.md) and the [SDD stage map](skills/rill-workflow/SKILL.md#sdd-stage-map). The workflow selects the current stage and uses the actual artifacts and decisions from the previous work. Routine low-risk fixes go straight through [Quick Change](skills/rill-quick-change/SKILL.md).
 
-[Rill Documentation](skills/rill-documentation/SKILL.md) owns the Markdown, diagrams, and contract documentation rules. [Rill Migration](skills/rill-migration/SKILL.md) handles inventory, disposition, and rollback readiness before an existing-product replacement. [Engineering standards](skills/rill/references/engineering-standards.md) and [verification tiers](skills/rill/references/verification-tiers.md) apply across the lifecycle.
+[Rill Documentation](skills/rill-documentation/SKILL.md) owns the Markdown, diagrams, and contract documentation rules. [Rill Migration](skills/rill-migration/SKILL.md) handles inventory, disposition, and rollback readiness before an existing-product replacement. [Engineering standards](skills/rill/references/engineering-standards.md) and [verification tiers](skills/rill/references/verification-tiers.md) apply across the lifecycle. [Contracts and canonical sources](skills/rill/references/contracts.md) defines contract-first and the source-of-truth map that section below instantiates.
+
+## Canonical sources
+
+Each fact has one authority. Other files either derive from it or are checked against it by `bun run check`.
+
+| Artifact | Authority | Consumers | Validation |
+| --- | --- | --- | --- |
+| `plugin.json` | The plugin's name, version, description, author, and license | `.claude-plugin/plugin.json`, both marketplace files, install and upgrade commands | `scripts/check.ts` manifest consistency |
+| `skills/*/SKILL.md` | Each skill's behavior and frontmatter | Plugin validation, skill invocation, routing fixtures | `claude plugin validate --strict` and `scripts/check.ts` skill checks |
+| `skills/rill/SKILL.md` | The shared philosophy, its three extensions, and Rill ADLC | Every stage skill, `skills/rill/references/principles.md`, the README | `scripts/check.ts` links and the coverage count |
+| `evals/workflow-routing.json` | Routing fixtures | Manual and future automated routing review | `evals/workflow-routing.schema.json` via `scripts/check.ts` |
+| `skills/rill/references/*.md` | Reference method for contracts, standards, verification, architecture, and provenance | The stage skills that link them | `scripts/check.ts` links |
+
+A change to an authority must update or invalidate its consumers in the same change; `bun run check` fails on a manifest that has drifted and on a link or fixture that no longer resolves.
 
 ## Skill discovery
 
