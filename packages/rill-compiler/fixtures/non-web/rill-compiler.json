@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "identity": { "name": "Toolchain CLI", "tagline": "Run checks without a browser.", "description": "A command line toolchain.", "repository": "acme/toolchain-cli", "homepage": "https://example.com/toolchain" },
+  "kind": "non-web",
+  "commands": { "install": ["bun install"], "run": ["rill check"], "check": ["rill check --strict"] },
+  "sections": {
+    "about": { "enabled": true, "content": "A CLI toolchain." },
+    "getting-started": { "enabled": true },
+    "usage": { "enabled": true, "content": "Run the toolchain locally." },
+    "changelog": { "enabled": true, "path": "CHANGELOG.md" },
+    "acknowledgments": { "enabled": true, "content": "Thanks to contributors." },
+    "license": { "enabled": true, "spdx": "Apache-2.0", "path": "LICENSE" }
+  },
+  "references": {
+    "repo-metadata": ".github/repo-metadata.json",
+    "package-manifest": "package.json",
+    "outputs": [{ "path": "README.md", "template": "readme" }]
+  }
+}
