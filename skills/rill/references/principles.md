@@ -86,6 +86,18 @@ Rill keeps the principles intact and resolves their tension with its evidence an
 - **Guard the context window, without losing evidence.** Summaries may move to the main thread; the verification evidence itself must still be actual and linked.
 - **Explain the number, and never invent one.** Reported measurements carry their evidence or an explicit label (measured, inferred, estimate). Portal and documentation claims follow the same rule.
 
+## Applied decisions in this repository
+
+Concrete decisions where a principle changed what Rill did, kept as evidence rather than restated as policy.
+
+| Decision | Principle | What changed |
+| --- | --- | --- |
+| [`60532df`](https://github.com/hughzadora/rill-framework/commit/60532df) consolidated eleven `foundation-*` skills into six lifecycle stages | Subtract before you add, without dropping safeguards | Deleted the duplicate skill tree and kept all 27 routing scenarios, so the subtraction removed structure, not protection. |
+| [`02a71da`](https://github.com/hughzadora/rill-framework/commit/02a71da) made browser E2E conditional and added verification tiers | Invariant quality floor, depth scaled to complexity | Browser coverage left the unconditional path for material UI work only; type, unit, architecture, and dead-code checks stayed required at every tier. |
+| [`8925658`](https://github.com/hughzadora/rill-framework/commit/8925658) scoped verification by issue impact | Explain the number, depth scaled to complexity | The check size now follows the change's blast radius, and skipped checks must be disclosed rather than assumed harmless. |
+| [`54bff31`](https://github.com/hughzadora/rill-framework/commit/54bff31) distributed Rill through native marketplace manifests | Build the lever, without a new engine | The plugin ships with each host's own manifest and install command; no Rill runtime, installer, or orchestration layer was added. |
+| [`dbf23b3`](https://github.com/hughzadora/rill-framework/commit/dbf23b3) added the 24 principles as one philosophy plus one coverage reference | No duplicate authoritative instructions | One philosophy and one traceability file replace 24 copied skills; stage skills link to them instead of restating the principles. |
+
 ## Maintained provenance
 
 - The upstream leaves are MIT licensed; this adaptation keeps the license notice below.
