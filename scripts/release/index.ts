@@ -69,13 +69,42 @@ function buildInput(root: string, git: Git, tagExists: (v: string) => boolean, r
 
 /** Release notes: the range's commit subjects, breaking and features first. */
 function releaseNotes(commits: Commit[]): string {
-  const lines = commits.map((commit) => commit.message.split("\n", 1)[0]?.trim() ?? "").filter(Boolean);
+  const lines = commits
+    .map((commit) => commit.message.split("\n", 1)[0]?.trim() ?? "")
+    .filter(Boolean)
+    // The release commit that carries the version is automation, not a change.
+    .filter((line) => !/^chore\(release\): v\d/.test(line));
   const breaking = lines.filter((line) => /!:/.test(line));
   const features = lines.filter((line) => /^feat(\(|:)/.test(line) && !breaking.includes(line));
   const rest = lines.filter((line) => !breaking.includes(line) && !features.includes(line));
   const section = (title: string, items: string[]) =>
     items.length ? `\n### ${title}\n\n${items.map((line) => `- ${line}`).join("\n")}\n` : "";
   return `${section("Breaking changes", breaking)}${section("Features", features)}${section("Other changes", rest)}`.trim();
+}
+
+/**
+ * The commits a release contains: everything since the tag before it.
+ *
+ * A resumed run publishes notes for the version it is publishing, not for the
+ * range after the latest tag — which, for a version that is already tagged,
+ * would be empty.
+ */
+function notesForVersion(git: Git, version: string, tagExists: (v: string) => boolean): string {
+  const rev = tagExists(version) ? `v${version}` : "HEAD";
+  let previous: string | null = null;
+  try {
+    previous = git(["describe", "--tags", "--abbrev=0", `${rev}^`]);
+  } catch {
+    previous = null;
+  }
+  const range = previous && previous !== "" ? [`${previous}..${rev}`] : [rev];
+  const log = git(["log", "--format=%B%x1e", ...range]);
+  const commits: Commit[] = log
+    .split("\x1e")
+    .map((message) => message.trim())
+    .filter((message) => message.length > 0)
+    .map((message) => ({ message }));
+  return releaseNotes(commits);
 }
 
 function print(plan: ReleasePlan, extra: Record<string, unknown> = {}): void {
@@ -112,7 +141,11 @@ function main(): number {
     return 1;
   }
   const decision = plan(input);
-  print(decision, { notes: releaseNotes(input.commits) });
+  const notes =
+    decision.action === "skip" || decision.action === "refuse"
+      ? ""
+      : notesForVersion(git, decision.version, tagExists);
+  print(decision, { notes });
 
   if (decision.action === "refuse") return 1;
   if (command === "plan") return 0;
