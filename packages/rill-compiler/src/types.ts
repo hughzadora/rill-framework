@@ -26,6 +26,15 @@ export type CommandGroup = {
   build?: string[];
 };
 
+/** A consumer-authored section beyond the built-in set. */
+export type ExtraSection = {
+  id: string;
+  title: string;
+  enabled: boolean;
+  content: string;
+  children?: string[];
+};
+
 export type SectionBody = { enabled: boolean; content: string };
 
 export type SectionGettingStarted = { enabled: boolean; prerequisites?: string };
@@ -36,10 +45,15 @@ export type SectionLicense = { enabled: boolean; spdx: string; path: string };
 
 export type TemplateName = "readme" | "docs-index";
 
+export type DocsEntry = { title: string; path: string; purpose: string };
+
 export type OutputTarget = {
   /** Relative path inside the consumer repository. No `..` segments. */
   path: string;
   template: TemplateName;
+  /** Required when template is `docs-index`. */
+  header?: string;
+  documents?: DocsEntry[];
 };
 
 export type References = {
@@ -56,6 +70,10 @@ export type ProjectInput = {
   kind: ProjectKind;
   commands: CommandGroup;
   sections: {
+    /** Optional explicit sequence; without it the built-in order applies. */
+    order?: string[];
+    /** Consumer-authored sections beyond the built-in set. */
+    extra?: ExtraSection[];
     about: SectionBody;
     "getting-started": SectionGettingStarted;
     usage: SectionBody;

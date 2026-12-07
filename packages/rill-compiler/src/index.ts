@@ -1,16 +1,18 @@
 /**
  * rill-compiler public interface.
  *
- *   compile(input, { repoRoot })    → render every declared output
- *   check(input, { repoRoot })      → render and compare against files on disk
- *   writeOutputs(outputs, repoRoot) → safe write with path/ownership guards
+ *   compile(input, { repoRoot })          → render every declared output
+ *   check(input, { repoRoot })            → render and compare against files on disk
+ *   writeOutputs(outputs, input, opts)    → safe write with path/ownership guards
+ *   verifyRepositoryMatch(input, opts)    → refuse remote-facing work on the wrong checkout
  *
  * `readInput` + `validateInput` run first in the CLI path; invalid input never
- * reaches compilation.
+ * reaches compilation. A `docs-index` output reads its document list from the
+ * input document, so the CLI path can build every declared output.
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { compileDocsIndex, compileReadme, type DocsEntry } from "./compile";
+import { compileDocsIndex, compileReadme } from "./compile";
 import { collectFacts, readOrigin, readJson } from "./facts";
 import type { Diagnostic, OutputFile, ProjectInput } from "./types";
 import { loadSchema, readInput, validateInput } from "./validate";
@@ -26,29 +28,6 @@ export type CompileFailure = {
   ok: false;
   diagnostics: Diagnostic[];
 };
-
-export type DocsSource = {
-  /** The header line rendered above the table, e.g. "## Documents". */
-  header: string;
-  documents: DocsEntry[];
-};
-
-/**
- * Docs-index sources come from the input document's declared output targets
- * and a consumer-supplied document list; a `docs-index` output without a
- * source is a diagnostic, not an empty file.
- */
-const docsSources = new Map<string, DocsSource>();
-
-/** Register the document list for a `docs-index` output path. */
-export function registerDocsIndex(path: string, source: DocsSource): void {
-  docsSources.set(path, source);
-}
-
-export function resetDocsIndexRegistry(): void {
-  docsSources.clear();
-}
-
 /** Render every declared output. No writes happen here. */
 export function compile(input: ProjectInput, options: CompileOptions): CompileSuccess | CompileFailure {
   const diagnostics: Diagnostic[] = [];
@@ -68,20 +47,26 @@ export function compile(input: ProjectInput, options: CompileOptions): CompileSu
   const outputs: OutputFile[] = [];
   for (const target of input.references.outputs) {
     if (target.template === "readme") {
-      outputs.push({ path: target.path, template: target.template, content: compileReadme(input, facts) });
+      outputs.push({ path: target.path, template: target.template, content: compileReadme(input, facts, diagnostics) });
     } else if (target.template === "docs-index") {
-      const source = docsSources.get(target.path);
-      if (!source) {
+      // The document list comes from the input document itself, so the CLI
+      // path can build every declared output. The schema requires `header`
+      // and `documents` for this template; missing values are schema errors.
+      if (target.header === undefined || target.documents === undefined) {
         diagnostics.push({
           code: "docs-index-unregistered",
           severity: "error",
           path: target.path,
           message:
-            "a docs-index output needs registerDocsIndex(path, { header, documents }) before compile; the compiler does not invent document lists",
+            "a docs-index output needs header and documents in the input document; the compiler does not invent document lists",
         });
         continue;
       }
-      outputs.push({ path: target.path, template: target.template, content: compileDocsIndex(source.header, source.documents) });
+      outputs.push({
+        path: target.path,
+        template: target.template,
+        content: compileDocsIndex(target.header, target.documents),
+      });
     }
   }
   if (diagnostics.length > 0) return { ok: false, diagnostics };

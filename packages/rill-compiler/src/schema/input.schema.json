@@ -50,6 +50,32 @@
       "additionalProperties": false,
       "required": ["about", "getting-started", "usage", "license"],
       "properties": {
+        "order": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Optional explicit section sequence. Entries are a built-in key or extra:<id>; an unknown id is an error. When omitted, the built-in order applies and unlisted extras append in declared order.",
+          "items": { "type": "string", "pattern": "^(about|getting-started|usage|configuration|architecture|roadmap|contributing|support|changelog|license|acknowledgments|extra:[a-z0-9]+(?:-[a-z0-9]+)*)$" }
+        },
+        "extra": {
+          "type": "array",
+          "description": "Consumer-authored sections beyond the built-in set. The compiler never titles or invents their content.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "title", "enabled", "content"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 64 },
+              "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "enabled": { "type": "boolean" },
+              "content": { "type": "string" },
+              "children": {
+                "type": "array",
+                "description": "Sub-headings listed in the table of contents.",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
         "about": {
           "type": "object",
           "additionalProperties": false,
@@ -186,8 +212,48 @@
             "required": ["path", "template"],
             "properties": {
               "path": { "type": "string", "minLength": 1, "not": { "pattern": "(^|/)\\.\\.($|/)" } },
-              "template": { "enum": ["readme", "docs-index"] }
-            }
+              "template": { "enum": ["readme", "docs-index"] },
+              "header": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Heading rendered above the table; required for the docs-index template."
+              },
+              "documents": {
+                "type": "array",
+                "description": "Consumer-declared documents for the docs-index template; the compiler never invents a list. An empty array renders the explicit note."
+              }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "template": { "const": "docs-index" } }, "required": ["template"] },
+                "then": { "required": ["header", "documents"] }
+              }
+            ],
+            "allOf": [
+              {
+                "if": { "properties": { "template": { "const": "docs-index" } }, "required": ["template"] },
+                "then": {
+                  "required": ["header", "documents"],
+                  "properties": {
+                    "header": { "type": "string", "minLength": 1 },
+                    "documents": {
+                      "type": "array",
+                      "description": "Consumer-declared documents; the compiler never invents a list. An empty array renders the explicit 'no documents' note.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["title", "path", "purpose"],
+                        "properties": {
+                          "title": { "type": "string", "minLength": 1 },
+                          "path": { "type": "string", "minLength": 1 },
+                          "purpose": { "type": "string", "minLength": 1 }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       }

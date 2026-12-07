@@ -2,8 +2,14 @@
 /**
  * rill-compiler CLI.
  *
- *   rill-compiler build --config <input.json> [--root <dir>]   render and write declared outputs
- *   rill-compiler check --config <input.json> [--root <dir>]   render and compare; nonzero on drift
+ *   rill-compiler build --config <input.json> [--root <dir>]
+ *   rill-compiler check --config <input.json> [--root <dir>]
+ *   rill-compiler ... [--verify-remote]
+ *
+ * `build` renders and writes the declared outputs; `check` renders and
+ * compares without writing. `--verify-remote` additionally proves the
+ * checkout's origin is the repository the input document names; use it
+ * for any remote-facing operation, not for ordinary rendering.
  *
  * Exit codes: 0 ok, 1 diagnostics, 2 usage error. Diagnostics are structured
  * lines: code<TAB>path<TAB>message.
@@ -18,6 +24,8 @@ import {
   type Diagnostic,
 } from "../src/index";
 
+const packageRoot = resolve(import.meta.dir, "..");
+
 function printDiagnostics(diagnostics: Diagnostic[]): void {
   for (const d of diagnostics) {
     console.error(`FAIL\t${d.code}\t${d.path ?? "-"}\t${d.message}`);
@@ -25,7 +33,9 @@ function printDiagnostics(diagnostics: Diagnostic[]): void {
 }
 
 function usage(): number {
-  console.error("usage: rill-compiler <build|check> --config <input.json> [--root <dir>]");
+  console.error(
+    "usage: rill-compiler <build|check> --config <input.json> [--root <dir>] [--verify-remote]",
+  );
   return 2;
 }
 
@@ -38,16 +48,18 @@ function main(): number {
   const rootIndex = rest.indexOf("--root");
   const repoRoot = rootIndex !== -1 && rest[rootIndex + 1] ? resolve(rest[rootIndex + 1]) : process.cwd();
 
-  const packageRoot = resolve(import.meta.dir, "..");
   const validated = readInput(configPath, packageRoot);
   if (!validated.valid) {
     printDiagnostics(validated.diagnostics);
     return 1;
   }
   const input = validated.input;
-
   const options = { repoRoot };
-  if (command === "build") {
+
+  // Rendering and checking are local, so they run without a readable origin:
+  // a packed tarball or a shallow CI checkout still compiles correctly.
+  // Remote-facing work opts in with --verify-remote and must pass the guard.
+  if (rest.includes("--verify-remote")) {
     const repoMatch = verifyRepositoryMatch(input, options);
     if (repoMatch.length > 0) {
       printDiagnostics(repoMatch);

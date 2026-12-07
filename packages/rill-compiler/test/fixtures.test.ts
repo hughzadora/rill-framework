@@ -8,7 +8,7 @@
  * CLI binary a consumer installs.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -98,5 +98,32 @@ describe("acceptance fixtures", () => {
       cwd: PACKAGE_ROOT, encoding: "utf8",
     });
     expect(recheck.status).toBe(0);
+  });
+
+  test("ordinary rendering needs no Git checkout, and --verify-remote still guards one", () => {
+    // A packed-tarball or shallow consumer has no readable origin; local
+    // rendering must succeed, and the opt-in guard must still refuse the
+    // wrong repository.
+    const { root, config } = stage("library");
+    rmSync(join(root, ".git"), { recursive: true, force: true });
+
+    const build = spawnSync("bun", [CLI, "build", "--config", config, "--root", root], {
+      cwd: PACKAGE_ROOT, encoding: "utf8",
+    });
+    expect(build.status).toBe(0);
+
+    const noOrigin = spawnSync("bun", [CLI, "build", "--config", config, "--root", root, "--verify-remote"], {
+      cwd: PACKAGE_ROOT, encoding: "utf8",
+    });
+    expect(noOrigin.status).toBe(1);
+    expect(noOrigin.stderr).toContain("origin-unreadable");
+
+    const { root: mismatch, config: mismatchConfig } = stage("library");
+    writeFileSync(join(mismatch, ".git", "config"), `[remote "origin"]\n\turl = https://github.com/other/repo.git\n`);
+    const wrong = spawnSync("bun", [CLI, "build", "--config", mismatchConfig, "--root", mismatch, "--verify-remote"], {
+      cwd: PACKAGE_ROOT, encoding: "utf8",
+    });
+    expect(wrong.status).toBe(1);
+    expect(wrong.stderr).toContain("wrong-repository");
   });
 });

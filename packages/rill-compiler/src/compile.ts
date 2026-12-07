@@ -35,16 +35,24 @@ function issueLink(repository: string, kind: "issues" | "security"): string {
   return `https://github.com/${repository}/${suffix}`;
 }
 
-function readmeSections(input: ProjectInput, facts: Facts): Array<{ title: string; content: string; children: string[] }> {
+function readmeSections(
+  input: ProjectInput,
+  facts: Facts,
+  diagnostics: Diagnostic[],
+): Array<{ key: string; title: string; content: string; children: string[] }> {
   const { identity, commands, sections } = input;
   const repo = identity.repository;
   const status = facts.statusMarkers
     .map((marker) => marker.replace("{version}", facts.version))
     .join(" ");
+  const prerequisites =
+    sections["getting-started"].prerequisites?.trim().length
+      ? ["", sections["getting-started"].prerequisites]
+      : [];
+
   const quickStart = [
     "## Getting Started",
-    "",
-    sections["getting-started"].prerequisites ?? "",
+    ...prerequisites,
     "",
     "### Installation",
     "",
@@ -60,8 +68,9 @@ function readmeSections(input: ProjectInput, facts: Facts): Array<{ title: strin
       : []),
   ].join("\n");
 
-  const blocks: Array<{ title: string; content: string | null; children: string[] }> = [
+  const blocks: Array<{ key: string; title: string; content: string | null; children: string[] }> = [
     {
+      key: "about",
       title: "About The Project",
       content: [
         "## About The Project",
@@ -69,22 +78,23 @@ function readmeSections(input: ProjectInput, facts: Facts): Array<{ title: strin
         `**${identity.tagline}**`,
         "",
         identity.description,
-        "",
-        status,
-      ].filter((line) => line !== "").join("\n"),
+        ...(status ? ["", status] : []),
+      ].join("\n"),
       children: [],
     },
     {
+      key: "getting-started",
       title: "Getting Started",
       content: quickStart,
       children: ["Installation", ...(commands.run?.length ? ["Run"] : []), ...(commands.check?.length ? ["Verify"] : []), ...(commands.test?.length ? ["Test"] : [])],
     },
-    { title: "Usage", content: `## Usage\n\n${sections.usage.content}`, children: [] },
-    sections.configuration ? { title: "Configuration", content: `## Configuration\n\n${sections.configuration.content}`, children: [] } : null,
-    sections.architecture ? { title: "Architecture", content: `## Architecture\n\n${sections.architecture.content}`, children: [] } : null,
-    sections.roadmap ? { title: "Roadmap", content: `## Roadmap\n\n${sections.roadmap.content}`, children: [] } : null,
+    { key: "usage", title: "Usage", content: `## Usage\n\n${sections.usage.content}`, children: [] },
+    sections.configuration ? { key: "configuration", title: "Configuration", content: `## Configuration\n\n${sections.configuration.content}`, children: [] } : null,
+    sections.architecture ? { key: "architecture", title: "Architecture", content: `## Architecture\n\n${sections.architecture.content}`, children: [] } : null,
+    sections.roadmap ? { key: "roadmap", title: "Roadmap", content: `## Roadmap\n\n${sections.roadmap.content}`, children: [] } : null,
     sections.contributing
       ? {
+          key: "contributing",
           title: "Contributing",
           content: `## Contributing\n\n${sections.contributing.content}`,
           children: [],
@@ -92,6 +102,7 @@ function readmeSections(input: ProjectInput, facts: Facts): Array<{ title: strin
       : null,
     sections.support
       ? {
+          key: "support",
           title: "Support",
           content: `## Support\n\n${sections.support.content}\n\nReport a bug or request a feature through [issues](${issueLink(repo, "issues")}).`,
           children: [],
@@ -99,25 +110,58 @@ function readmeSections(input: ProjectInput, facts: Facts): Array<{ title: strin
       : null,
     sections.changelog?.enabled
       ? {
+          key: "changelog",
           title: "Changelog",
           content: `## Changelog\n\nSee [${sections.changelog.path}](${sections.changelog.path}) for release history. This file is generated from verified inputs and never records releases itself.`,
           children: [],
         }
       : null,
     {
+      key: "license",
       title: "License",
       content: `## License\n\n${identity.name} is licensed under [${sections.license.spdx}](${sections.license.path}).`,
       children: [],
     },
     sections.acknowledgments
-      ? { title: "Acknowledgments", content: `## Acknowledgments\n\n${sections.acknowledgments.content}`, children: [] }
+      ? { key: "acknowledgments", title: "Acknowledgments", content: `## Acknowledgments\n\n${sections.acknowledgments.content}`, children: [] }
       : null,
+    ...(sections.extra ?? [])
+      .filter((section) => section.enabled)
+      .map((section) => ({
+        key: `extra:${section.id}`,
+        title: section.title,
+        content: `## ${section.title}\n\n${section.content}`,
+        children: section.children ?? [],
+      })),
   ];
-  return blocks
-    .filter((block): block is { title: string; content: string; children: string[] } => block !== null);
+
+  const present = blocks.filter(
+    (block): block is { key: string; title: string; content: string; children: string[] } => block !== null,
+  );
+
+  // Without an explicit order the built-in order applies and extras keep their
+  // declared order, so existing consumers render unchanged.
+  const order = sections.order;
+  if (!order) return present;
+
+  const byKey = new Map(present.map((block) => [block.key, block]));
+  // An unknown key is a consumer authoring error, reported with the offending
+  // ids rather than a stack trace.
+  const unknownKeys = order.filter((key) => !byKey.has(key));
+  if (unknownKeys.length > 0) {
+    diagnostics.push({
+      code: "order-unknown-section",
+      severity: "error",
+      path: "sections.order",
+      message: `sections.order names sections this project does not have: ${unknownKeys.join(", ")}`,
+    });
+  }
+  const ordered = order.filter((key) => byKey.has(key)).map((key) => byKey.get(key)!);
+  const extras = present.filter((block) => !order.includes(block.key));
+  return [...ordered, ...extras];
 }
 
-export function compileReadme(input: ProjectInput, facts: Facts): string {
+export function compileReadme(input: ProjectInput, facts: Facts, diagnostics: Diagnostic[] = []): string {
   const { identity } = input;
   const header = [
     MARKER,
@@ -133,7 +177,7 @@ export function compileReadme(input: ProjectInput, facts: Facts): string {
     "</div>",
   ].join("\n");
 
-  const sectionList = readmeSections(input, facts).map((section) => ({
+  const sectionList = readmeSections(input, facts, diagnostics).map((section) => ({
     title: section.title,
     slug: slug(section.title),
     content: section.content,
