@@ -1,0 +1,11 @@
+{
+  "name": "rill-framework",
+  "private": true,
+  "scripts": {
+    "check": "bun scripts/check.ts",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0"
+  }
+}
