@@ -114,6 +114,33 @@ describe("setVersion", () => {
   });
 });
 
+describe("setVersion", () => {
+  test("changes only the version bytes, not the file's formatting", () => {
+    const root = mkdtempSync(join(tmpdir(), "rill-release-"));
+    try {
+      const path = join(root, "plugin.json");
+      const compact = '{\n  "name": "x",\n  "version": "0.1.0",\n  "author": { "name": "y" }\n}\n';
+      writeFileSync(path, compact);
+      mkdirSync(join(root, "packages/rill-compiler"), { recursive: true });
+      writeFileSync(
+        join(root, "packages/rill-compiler/package.json"),
+        '{\n  "name": "rill-compiler",\n  "version": "0.1.0"\n}\n',
+      );
+      mkdirSync(join(root, ".claude-plugin"), { recursive: true });
+      writeFileSync(
+        join(root, ".claude-plugin/plugin.json"),
+        '{\n  "name": "x",\n  "version": "0.1.0"\n}\n',
+      );
+      setVersion(root, "0.1.1");
+      expect(readFileSync(path, "utf8")).toBe(
+        '{\n  "name": "x",\n  "version": "0.1.1",\n  "author": { "name": "y" }\n}\n',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("refreshLockfile", () => {
   test("returns null when the lockfile already matches", () => {
     const root = join(import.meta.dir, "../..");

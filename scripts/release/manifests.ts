@@ -29,6 +29,23 @@ function readManifest(root: string, path: string): Record<string, unknown> {
   return JSON.parse(readFileSync(join(root, path), "utf8")) as Record<string, unknown>;
 }
 
+/**
+ * Replace a manifest's `version` value in place, leaving every other byte of
+ * the file untouched.
+ *
+ * Re-serializing the whole document would reformat unrelated fields and bury
+ * the release's actual change in noise, so the version's own text is
+ * substituted instead.
+ */
+function writeVersion(root: string, path: string, version: string): void {
+  const file = join(root, path);
+  const text = readFileSync(file, "utf8");
+  const match = /("version"\s*:\s*")([^"]*)(")/.exec(text);
+  if (!match) throw new Error(`${path} has no "version" field to update`);
+  const updated = `${text.slice(0, match.index)}${match[1]}${version}${match[3]}${text.slice(match.index + match[0].length)}`;
+  writeFileSync(file, updated);
+}
+
 /** The canonical version, or null when `plugin.json` has none or a malformed one. */
 export function canonicalVersion(root: string): string | null {
   const manifest = readManifest(root, CANONICAL);
@@ -85,8 +102,7 @@ export function setVersion(root: string, version: string): string[] {
   const changed: string[] = [];
   const canonical = readManifest(root, CANONICAL);
   if (canonical.version !== version) {
-    canonical.version = version;
-    writeFileSync(join(root, CANONICAL), `${JSON.stringify(canonical, null, 2)}\n`);
+    writeVersion(root, CANONICAL, version);
     changed.push(CANONICAL);
   }
   return [...changed, ...syncVersions(root)];
@@ -119,8 +135,7 @@ export function syncVersions(root: string): string[] {
   for (const path of MIRRORS) {
     const manifest = readManifest(root, path);
     if (manifest.version === version) continue;
-    manifest.version = version;
-    writeFileSync(join(root, path), `${JSON.stringify(manifest, null, 2)}\n`);
+    writeVersion(root, path, version);
     changed.push(path);
   }
   return changed;
