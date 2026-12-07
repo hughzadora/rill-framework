@@ -5,6 +5,8 @@ description: Resolve consequential feasibility questions, define executable cont
 
 # Plan
 
+Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) at this stage. Foundational thinking, boundary and type-system discipline, and exhaust-the-design-space decide contracts and the design; laziness and subtract-before-you-add keep the plan minimal.
+
 Start from the confirmed intent, acceptance, and approved product blueprint where applicable. Reopen settled choices only when new evidence invalidates them.
 
 ## Prototype only to answer a question

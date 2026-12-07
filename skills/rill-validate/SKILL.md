@@ -5,6 +5,8 @@ description: Run integration and user testing, behavior-preserving cleanup, and 
 
 # Validate
 
+Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) at this stage. Prove it works, fix root causes, test behavior not implementation, and explain any measured number; cleanup applies subtract-before-you-add and migrate-callers-then-delete.
+
 For substantial work start from Implement's working candidate and the approved acceptance. Work through these steps in order; on resume, pick up at the first unfinished applicable step. For standalone maintenance, establish the failing behavior or current behavior baseline and use the smallest applicable subset.
 
 ## 1. Integration and user testing

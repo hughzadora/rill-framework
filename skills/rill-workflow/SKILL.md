@@ -1,11 +1,26 @@
 ---
 name: rill-workflow
-description: Route substantial product and engineering work through Rill's spec-driven development stages. Use for new capabilities, material changes, and multi-stage delivery; send routine low-risk fixes to rill-quick-change.
+description: Route substantial product and engineering work through Rill ADLC and its spec-driven development stages. Use for new capabilities, material changes, and multi-stage delivery; send routine low-risk fixes to rill-quick-change.
 ---
 
 # Rill workflow
 
-Load [rill](../rill/SKILL.md) for engineering principles. Use this map to choose the current stage; the stage skill owns how to do the work.
+Load [rill](../rill/SKILL.md) for the shared philosophy and the [principle coverage](../rill/references/principles.md) when a decision needs its trigger, implications, or provenance. Use this map to choose the current stage; the stage skill owns how to do the work.
+
+## Rill ADLC
+
+Rill ADLC is Rill's own agent-driven lifecycle, not a universal standard:
+
+```text
+Discovery → Specify → Plan → Tasks → Implement → Validate → Deliver → Observe → Evolve
+```
+
+- **Discovery** is this router: read the request, evidence, and existing decisions, then choose quick change, maintenance, migration, or the SDD path below.
+- **Specify → Deliver** are the SDD stages in the table below. Their order, gates, and handoffs are authoritative.
+- **Observe** collects actual use, failures, recovery, and measurements after delivery. It produces evidence, not new requirements.
+- **Evolve** turns that evidence into maintenance, a quick change, or a new discovery, re-entering at the first incomplete applicable stage.
+
+The lifecycle is resumable from recorded evidence. Reuse a current stage result instead of repeating it.
 
 ## Choose the entry path
 
@@ -25,11 +40,15 @@ Load [rill](../rill/SKILL.md) for engineering principles. Use this map to choose
 | [Validate](../rill-validate/SKILL.md) | First working change and acceptance | **Integration and user testing → cleanup → second verification**, in that order; evidence on the final candidate and all required human gates |
 | [Deliver](../rill-deliver/SKILL.md) | Verified candidate and required human evidence | Linked PR and verified remote state; version or portal work only if applicable |
 
+The stage table is the authority for order. The required human gates are: Owner approval of the product blueprint when structure changes (Specify), Owner approval of actual HTML for material UI (Plan), and real human inspection of the running artifact plus representative-user testing where acceptance requires it (Validate). Record each as pending until the Owner responds; autonomy never substitutes for one.
+
 Start from the first incomplete applicable stage, not necessarily Specify. Read the existing issue at intake even before the Tasks stage. Use the stage skill's entry criteria; record `N/A` with a concrete reason for inapplicable work. If requested delivery includes a version decision, use Deliver's versioning guidance before final verification so the version and changelog are in the verified diff. For changes to behavior, data/API contracts, or architecture boundaries, use [rill-documentation](../rill-documentation/SKILL.md) in the same change.
 
 Reuse recorded migration readiness when current; being ready to enter Specify or Plan does not imply that the migration itself passed validation.
 
 Use Spec Kit only for work of suitable complexity in a project that has adopted it. Use that project's native integration without duplicating the canonical product Markdown, executable contracts, or GitHub tasks in a parallel spec/plan/task tree. Optional upstream playbooks may help with individual steps if the host actually provides them and they fit these gates; none are prerequisites.
+
+Every stage applies the same [philosophy and quality floor](../rill/SKILL.md#the-philosophy), including the three Rill extensions. Depth scales with the work; the floor does not. After Deliver, Observe collects actual use and measurements, and Evolve re-enters at the first incomplete applicable stage.
 
 ## Record, invoke, and resume
 

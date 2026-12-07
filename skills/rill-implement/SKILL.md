@@ -5,6 +5,8 @@ description: Build the first working production pass of an approved substantial 
 
 # Implement
 
+Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) at this stage. Foundational thinking, boundary and type-system discipline, model-the-domain, and idempotent operations shape the code; build the lever for non-trivial work and keep the change readable.
+
 Start from the approved intent, design and contracts, and the scope and branch established by [Tasks](../rill-tasks/SKILL.md). Confirm existing behavior and tests before editing. Build the smallest complete working slice in the project's current stack; use the planned state ownership, data shapes, and interfaces. Do not add speculative behavior, compatibility layers, or alternate implementations.
 
 - Make the first pass readable through names, types, and structure. Do not add comments or new unit tests on this pass; Validate's cleanup step owns necessary rationale comments and focused unit tests.

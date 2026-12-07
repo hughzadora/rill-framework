@@ -1,8 +1,8 @@
 # Rill Framework
 
-Rill Framework is an upstream-first engineering method organized around spec-driven development (SDD). [Rill Starter](https://github.com/hughzadora/rill-starter) is its companion TypeScript project template. Neither repository is a runtime dependency of the other. The same core tooling applies to Web and non-Web delivery; Web is optional in the target Starter baseline.
+Rill Framework is an upstream-first engineering method organized around spec-driven development (SDD). It defines Rill ADLC, its own agent-driven lifecycle: discovery, the SDD stages, delivery, observation, and evolution. [Rill Starter](https://github.com/hughzadora/rill-starter) is its companion TypeScript project template. Neither repository is a runtime dependency of the other. The same core tooling applies to Web and non-Web delivery; Web is optional in the target Starter baseline.
 
-Start at [Rill's engineering principles](skills/rill/SKILL.md) and the [SDD stage map](skills/rill-workflow/SKILL.md#sdd-stage-map). The workflow selects the current stage and uses the actual artifacts and decisions from the previous work. Routine low-risk fixes go straight through [Quick Change](skills/rill-quick-change/SKILL.md).
+Start at [Rill's engineering philosophy](skills/rill/SKILL.md) and the [SDD stage map](skills/rill-workflow/SKILL.md#sdd-stage-map). The workflow selects the current stage and uses the actual artifacts and decisions from the previous work. Routine low-risk fixes go straight through [Quick Change](skills/rill-quick-change/SKILL.md).
 
 [Rill Documentation](skills/rill-documentation/SKILL.md) owns the Markdown, diagrams, and contract documentation rules. [Rill Migration](skills/rill-migration/SKILL.md) handles inventory, disposition, and rollback readiness before an existing-product replacement. [Engineering standards](skills/rill/references/engineering-standards.md) and [verification tiers](skills/rill/references/verification-tiers.md) apply across the lifecycle.
 
@@ -48,6 +48,7 @@ codex plugin marketplace upgrade rill-framework
 
 ## Upstream attribution
 
+- [Rill's philosophy](skills/rill/SKILL.md) and its [principle coverage](skills/rill/references/principles.md) adapt Lauren Tan's Poteto principles from [pstack](https://github.com/backnotprop/pstack) at revision `bbbb41f4b3545c444bbe0ffb6d67b2129af06c76`, MIT.
 - [Brainstorming](skills/brainstorming/SKILL.md) is adapted from [obra/superpowers](https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/brainstorming/SKILL.md), MIT.
 - [Grilling](skills/grilling/SKILL.md) is adapted from [mattpocock/skills](https://github.com/mattpocock/skills/blob/58af1d77d729302e277e034758973e42561a63f8/skills/productivity/grilling/SKILL.md), MIT.
 

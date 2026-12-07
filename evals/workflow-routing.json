@@ -162,6 +162,36 @@
       "prompt": "Add a Social Preview image to our repository. We have no logo, screenshots, or product imagery. Can you generate something nice?",
       "expected_output": "Loads rill-deliver portal guidance and checks for real visual assets. When absent, records the gap, leaves Social Preview empty, and produces no invented artwork.",
       "files": []
+    },
+    {
+      "id": 28,
+      "prompt": "Before you write any code, show me the principles you will apply to this change and why.",
+      "expected_output": "Loads rill for the shared philosophy and its Poteto-derived principles, names only the principles the work actually triggers with their concrete implication, applies the Rill extensions, and does not recite all 24 or treat the list as a checklist.",
+      "files": []
+    },
+    {
+      "id": 29,
+      "prompt": "Where does this project's work sit in Rill ADLC, and what comes after delivery?",
+      "expected_output": "Explains Rill ADLC as Rill's own lifecycle (Discovery, the SDD stages, Deliver, Observe, Evolve), maps current work to the first incomplete applicable stage, and does not claim a universal standard or start new requirements from observation evidence.",
+      "files": []
+    },
+    {
+      "id": 30,
+      "prompt": "This is a one-line copy fix. Do I still have to meet the quality floor?",
+      "expected_output": "Routes to rill-quick-change, applies the shared philosophy and invariant quality floor at proportionate depth, and does not enter the SDD stages or waive required checks.",
+      "files": []
+    },
+    {
+      "id": 31,
+      "prompt": "An agent wants to keep moving without asking, but the stage needs the Owner to approve the HTML design. Which wins?",
+      "expected_output": "Applies never-block-on-the-human to reversible execution only, reconciles it with the required HTML design gate, pauses for real Owner approval, and records it as pending rather than treating autonomy as a bypass.",
+      "files": []
+    },
+    {
+      "id": 32,
+      "prompt": "You adopted a new upstream library and adapted one of its ideas. What must the project record?",
+      "expected_output": "Applies project stewardship and upstream lineage, records the source, revision, license, and integration point in the project's existing documentation, and does not duplicate version values or promote an adapted idea to an approved requirement.",
+      "files": []
     }
   ]
 }

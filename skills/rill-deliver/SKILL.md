@@ -5,6 +5,8 @@ description: Deliver a verified candidate through a focused pull request, prepar
 
 # Deliver
 
+Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) at this stage. Prove it works on the exact candidate, sequence commits as verifiable units, and keep craft and upstream lineage visible in the PR and portal.
+
 Use only the applicable entry point:
 
 - **Versioning:** If a version or release decision is in scope, use [versioning](references/versioning.md) before final verification so the version and changelog are reviewed with the candidate. Re-enter Validate for changed evidence. Do not tag, publish, or deploy merely because a PR is ready.
