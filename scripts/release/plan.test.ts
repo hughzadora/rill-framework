@@ -140,6 +140,22 @@ describe("plan — no recursive bump", () => {
     expect(result).toMatchObject({ action: "refuse" });
     if (result.action === "refuse") expect(result.reason).toContain("roll the release line back");
   });
+
+  test("a release commit equal to the latest tag is not a rollback", () => {
+    // The run that bumped and tagged 0.2.0 triggers a second run whose head is
+    // that same release commit; it must skip or resume, never refuse.
+    expect(
+      plan(
+        input({
+          previousVersion: "0.2.0",
+          canonicalVersion: "0.2.0",
+          headSubject: "chore(release): v0.2.0",
+          tagExists: () => true,
+          releaseExists: (v) => v === "0.1.0" || v === "0.2.0",
+        }),
+      ),
+    ).toMatchObject({ action: "skip" });
+  });
 });
 
 describe("plan — recovering a half-finished release", () => {

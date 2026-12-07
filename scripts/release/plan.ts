@@ -98,11 +98,16 @@ export function plan(input: PlanInput): ReleasePlan {
       };
     }
     // A release commit older than the latest tag is a rollback: tagging it
-    // would move the published line backwards. Refuse rather than guess.
-    if (input.previousVersion !== null && !isNewer(headVersion, input.previousVersion)) {
+    // would move the published line backwards. Refuse rather than guess. An
+    // equal version is not a rollback — it is the release this run just made,
+    // or is resuming — so it falls through to the tag/release checks below.
+    if (
+      input.previousVersion !== null &&
+      compareSemVer(parseSemVer(headVersion)!, parseSemVer(input.previousVersion)!) < 0
+    ) {
       return {
         action: "refuse",
-        reason: `release commit at head names ${headVersion}, which is not newer than the latest release ${input.previousVersion}; publishing it would roll the release line back`,
+        reason: `release commit at head names ${headVersion}, which is older than the latest release ${input.previousVersion}; publishing it would roll the release line back`,
       };
     }
     if (!input.tagExists(headVersion)) {
