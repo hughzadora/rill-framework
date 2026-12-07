@@ -17,7 +17,8 @@
  * and tested there; this file is the thin git shell around it.
  */
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { canonicalVersion, refreshLockfile, setVersion } from "./manifests";
 import { plan, releaseCommitVersion, type PlanInput, type ReleasePlan } from "./plan";
 import type { Commit } from "./version";
@@ -31,6 +32,11 @@ function makeGit(root: string): Git {
     execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
+/** Whether a tracked path has uncommitted changes in the working tree. */
+function isDirty(git: Git, path: string): boolean {
+  return git(["status", "--porcelain", "--", path]).length > 0;
+}
+
 /** Latest release tag (`vX.Y.Z`) reachable from HEAD, or null. */
 function latestReleaseTag(git: Git): string | null {
   const tags = git(["tag", "--list", "v*", "--merged", "HEAD", "--sort=-v:refname"])
@@ -38,6 +44,25 @@ function latestReleaseTag(git: Git): string | null {
     .map((line) => line.trim())
     .filter((line) => /^v\d+\.\d+\.\d+$/.test(line));
   return tags[0]?.slice(1) ?? null;
+}
+
+/**
+ * Regenerate a derived README that carries a version marker, if the repository
+ * declares one.
+ *
+ * The render is deterministic and offline, so the regeneration is a no-op when
+ * the README does not mention the version. Returns the path when the file
+ * changed, so a release commits exactly the version's own consequences.
+ */
+function regenerateReadme(root: string, git: Git): string | null {
+  const config = join(root, "rill-compiler.json");
+  const cli = join(root, "packages/rill-compiler/bin/rill-compiler.ts");
+  if (!existsSync(config) || !existsSync(cli)) return null;
+  execFileSync("bun", [cli, "build", "--config", config, "--root", root], {
+    cwd: root,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return isDirty(git, "README.md") ? "README.md" : null;
 }
 
 /**
@@ -225,6 +250,11 @@ function main(): number {
       const changed = setVersion(root, decision.version);
       const lockfile = refreshLockfile(root);
       if (lockfile) changed.push(lockfile);
+      // Derived documents that carry the version (the README status marker)
+      // are build outputs, so a bump regenerates them into the release commit
+      // rather than leaving `bun run check` red until the next manual rebuild.
+      const readme = regenerateReadme(root, git);
+      if (readme) changed.push(readme);
       if (changed.length === 0) {
         console.error(`FAIL\trelease-apply\t-\tallocated ${decision.version} but no manifest changed`);
         return 1;
