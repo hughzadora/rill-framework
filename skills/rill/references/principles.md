@@ -12,7 +12,7 @@ Rill's foundational philosophy adapts Lauren Tan's Poteto principles from [pstac
 | Principles reviewed | 24; same set as the installed pstack 0.15.51 snapshot |
 | Reviewed on | 2026-12-07 |
 
-The reviewed revision is authoritative. `backnotprop/pstack` is a standalone mirror of this upstream; it was cross-checked and its 24 principle leaves match at the reviewed time, but it is not the source of record. Upstream `main` had moved to `dc596cc050ee187d0a3d67360e764e4c8238f543` on 2026-12-07 with no `pstack/` change; the pinned revision stays until a principle actually changes. Rill adapts the principles for its own lifecycle; it does not copy upstream prompts, playbooks, model slugs, worker configuration, or host-specific setup.
+The reviewed revision is authoritative. `backnotprop/pstack` is a standalone mirror of this upstream; it was cross-checked and its 24 principle leaves match at the reviewed time, but it is not the source of record. Upstream `main` had moved to `dc596cc050ee187d0a3d67360e764e4c8238f543` (2026-12-07 UTC) with no `pstack/` change; the pinned revision stays until a principle actually changes. Rill adapts the principles for its own lifecycle; it does not copy upstream prompts, playbooks, model slugs, worker configuration, or host-specific setup.
 
 ### Upstream revision differences
 
@@ -88,7 +88,7 @@ Rill keeps the principles intact and resolves their tension with its evidence an
 - **Guard the context window, without losing evidence.** Summaries may move to the main thread; the verification evidence itself must still be actual and linked.
 - **Explain the number, and never invent one.** Reported measurements carry their evidence or an explicit label (measured, inferred, estimate). Portal and documentation claims follow the same rule.
 - **Sequence verifiable units, without contradicting Implement's test timing.** The failing test lands before the fix in Validate and in debugging; Implement's first pass deliberately defers new unit tests to Validate's cleanup, so the first pass is a probe, not the fix. When the first pass itself fixes a defect, write the failing check before the change or record why it is deferred.
-- **Encode lessons structurally, including this change.** Prefer a lint, schema, or test to another sentence. A repeated instruction in stage skills is a smell: fold it into the shared philosophy or a check instead of restating it per stage.
+- **Encode lessons structurally, including this change.** Prefer a lint, schema, or test to another sentence. A repeated instruction in stage skills is a smell: fold it into the shared philosophy or a check instead of restating it per stage. This change keeps one short pointer per stage because it is a link, not a copy, and it is the seam that makes the philosophy reachable where the work happens; it does not restate a principle's text.
 - **Never block, and still fix in the next round.** A problem noticed while waiting on a gate is logged and fixed after the gate resolves or on the next applicable unit; it never justifies advancing past the gate itself.
 - **Independent review is a floor, not a principle.** Prove-it-works requires real verification by the agent; independent review of consequential work comes from the [quality floor](../SKILL.md#3-invariant-quality-floor-depth-scaled-to-complexity). When no independent reviewer exists, say so instead of implying one.
 

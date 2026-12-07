@@ -54,7 +54,7 @@ Each principle below names its trigger and what it changes in practice. Apply th
 
 - **Prove it works.** Trigger: after a task, before declaring it done. Run the feature, read the actual value, inspect the diff. A proxy, a self-report, or "it compiles" is not evidence. When a check fails, suspect the observation before the system.
 - **Fix root causes.** Trigger: debugging. Reproduce first, ask why until the answer is a wrong decision, decide whether the triggering state is legitimate, and fix the pattern rather than the instance.
-- **Sequence work into verifiable units.** Trigger: multi-step work, sweeps, migrations, and stacked commits or PRs. Each unit ends in a checkable state; do not advance until it is green; the failing test lands before the fix.
+- **Sequence work into verifiable units.** Trigger: multi-step work, sweeps, migrations, and stacked commits or PRs. Each unit ends in a checkable state; do not advance until it is green; the failing test lands before the fix in Validate and in debugging, while Implement's first pass may defer new unit tests as [the reconciliation](references/principles.md#reconciliation-with-rill-gates) explains.
 - **Test behavior, not implementation.** Trigger: writing, changing, or keeping a test. Assert what callers can observe. A test must fail when the behavior breaks and keep passing when only the internals change.
 - **Explain the number.** Trigger: before measuring and before trusting, reporting, or acting on a measurement. Write the decision and noise floor first, name the limiter, and rule out what else the number could measure. Stop when the run-to-run spread is larger than the effect; keep the run count, spread, and limiter with the number.
 
