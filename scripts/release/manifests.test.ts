@@ -139,6 +139,44 @@ describe("setVersion", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test("rewrites the top-level version, not a nested object's version", () => {
+    const root = mkdtempSync(join(tmpdir(), "rill-release-"));
+    try {
+      mkdirSync(join(root, "packages/rill-compiler"), { recursive: true });
+      mkdirSync(join(root, ".claude-plugin"), { recursive: true });
+      writeFileSync(
+        join(root, "plugin.json"),
+        '{\n  "name": "x",\n  "dependency": { "version": "9.9.9" },\n  "version": "0.1.0"\n}\n',
+      );
+      writeFileSync(join(root, "packages/rill-compiler/package.json"), '{ "name": "c", "version": "0.1.0" }\n');
+      writeFileSync(join(root, ".claude-plugin/plugin.json"), '{ "name": "x", "version": "0.1.0" }\n');
+      setVersion(root, "0.2.0");
+      const text = readFileSync(join(root, "plugin.json"), "utf8");
+      expect(text).toContain('"dependency": { "version": "9.9.9" }');
+      expect(text).toContain('"version": "0.2.0"');
+      expect(canonicalVersion(root)).toBe("0.2.0");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("updates a minified manifest without reformatting it", () => {
+    const root = mkdtempSync(join(tmpdir(), "rill-release-"));
+    try {
+      mkdirSync(join(root, "packages/rill-compiler"), { recursive: true });
+      mkdirSync(join(root, ".claude-plugin"), { recursive: true });
+      writeFileSync(join(root, "plugin.json"), '{"name":"x","version":"0.1.0","a":{"version":"7.7.7"}}');
+      writeFileSync(join(root, "packages/rill-compiler/package.json"), '{"name":"c","version":"0.1.0"}');
+      writeFileSync(join(root, ".claude-plugin/plugin.json"), '{"name":"x","version":"0.1.0"}');
+      setVersion(root, "0.1.1");
+      expect(readFileSync(join(root, "plugin.json"), "utf8")).toBe(
+        '{"name":"x","version":"0.1.1","a":{"version":"7.7.7"}}',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("refreshLockfile", () => {
@@ -147,7 +185,6 @@ describe("refreshLockfile", () => {
     expect(refreshLockfile(root)).toBeNull();
   });
 });
-
 describe("the live Framework checkout", () => {
   const root = join(import.meta.dir, "../..");
   test("all manifests currently agree", () => {

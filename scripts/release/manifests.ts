@@ -30,20 +30,76 @@ function readManifest(root: string, path: string): Record<string, unknown> {
 }
 
 /**
- * Replace a manifest's `version` value in place, leaving every other byte of
- * the file untouched.
+ * Replace a manifest's top-level `version` value in place, leaving every other
+ * byte of the file untouched.
  *
  * Re-serializing the whole document would reformat unrelated fields and bury
  * the release's actual change in noise, so the version's own text is
- * substituted instead.
+ * substituted instead. Only the `"version"` key at object depth 1 is eligible:
+ * a nested object's `version` must not be mistaken for the manifest's.
  */
 function writeVersion(root: string, path: string, version: string): void {
   const file = join(root, path);
   const text = readFileSync(file, "utf8");
-  const match = /("version"\s*:\s*")([^"]*)(")/.exec(text);
-  if (!match) throw new Error(`${path} has no "version" field to update`);
-  const updated = `${text.slice(0, match.index)}${match[1]}${version}${match[3]}${text.slice(match.index + match[0].length)}`;
+  const span = topLevelVersionValue(text);
+  if (!span) throw new Error(`${path} has no top-level "version" field to update`);
+  const updated = `${text.slice(0, span.start)}"${version}"${text.slice(span.end)}`;
+  const parsed = JSON.parse(updated) as Record<string, unknown>;
+  if (parsed.version !== version) throw new Error(`${path} version substitution did not take effect`);
   writeFileSync(file, updated);
+}
+
+/**
+ * The byte range of the top-level `"version"` string value, or null.
+ *
+ * A character scan rather than a regex: it tracks string state and object depth
+ * so the key it finds is the manifest's own, and the value's range is exact
+ * even when the file is minified. At depth 1, a string followed (after
+ * whitespace) by `:` is a key; a string that is a value is returned when its
+ * key is `version`.
+ */
+function topLevelVersionValue(text: string): { start: number; end: number } | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let stringStart = -1;
+  let pendingKey: string | null = null;
+
+  const nextNonSpace = (from: number): string => {
+    for (let j = from; j < text.length; j += 1) {
+      if (!/\s/.test(text[j])) return text[j];
+    }
+    return "";
+  };
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') {
+        inString = false;
+        const value = text.slice(stringStart + 1, i);
+        if (depth === 1) {
+          if (nextNonSpace(i + 1) === ":") pendingKey = value;
+          else if (pendingKey === "version") return { start: stringStart, end: i + 1 };
+        }
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      stringStart = i;
+    } else if (ch === "{" || ch === "[") {
+      depth += 1;
+    } else if (ch === "}" || ch === "]") {
+      depth -= 1;
+      if (depth === 0) pendingKey = null;
+    } else if (ch === "," && depth === 1) {
+      pendingKey = null;
+    }
+  }
+  return null;
 }
 
 /** The canonical version, or null when `plugin.json` has none or a malformed one. */
@@ -111,17 +167,33 @@ export function setVersion(root: string, version: string): string[] {
 /**
  * The lockfile records the workspace package's version, so a version bump
  * must refresh it. Returns the lockfile path when it changed.
+ *
+ * Only the lockfile is regenerated: `--lockfile-only` skips installing, and
+ * `--ignore-scripts` refuses to run anything. A full `bun install` here would
+ * touch `node_modules` and execute lifecycle scripts from the tree being
+ * released. The result is then asserted to differ only in the version line, so
+ * a dependency drift can never ride along with a release.
  */
 export function refreshLockfile(root: string): string | null {
   const lockPath = join(root, "bun.lock");
   if (!existsSync(lockPath)) return null;
   const before = readFileSync(lockPath, "utf8");
   try {
-    execFileSync("bun", ["install"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("bun", ["install", "--lockfile-only", "--ignore-scripts"], {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   } catch (error) {
-    throw new Error(`bun install failed while refreshing the lockfile: ${(error as Error).message}`);
+    throw new Error(`bun install --lockfile-only failed while refreshing the lockfile: ${(error as Error).message}`);
   }
-  return readFileSync(lockPath, "utf8") === before ? null : "bun.lock";
+  const after = readFileSync(lockPath, "utf8");
+  if (after === before) return null;
+
+  const stripVersion = (text: string) => text.replace(/^(\s*)"version":\s*"[^"]*",$/gm, '$1"version": ""');
+  if (stripVersion(after) !== stripVersion(before)) {
+    throw new Error("refreshing the lockfile changed more than the workspace version; refusing to release a dependency change");
+  }
+  return "bun.lock";
 }
 
 /**
