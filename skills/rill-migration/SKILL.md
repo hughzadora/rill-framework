@@ -19,6 +19,7 @@ Inventory the current product before proposing replacement:
 - Applications, packages, module boundaries, dependency graph, and cycles.
 - The existing [architecture and dead-code checks](../rill/references/architecture-and-dead-code.md), and the boundary/cycle baseline. If there is no configured tool, document observed boundaries without adding one solely for inventory.
 - Dependencies, language/runtime versions, build and test commands, and existing project-specific checks.
+- Upstream lineage: licenses, notices, pinned revisions, and how dependencies and adapted ideas are integrated; the [heritage register](../rill-heritage/SKILL.md) carries the durable record.
 - Data stores, schemas, migrations, persistence, backup/restore, and data ownership.
 - Assets, content, environment configuration, secrets references, and generated files.
 - Independent CI/release/deployment pipelines, hosting, runtime, domains, and operational requirements.
