@@ -12,7 +12,7 @@ Rill's foundational philosophy adapts Lauren Tan's Poteto principles from [pstac
 | Principles reviewed | 24; identical to the installed pstack 0.15.51 snapshot |
 | Reviewed on | 2026-12-07 |
 
-The reviewed revision is authoritative. `backnotprop/pstack` is a standalone mirror of this upstream; it was cross-checked and its 24 principle leaves match at the reviewed time, but it is not the source of record. Where the installed snapshot and upstream differ, the difference is recorded below. Rill adapts the principles for its own lifecycle; it does not copy upstream prompts, playbooks, model slugs, worker configuration, or host-specific setup.
+The reviewed revision is authoritative. `backnotprop/pstack` is a standalone mirror of this upstream; it was cross-checked and its 24 principle leaves match at the reviewed time, but it is not the source of record. Upstream `main` had moved to `dc596cc050ee187d0a3d67360e764e4c8238f543` on 2026-12-07 with no `pstack/` change; the pinned revision stays until a principle actually changes. Where the installed snapshot and upstream differ, the difference is recorded below. Rill adapts the principles for its own lifecycle; it does not copy upstream prompts, playbooks, model slugs, worker configuration, or host-specific setup.
 
 ### Upstream revision differences
 
