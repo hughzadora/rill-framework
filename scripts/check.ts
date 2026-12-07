@@ -766,6 +766,82 @@ export function checkSourceMap(
   return results;
 }
 
+// --- heritage ------------------------------------------------------------
+
+export function checkHeritage(
+  schema: object,
+  data: unknown,
+  exists: (path: string) => boolean,
+  directDependencies: readonly string[] = [],
+  upstreamPin?: string,
+): Result[] {
+  const { valid, errors } = validateAgainstSchema(schema, data);
+  if (!valid) {
+    return [{ ok: false, message: `heritage register fails schema: ${errors.join("; ")}` }];
+  }
+  const entries = (data as { entries: Array<Record<string, unknown>> }).entries;
+  const results: Result[] = [];
+
+  const ids = entries.map((entry) => String(entry.id));
+  const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
+  if (dupes.length > 0) {
+    results.push({ ok: false, message: `duplicate heritage ids: ${[...new Set(dupes)].join(", ")}` });
+  }
+
+  for (const entry of entries) {
+    const id = String(entry.id);
+    for (const path of entry.integration as string[]) {
+      if (!exists(path)) {
+        results.push({
+          ok: false,
+          message: `heritage entry "${id}" names missing integration path ${path}`,
+        });
+      }
+    }
+    const source = entry.source as { url?: string; revision?: string };
+    if (
+      upstreamPin &&
+      String(source.url).includes("github.com/cursor/plugins") &&
+      source.revision !== upstreamPin
+    ) {
+      results.push({
+        ok: false,
+        message: `heritage entry "${id}" revision "${String(source.revision)}" differs from the README pin "${upstreamPin}"`,
+      });
+    }
+    const versionSource = String(entry.version_source ?? "");
+    if (
+      versionSource.startsWith("package.json") &&
+      !directDependencies.includes(String(entry.name))
+    ) {
+      results.push({
+        ok: false,
+        message: `heritage entry "${id}" claims a package.json version but "${String(entry.name)}" is not a direct dependency`,
+      });
+    }
+  }
+
+  for (const dependency of directDependencies) {
+    const found = entries.some(
+      (entry) => String(entry.name).toLowerCase() === dependency.toLowerCase(),
+    );
+    if (!found) {
+      results.push({
+        ok: false,
+        message: `direct dependency "${dependency}" has no heritage entry`,
+      });
+    }
+  }
+
+  if (results.length === 0) {
+    results.push({
+      ok: true,
+      message: `${entries.length} heritage entries valid, ids unique, integration paths exist`,
+    });
+  }
+  return results;
+}
+
 // --- main ----------------------------------------------------------------
 
 type Loaded<T> = { value: T } | { error: Result };
@@ -839,6 +915,36 @@ function main(): void {
       ["Artifact", "Kind", "Authority", "Consumers", "Change impact", "Validation"],
     ),
   ]);
+
+  const heritageResults: Result[] = [];
+  const pkg = safe(() => readJson("package.json") as Record<string, unknown>, "package.json");
+  const heritageSchema = safe(
+    () => readJson("skills/rill-heritage/references/register.schema.json"),
+    "skills/rill-heritage/references/register.schema.json",
+  );
+  const heritageData = safe(
+    () => readJson("skills/rill-heritage/references/register.json"),
+    "skills/rill-heritage/references/register.json",
+  );
+  if ("error" in pkg) heritageResults.push(pkg.error);
+  else if ("error" in heritageSchema) heritageResults.push(heritageSchema.error);
+  else if ("error" in heritageData) heritageResults.push(heritageData.error);
+  else {
+    const dependencies = Object.keys({
+      ...(pkg.value.dependencies as Record<string, unknown> | undefined),
+      ...(pkg.value.devDependencies as Record<string, unknown> | undefined),
+    });
+    heritageResults.push(
+      ...checkHeritage(
+        heritageSchema.value as object,
+        heritageData.value,
+        (p) => (/[*?]/.test(p) ? globExists(p) : existsSync(join(ROOT, p))),
+        dependencies,
+        pin,
+      ),
+    );
+  }
+  groups.push(["heritage", heritageResults]);
 
   let failed = 0;
   for (const [name, results] of groups) {

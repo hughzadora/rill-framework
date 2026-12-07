@@ -5,6 +5,7 @@ import {
   CANONICAL_MANIFEST,
   checkCoverage,
   checkEvals,
+  checkHeritage,
   checkLinks,
   checkManifests,
   checkSkills,
@@ -643,6 +644,89 @@ describe("globExists", () => {
 
   test("matches an extension glob", () => {
     expect(globExists("skills/rill/*.md")).toBe(true);
+  });
+});
+
+describe("heritage register", () => {
+  const heritageSchema = readJson("skills/rill-heritage/references/register.schema.json") as object;
+  const entry = (over: Record<string, unknown> = {}) => ({
+    id: "demo",
+    name: "demo",
+    category: "tool",
+    relation: "direct",
+    status: "active",
+    purpose: "Does a thing.",
+    source: { url: "https://example.com" },
+    license: { spdx: "MIT" },
+    integration: ["plugin.json"],
+    ...over,
+  });
+  const register = (...entries: Array<Record<string, unknown>>) => ({
+    schema_version: 1,
+    entries,
+  });
+  const exists = () => true;
+
+  test("accept the real register", () => {
+    const data = readJson("skills/rill-heritage/references/register.json");
+    const results = checkHeritage(heritageSchema, data, exists, ["ajv"]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("reject a duplicate id", () => {
+    const results = checkHeritage(heritageSchema, register(entry(), entry()), exists);
+    expect(results.some((r) => !r.ok && r.message.includes("duplicate heritage ids"))).toBe(true);
+  });
+
+  test("reject a missing integration path", () => {
+    const results = checkHeritage(heritageSchema, register(entry()), () => false);
+    expect(results.some((r) => !r.ok && r.message.includes("missing integration path"))).toBe(true);
+  });
+
+  test("reject a direct dependency with no entry", () => {
+    const results = checkHeritage(heritageSchema, register(entry()), exists, ["zod"]);
+    expect(results.some((r) => !r.ok && r.message.includes('"zod" has no heritage entry'))).toBe(true);
+  });
+
+  test("reject an entry claiming a package.json version that is not a dependency", () => {
+    const results = checkHeritage(
+      heritageSchema,
+      register(entry({ version_source: "package.json devDependencies" })),
+      exists,
+      [],
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("not a direct dependency"))).toBe(true);
+  });
+
+  test("reject a register revision that differs from the README pin", () => {
+    const pin = "ab87fbc2134ca71833bfb23e44ac4cb398960053";
+    const data = register(
+      entry({
+        id: "pstack",
+        name: "pstack",
+        source: {
+          url: "https://github.com/cursor/plugins/tree/main/pstack",
+          revision: "deadbeef",
+        },
+      }),
+    );
+    const results = checkHeritage(heritageSchema, data, exists, [], pin);
+    expect(results.some((r) => !r.ok && r.message.includes("differs from the README pin"))).toBe(true);
+  });
+
+  test("reject an entry that fails the schema", () => {
+    const { purpose: _drop, ...withoutPurpose } = entry();
+    const results = checkHeritage(heritageSchema, register(withoutPurpose), exists);
+    expect(results.some((r) => !r.ok && r.message.includes("fails schema"))).toBe(true);
+  });
+
+  test("reject a non-https source", () => {
+    const results = checkHeritage(
+      heritageSchema,
+      register(entry({ source: { url: "http://example.com" } })),
+      exists,
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("fails schema"))).toBe(true);
   });
 });
 

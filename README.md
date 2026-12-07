@@ -4,7 +4,7 @@ Rill Framework is an upstream-first engineering method organized around spec-dri
 
 Start at [Rill's engineering philosophy](skills/rill/SKILL.md) and the [SDD stage map](skills/rill-workflow/SKILL.md#sdd-stage-map). The workflow selects the current stage and uses the actual artifacts and decisions from the previous work. Routine low-risk fixes go straight through [Quick Change](skills/rill-quick-change/SKILL.md).
 
-[Rill Documentation](skills/rill-documentation/SKILL.md) owns the Markdown, diagrams, and contract documentation rules. [Rill Migration](skills/rill-migration/SKILL.md) handles inventory, disposition, and rollback readiness before an existing-product replacement. [Engineering standards](skills/rill/references/engineering-standards.md) and [verification tiers](skills/rill/references/verification-tiers.md) apply across the lifecycle. [Contracts and canonical sources](skills/rill/references/contracts.md) defines contract-first and the source-of-truth map that section below instantiates.
+[Rill Documentation](skills/rill-documentation/SKILL.md) owns the Markdown, diagrams, and contract documentation rules. [Rill Migration](skills/rill-migration/SKILL.md) handles inventory, disposition, and rollback readiness before an existing-product replacement. [Rill Heritage](skills/rill-heritage/SKILL.md) keeps the schema-validated register of the upstream tools, ideas, standards, and people the project builds on, with their sources, licenses, revisions, and real integration. [Engineering standards](skills/rill/references/engineering-standards.md) and [verification tiers](skills/rill/references/verification-tiers.md) apply across the lifecycle. [Contracts and canonical sources](skills/rill/references/contracts.md) defines contract-first and the source-of-truth map that section below instantiates.
 
 ## Canonical sources
 
@@ -17,6 +17,7 @@ Each fact has one authority. Other files either derive from it or are checked ag
 | `skills/rill/SKILL.md` | Contract | The shared philosophy, its three extensions, and Rill ADLC | Every stage skill, `skills/rill/references/principles.md`, the README | A principle change must update the coverage row and the stages that cite it | `scripts/check.ts` links and coverage count |
 | `evals/workflow-routing.json` | Evidence | Routing fixtures | Manual and future automated routing review | A new stage rule needs a fixture; an id must stay unique | `evals/workflow-routing.schema.json` via `scripts/check.ts` |
 | `skills/rill/references/*.md` | Contract | Reference method for contracts, standards, verification, architecture, and provenance | The stage skills that link them | A method change invalidates the stages that link it | `scripts/check.ts` links |
+| `skills/rill-heritage/references/register.json` | Evidence | The project's upstream lineage | `skills/rill-heritage/SKILL.md`, README attribution, consumers of the register | A new, dropped, or changed dependency, tool, standard, or idea needs an entry; the pinned revision must match the docs | `register.schema.json` and the dependency cross-check in `scripts/check.ts` |
 
 A change to an authority must update or invalidate its consumers in the same change; `bun run check` fails on a manifest that has drifted and on a link or fixture that no longer resolves.
 
@@ -66,4 +67,4 @@ codex plugin marketplace upgrade rill-framework
 - [Brainstorming](skills/brainstorming/SKILL.md) is adapted from [obra/superpowers](https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/brainstorming/SKILL.md), MIT.
 - [Grilling](skills/grilling/SKILL.md) is adapted from [mattpocock/skills](https://github.com/mattpocock/skills/blob/58af1d77d729302e277e034758973e42561a63f8/skills/productivity/grilling/SKILL.md), MIT.
 
-Both files retain their upstream license notices. See [LICENSE](LICENSE) for Rill Framework.
+Both files retain their upstream license notices. The durable record of these and other sources, including licenses, revisions, and integration points, is the [heritage register](skills/rill-heritage/references/register.json). See [LICENSE](LICENSE) for Rill Framework.
