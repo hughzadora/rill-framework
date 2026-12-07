@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, extname } from "node:path";
 import Ajv2020 from "ajv/dist/2020";
+import { checkVersions } from "./release/manifests";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -916,6 +917,11 @@ function main(): void {
   }
   manifestResults.push(...checkManifests(manifests));
   groups.push(["manifests", manifestResults]);
+
+  groups.push([
+    "versions",
+    checkVersions(ROOT).map((r) => ({ ok: r.ok, message: r.message })),
+  ]);
 
   const evalResults: Result[] = [];
   for (const path of listFiles("evals", (n) => n.endsWith(".json") && !n.endsWith(".schema.json"))) {

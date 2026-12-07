@@ -1,0 +1,186 @@
+import { describe, expect, test } from "bun:test";
+import {
+  allocate,
+  classify,
+  compareSemVer,
+  formatSemVer,
+  isBreaking,
+  isFeature,
+  parseSemVer,
+  touchesRelease,
+  type Commit,
+} from "./version";
+
+const c = (message: string): Commit => ({ message });
+
+describe("parseSemVer", () => {
+  test("accepts strict MAJOR.MINOR.PATCH", () => {
+    expect(parseSemVer("0.1.0")).toEqual({ major: 0, minor: 1, patch: 0 });
+    expect(parseSemVer("12.34.567")).toEqual({ major: 12, minor: 34, patch: 567 });
+  });
+
+  test("rejects a v prefix, prerelease, build metadata, and partial versions", () => {
+    for (const bad of ["v0.1.0", "0.1", "0.1.0-rc.1", "0.1.0+build", "", "1.2.3.4"]) {
+      expect(parseSemVer(bad)).toBeNull();
+    }
+  });
+});
+
+describe("compareSemVer", () => {
+  test("orders numerically, not lexicographically", () => {
+    const a = parseSemVer("0.1.10")!;
+    const b = parseSemVer("0.1.9")!;
+    expect(compareSemVer(a, b)).toBeGreaterThan(0);
+    expect(compareSemVer(b, a)).toBeLessThan(0);
+    expect(compareSemVer(a, a)).toBe(0);
+  });
+});
+
+describe("isBreaking", () => {
+  test("detects the subject bang marker", () => {
+    expect(isBreaking(c("feat!: drop node 18"))).toBe(true);
+    expect(isBreaking(c("fix(compiler)!: change schema shape"))).toBe(true);
+  });
+
+  test("detects a BREAKING CHANGE footer in the body", () => {
+    expect(isBreaking(c("feat: add config\n\nBREAKING CHANGE: the old key is gone"))).toBe(true);
+    expect(isBreaking(c("refactor: tidy\n\nBREAKING-CHANGE: renamed"))).toBe(true);
+  });
+
+  test("does not fire on ordinary subjects", () => {
+    expect(isBreaking(c("feat: add config"))).toBe(false);
+    expect(isBreaking(c("docs: mention breaking changes in prose"))).toBe(false);
+  });
+});
+
+describe("isFeature", () => {
+  test("matches feat with and without a scope", () => {
+    expect(isFeature(c("feat: add"))).toBe(true);
+    expect(isFeature(c("feat(portal): add"))).toBe(true);
+  });
+
+  test("does not match other types", () => {
+    expect(isFeature(c("fix: repair"))).toBe(false);
+    expect(isFeature(c("feature: spelled out"))).toBe(false);
+  });
+});
+
+describe("classify", () => {
+  test("breaking beats feature beats routine", () => {
+    expect(classify([c("fix: x"), c("feat: y"), c("feat!: z")])).toBe("breaking");
+    expect(classify([c("fix: x"), c("feat: y")])).toBe("feature");
+    expect(classify([c("fix: x"), c("docs: y")])).toBe("routine");
+  });
+});
+
+describe("touchesRelease", () => {
+  test("counts the plugin manifests, Skills, and the compiler package", () => {
+    expect(touchesRelease(["plugin.json"])).toBe(true);
+    expect(touchesRelease(["skills/rill/SKILL.md"])).toBe(true);
+    expect(touchesRelease(["packages/rill-compiler/src/compile.ts"])).toBe(true);
+    expect(touchesRelease([".claude-plugin/plugin.json"])).toBe(true);
+  });
+
+  test("ignores Framework-internal files", () => {
+    for (const path of ["README.md", "scripts/check.ts", ".github/workflows/release.yml", "LICENSE"]) {
+      expect(touchesRelease([path])).toBe(false);
+    }
+  });
+
+  test("ignores tests and fixtures inside the package", () => {
+    expect(touchesRelease(["packages/rill-compiler/src/compile.test.ts"])).toBe(false);
+    expect(touchesRelease(["packages/rill-compiler/fixtures/web/rill-compiler.json"])).toBe(false);
+  });
+
+  test("is true if any path in the list is released", () => {
+    expect(touchesRelease(["README.md", "skills/rill/SKILL.md"])).toBe(true);
+  });
+});
+
+describe("allocate", () => {
+  const released = ["packages/rill-compiler/src/compile.ts"];
+
+  test("routine release increments PATCH and keeps the series long", () => {
+    const result = allocate("0.1.9", { commits: [c("fix: repair")], changedPaths: released });
+    expect(result).toMatchObject({ ok: true, version: "0.1.10", kind: "patch" });
+  });
+
+  test("PATCH is a plain integer, never zero-padded", () => {
+    const result = allocate("0.1.9999", { commits: [c("chore(release): bump")], changedPaths: released });
+    expect(result).toMatchObject({ ok: true, version: "0.1.10000" });
+  });
+
+  test("feature bumps MINOR and resets PATCH", () => {
+    const result = allocate("0.1.7", { commits: [c("feat: add")], changedPaths: released });
+    expect(result).toMatchObject({ ok: true, version: "0.2.0", kind: "minor" });
+  });
+
+  test("breaking before 1.0.0 bumps MINOR", () => {
+    const result = allocate("0.2.3", { commits: [c("feat!: change")], changedPaths: released });
+    expect(result).toMatchObject({ ok: true, version: "0.3.0", kind: "minor", classification: "breaking" });
+  });
+
+  test("breaking at or above 1.0.0 bumps MAJOR", () => {
+    const result = allocate("1.2.3", { commits: [c("fix!: change")], changedPaths: released });
+    expect(result).toMatchObject({ ok: true, version: "2.0.0", kind: "major" });
+  });
+
+  test("feature at 1.2.3 bumps MINOR", () => {
+    expect(allocate("1.2.3", { commits: [c("feat: x")], changedPaths: released })).toMatchObject({
+      version: "1.3.0",
+      kind: "minor",
+    });
+  });
+
+  test("routine at 1.2.3 bumps PATCH", () => {
+    expect(allocate("1.2.3", { commits: [c("fix: x")], changedPaths: released })).toMatchObject({
+      version: "1.2.4",
+      kind: "patch",
+    });
+  });
+
+  test("is always strictly greater than the previous version", () => {
+    for (const previous of ["0.0.1", "0.1.9", "1.0.0", "3.4.5"]) {
+      for (const message of ["fix: x", "feat: y", "feat!: z"]) {
+        const result = allocate(previous, { commits: [c(message)], changedPaths: released });
+        if (!result.ok) throw new Error(`expected an allocation for ${previous} ${message}`);
+        expect(compareSemVer(parseSemVer(result.version)!, parseSemVer(previous)!)).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  test("skips when no commits are in range", () => {
+    const result = allocate("0.1.0", { commits: [], changedPaths: released });
+    expect(result).toMatchObject({ ok: false, skipped: true });
+  });
+
+  test("skips when no released path changed", () => {
+    const result = allocate("0.1.0", {
+      commits: [c("feat: portal docs")],
+      changedPaths: ["README.md", "scripts/check.ts", ".github/workflows/release.yml"],
+    });
+    expect(result).toMatchObject({ ok: false, skipped: true });
+  });
+
+  test("skips when only tests and fixtures changed", () => {
+    const result = allocate("0.1.0", {
+      commits: [c("test: more cases")],
+      changedPaths: ["packages/rill-compiler/src/compile.test.ts"],
+    });
+    expect(result).toMatchObject({ ok: false, skipped: true });
+  });
+
+  test("fails, not skips, on a malformed previous version", () => {
+    const result = allocate("v0.1.0", { commits: [c("feat: x")], changedPaths: released });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.skipped).toBeFalsy();
+  });
+
+  test("a breaking footer in any commit forces the breaking classification", () => {
+    const result = allocate("0.1.0", {
+      commits: [c("docs: note\n\nBREAKING CHANGE: gone"), c("fix: y")],
+      changedPaths: released,
+    });
+    expect(result).toMatchObject({ ok: true, classification: "breaking" });
+  });
+});

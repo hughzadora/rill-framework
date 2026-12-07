@@ -1,0 +1,120 @@
+# Release the Framework's single unified version.
+#
+# Runs only on a push to `main` — never on pull requests, so untrusted PR code
+# never executes here. Normal compilation, tests, and checks run locally; this
+# workflow is the one approved hosted exception, and it publishes.
+#
+# The flow:
+#   1. plan    — read observable state, decide one action (skip / refuse /
+#                bump / tag / publish assets)
+#   2. apply   — bump the manifests from plugin.json, commit, tag, push
+#   3. build   — check out the exact release tag, pack the tarball, verify its
+#                contents and a clean-consumer install
+#   4. publish — create the GitHub Release with assets, checksums, provenance
+#
+# Protections:
+#   - `contents: write` only; every other permission is empty.
+#   - `concurrency` serialises release runs and never cancels one in progress,
+#     so two pushes cannot publish at once.
+#   - A release commit at HEAD resumes the missing step instead of bumping
+#     again (see scripts/release/plan.ts), which breaks the recursive loop.
+#   - The build runs on the release tag, not on the pre-bump checkout.
+#   - Tags and releases are immutable: the workflow refuses to move an existing
+#     tag or overwrite an existing release.
+#   - `plan` is read-only; a refusal exits non-zero and publishes nothing.
+
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the exact merged source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies from the lockfile
+        run: bun install --frozen-lockfile
+
+      - name: Plan the release
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Tell the planner whether a GitHub Release already exists for the
+          # committed version, so a resumed run publishes assets instead of
+          # re-bumping. The planner also checks the tag locally.
+          VERSION=$(jq -r .version plugin.json)
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            export RILL_RELEASE_EXISTS="$VERSION"
+          fi
+          bun scripts/release/index.ts plan | tee plan.json
+          ACTION=$(jq -r .action plan.json)
+          echo "action=${ACTION}" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r '.version // empty' plan.json)" >> "$GITHUB_OUTPUT"
+          if [ "$ACTION" = "refuse" ]; then
+            echo "::error::release plan refused: $(jq -r .reason plan.json)"
+            exit 1
+          fi
+
+      - name: Apply the plan (bump, commit, tag, push)
+        if: steps.plan.outputs.action == 'bump-and-release' || steps.plan.outputs.action == 'tag-and-release'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bun scripts/release/index.ts apply
+
+      - name: Check out the release tag
+        if: steps.plan.outputs.action != 'skip'
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          git checkout "v${{ steps.plan.outputs.version }}"
+          # The tag's manifest version must be the version being released; a
+          # mismatch means the tag points somewhere other than this release.
+          test "$(jq -r .version plugin.json)" = "${{ steps.plan.outputs.version }}"
+
+      - name: Build and verify the release tarball
+        if: steps.plan.outputs.action != 'skip'
+        run: |
+          set -euo pipefail
+          bun scripts/release/package.ts build --out dist
+          bun scripts/release/package.ts verify
+
+      - name: Publish the GitHub Release
+        if: steps.plan.outputs.action != 'skip'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v${{ steps.plan.outputs.version }}"
+          # Immutability: never overwrite an existing release.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; refusing to overwrite"
+            exit 1
+          fi
+          NOTES=$(jq -r .notes plan.json)
+          gh release create "$TAG" \
+            --verify-tag \
+            --title "Rill Framework $TAG" \
+            --notes "$NOTES" \
+            dist/*.tgz dist/SHA256SUMS dist/provenance.json

@@ -20,6 +20,21 @@ For a `0.y.z` project, follow its documented pre-1.0 policy. If none exists, sta
 
 For each affected component, record the current version, proposed version, compatibility impact, and rationale. If the change does not affect a separately versioned artifact, record versioning as N/A with a concrete reason.
 
+### The Framework's unified release
+
+The Framework releases one version for the whole bundle: the Skills, the compiler package, its schemas and templates, and the quality rules. `plugin.json` is the only authority; every other manifest mirrors it and is checked against it.
+
+The bump is decided by what the release actually contains, not by the commit type alone:
+
+- A change that reaches no consumer — documentation, workflows, the repository's own scripts — produces no version. A merge that touches nothing released is skipped.
+- A released change that breaks a published contract bumps MAJOR, or MINOR before `1.0.0` where SemVer prescribes `0.y+1.0`. A breaking change is marked by the `!` marker on the subject or a `BREAKING CHANGE:` footer in the body.
+- A backward-compatible new capability bumps MINOR.
+- Everything else that reaches a consumer bumps PATCH.
+
+Routine releases increment PATCH by exactly one: `0.1.7` → `0.1.8` → `0.1.9` → `0.1.10`. PATCH is a plain integer and is never zero-padded, so `0.1.10` sorts above `0.1.9` to every SemVer comparator. PATCH resets to `0` only when MINOR or MAJOR advances, so a project that ships routine changes keeps one long PATCH line instead of inventing MINOR bumps to reset it.
+
+The policy is implemented in `scripts/release/version.ts` and exercised by `scripts/release/version.test.ts`. Change the policy there, not in prose alone.
+
 ## 3. Prepare the changelog
 
 Update the component's concise `CHANGELOG.md` before opening the PR when the project keeps a changelog. Add one user-visible entry under `Unreleased` or the project's existing next-release section. Describe outcomes and compatibility impact, not internal file-by-file implementation. Do not duplicate the PR body. Mention migrations or required operator action explicitly.

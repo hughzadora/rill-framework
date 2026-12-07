@@ -1,0 +1,115 @@
+/**
+ * One authoritative version, derived mirrors.
+ *
+ * `plugin.json` is the single source of the Framework version. The plugin
+ * mirror and the compiler package manifest repeat it, but never author it:
+ * `sync` writes the canonical value into each mirror, and `check` fails when a
+ * mirror disagrees. That is what stops manifest/tag/package drift.
+ *
+ * Only the `version` field is written. Every other shared field is validated
+ * by `scripts/check.ts`, which already rejects a mirror that drifts from the
+ * canonical manifest.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseSemVer } from "./version";
+
+export const CANONICAL = "plugin.json";
+
+/** Manifests whose `version` must equal the canonical version. */
+export const MIRRORS = [
+  ".claude-plugin/plugin.json",
+  "packages/rill-compiler/package.json",
+] as const;
+
+export type ReleaseCheck = { ok: boolean; message: string };
+
+function readManifest(root: string, path: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(join(root, path), "utf8")) as Record<string, unknown>;
+}
+
+/** The canonical version, or null when `plugin.json` has none or a malformed one. */
+export function canonicalVersion(root: string): string | null {
+  const manifest = readManifest(root, CANONICAL);
+  const version = manifest.version;
+  return typeof version === "string" && parseSemVer(version) ? version : null;
+}
+
+/**
+ * Check that every mirror carries the canonical version.
+ *
+ * A malformed canonical version is itself a failure: the release policy cannot
+ * allocate from a version no SemVer comparator understands.
+ */
+export function checkVersions(root: string): ReleaseCheck[] {
+  const results: ReleaseCheck[] = [];
+  const manifest = readManifest(root, CANONICAL);
+  const version = manifest.version;
+  if (typeof version !== "string" || !parseSemVer(version)) {
+    results.push({
+      ok: false,
+      message: `${CANONICAL} version ${JSON.stringify(version)} is not MAJOR.MINOR.PATCH`,
+    });
+    return results;
+  }
+  for (const path of MIRRORS) {
+    let mirror: Record<string, unknown>;
+    try {
+      mirror = readManifest(root, path);
+    } catch (error) {
+      results.push({ ok: false, message: `${path} unreadable: ${(error as Error).message}` });
+      continue;
+    }
+    if (mirror.version !== version) {
+      results.push({
+        ok: false,
+        message: `${path} version ${JSON.stringify(mirror.version)} differs from ${CANONICAL} ${JSON.stringify(version)}`,
+      });
+    }
+  }
+  if (results.length === 0) {
+    results.push({ ok: true, message: `version ${version} agrees across ${CANONICAL} and ${MIRRORS.length} mirror(s)` });
+  }
+  return results;
+}
+
+/**
+ * Write the canonical version into `plugin.json`, then into every mirror.
+ *
+ * This is the one place a version is authored. It returns the paths that
+ * changed so the caller can stage exactly them.
+ */
+export function setVersion(root: string, version: string): string[] {
+  if (!parseSemVer(version)) throw new Error(`refusing to write malformed version ${JSON.stringify(version)}`);
+  const changed: string[] = [];
+  const canonical = readManifest(root, CANONICAL);
+  if (canonical.version !== version) {
+    canonical.version = version;
+    writeFileSync(join(root, CANONICAL), `${JSON.stringify(canonical, null, 2)}\n`);
+    changed.push(CANONICAL);
+  }
+  return [...changed, ...syncVersions(root)];
+}
+
+/**
+ * Write the canonical version into every mirror, returning the paths that
+ * changed. Idempotent: a second call after a successful sync changes nothing.
+ */
+export function syncVersions(root: string): string[] {
+  const version = canonicalVersion(root);
+  if (!version) throw new Error(`${CANONICAL} has no valid MAJOR.MINOR.PATCH version to sync`);
+  const changed: string[] = [];
+  for (const path of MIRRORS) {
+    const manifest = readManifest(root, path);
+    if (manifest.version === version) continue;
+    manifest.version = version;
+    writeFileSync(join(root, path), `${JSON.stringify(manifest, null, 2)}\n`);
+    changed.push(path);
+  }
+  return changed;
+}
+
+/** Absolute root for a repository, defaulting to the Framework checkout. */
+export function repositoryRoot(from = import.meta.dir): string {
+  return resolve(from, "../..");
+}
