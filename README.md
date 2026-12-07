@@ -155,9 +155,11 @@ bun add -d https://github.com/hughzadora/rill-framework/releases/download/v<vers
 
 Pin an exact version, never a range: the tarball is the artifact, and a range would resolve differently over time.
 
-The bump is decided by what a release actually contains. A change that reaches no consumer produces no version. A change that breaks a published contract bumps MAJOR, or MINOR before `1.0.0`. A backward-compatible new capability bumps MINOR. Everything else that reaches a consumer bumps PATCH, incrementing by exactly one: `0.1.9` is followed by `0.1.10`, which every SemVer comparator reads above `0.1.9`. The policy lives in [`scripts/release/version.ts`](scripts/release/version.ts) and is exercised by its tests.
+The bump is decided by what a release actually contains. A change that reaches no consumer produces no version, and a commit's type only counts when that commit's own diff reaches released content. A change that breaks a published contract bumps MAJOR, or MINOR before `1.0.0`. A backward-compatible new capability bumps MINOR. Everything else that reaches a consumer bumps PATCH, incrementing by exactly one: `0.1.9` is followed by `0.1.10`, which every SemVer comparator reads above `0.1.9`. The policy lives in [`scripts/release/version.ts`](scripts/release/version.ts) and is exercised by its tests.
 
-Releases are automated after an authorized merge to `main`; normal compilation, tests, and checks run on local terminal compute. The workflow never runs on pull-request code.
+A release is three observable states — version committed, tag created, GitHub Release published — and the automation derives its next step from what already exists. An interrupted run finishes the missing step instead of bumping again or refusing forever: a committed-but-untagged version is tagged at its release commit, and a tagged-but-unpublished release is published before any newer version is allocated. The decisions live in [`scripts/release/plan.ts`](scripts/release/plan.ts) and are exercised by its tests.
+
+Releases are automated after an authorized merge to `main`; normal compilation, tests, and checks run on local terminal compute. The workflow never runs on pull-request code, and it can be dispatched by hand to finish an interrupted release.
 
 ## Repository identity
 
