@@ -19,7 +19,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { parseSemVer, formatSemVer } from "./version";
 
 export type Step = { ok: boolean; message: string };
@@ -27,12 +27,21 @@ export type Step = { ok: boolean; message: string };
 const PACKAGE_DIR = "packages/rill-compiler";
 const PACKAGE_NAME = "rill-compiler";
 
-/** The version a consumer would be upgrading from: the next lower precedence. */
+/**
+ * The version a consumer would be upgrading from: the next lower precedence.
+ *
+ * There is no lower release for the first one: when the derived candidate is
+ * `0.0.0`, nothing was ever published before it, so the upgrade proof has no
+ * real "from" version and must be skipped rather than staged.
+ */
 function previousReleaseVersion(version: string): string | null {
   const parsed = parseSemVer(version);
   if (!parsed) return null;
   if (parsed.patch > 0) return formatSemVer({ ...parsed, patch: parsed.patch - 1 });
-  if (parsed.minor > 0) return formatSemVer({ major: parsed.major, minor: parsed.minor - 1, patch: 0 });
+  if (parsed.minor > 0) {
+    const candidate = formatSemVer({ major: parsed.major, minor: parsed.minor - 1, patch: 0 });
+    return candidate === "0.0.0" ? null : candidate;
+  }
   if (parsed.major > 0) return formatSemVer({ major: parsed.major - 1, minor: 0, patch: 0 });
   return null;
 }
@@ -41,15 +50,26 @@ function run(command: string, args: string[], cwd: string): string {
   return execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-/** Build the tarball into `destDir`; returns its absolute path. */
+/**
+ * Build the tarball into `destDir`; returns its absolute path.
+ *
+ * `bun pm pack` runs with the package directory as its cwd, so a relative
+ * `--destination` would resolve against the package, not the caller. The
+ * destination is resolved to an absolute path before it is passed, and any
+ * stale tarball from a previous build is cleared so exactly one is produced.
+ */
 export function pack(root: string, destDir: string): string {
-  mkdirSync(destDir, { recursive: true });
-  run("bun", ["pm", "pack", "--destination", destDir], join(root, PACKAGE_DIR));
-  const produced = readdirSync(destDir).filter((name) => name.endsWith(".tgz"));
-  if (produced.length !== 1) {
-    throw new Error(`expected one tarball in ${destDir}, found ${produced.length}`);
+  const dest = resolve(destDir);
+  mkdirSync(dest, { recursive: true });
+  for (const name of readdirSync(dest)) {
+    if (name.endsWith(".tgz")) rmSync(join(dest, name));
   }
-  return join(destDir, produced[0]);
+  run("bun", ["pm", "pack", "--destination", dest], join(root, PACKAGE_DIR));
+  const produced = readdirSync(dest).filter((name) => name.endsWith(".tgz"));
+  if (produced.length !== 1) {
+    throw new Error(`expected one tarball in ${dest}, found ${produced.length}`);
+  }
+  return join(dest, produced[0]);
 }
 
 export function sha256(path: string): string {
@@ -71,6 +91,14 @@ function extract(tgzPath: string): string {
  */
 export function verifyTarball(tgzPath: string, expectedVersion: string): Step[] {
   const steps: Step[] = [];
+  const expectedName = `${PACKAGE_NAME}-${expectedVersion}.tgz`;
+  steps.push({
+    ok: basename(tgzPath) === expectedName,
+    message:
+      basename(tgzPath) === expectedName
+        ? `asset name ${expectedName} matches the pinned download URL`
+        : `asset is named ${basename(tgzPath)}, but consumers pin ${expectedName}`,
+  });
   const dir = extract(tgzPath);
   try {
     const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>;
@@ -227,12 +255,22 @@ export function installAndUse(tgzPath: string): Step[] {
  * proving that `bun add` moves a consumer forward and the compiler still works
  * without any consumer migration. It is not a claim that this exact artifact
  * was ever released.
+ *
+ * `expectedVersion` is read from the release tarball itself, so the assertion
+ * is that the consumer landed on exactly the version being released — not
+ * merely on something other than the previous one.
  */
 export function installUpgrade(tgzPath: string, root: string, previousVersion: string): Step[] {
   const steps: Step[] = [];
   const staging = mkdtempSync(join(tmpdir(), "rill-old-"));
   const dir = mkdtempSync(join(tmpdir(), "rill-upgrade-"));
   try {
+    const releaseDir = extract(tgzPath);
+    const expectedVersion = (
+      JSON.parse(readFileSync(join(releaseDir, "package.json"), "utf8")) as { version: string }
+    ).version;
+    rmSync(join(releaseDir, ".."), { recursive: true, force: true });
+
     cpSync(join(root, PACKAGE_DIR), join(staging, PACKAGE_DIR), { recursive: true });
     const oldManifestPath = join(staging, PACKAGE_DIR, "package.json");
     const oldManifest = JSON.parse(readFileSync(oldManifestPath, "utf8")) as Record<string, unknown>;
@@ -248,8 +286,11 @@ export function installUpgrade(tgzPath: string, root: string, previousVersion: s
     run("bun", ["add", "-d", `file:${tgzPath}`], dir);
     const installed = JSON.parse(readFileSync(join(dir, "node_modules", PACKAGE_NAME, "package.json"), "utf8")) as { version: string };
     steps.push({
-      ok: installed.version !== previousVersion,
-      message: installed.version !== previousVersion ? `upgrade moved the consumer to ${installed.version}` : "upgrade did not change the installed version",
+      ok: installed.version === expectedVersion,
+      message:
+        installed.version === expectedVersion
+          ? `upgrade moved the consumer to the released version ${expectedVersion}`
+          : `upgrade installed ${installed.version}, expected the released ${expectedVersion}`,
     });
 
     rmSync(join(dir, "README.md"));
@@ -271,18 +312,18 @@ function main(): number {
 
   if (command === "build") {
     const outIndex = rest.indexOf("--out");
-    const out = outIndex !== -1 && rest[outIndex + 1] ? rest[outIndex + 1] : join(root, "dist");
+    const out = outIndex !== -1 && rest[outIndex + 1] ? resolve(rest[outIndex + 1]) : join(root, "dist");
     const tgz = pack(root, out);
+    const asset = basename(tgz);
     const checksum = sha256(tgz);
-    const digest = `${checksum}  ${PACKAGE_NAME}-${version}.tgz\n`;
-    writeFileSync(join(out, "SHA256SUMS"), digest);
+    writeFileSync(join(out, "SHA256SUMS"), `${checksum}  ${asset}\n`);
     const commit = run("git", ["rev-parse", "HEAD"], root);
     const provenance = {
       repository: run("git", ["config", "--get", "remote.origin.url"], root),
       commit,
       tag: `v${version}`,
       version,
-      asset: `${PACKAGE_NAME}-${version}.tgz`,
+      asset,
       sha256: checksum,
     };
     writeFileSync(join(out, "provenance.json"), `${JSON.stringify(provenance, null, 2)}\n`);
@@ -301,7 +342,9 @@ function main(): number {
     const steps = [
       ...verifyTarball(tgz, version),
       ...installAndUse(tgz),
-      ...(previous ? installUpgrade(tgz, root, previous) : [{ ok: false, message: "cannot derive a previous version to upgrade from" }]),
+      ...(previous
+        ? installUpgrade(tgz, root, previous)
+        : [{ ok: true, message: "no previous version exists (first release); the upgrade path has nothing to prove yet" }]),
     ];
     let failed = 0;
     for (const step of steps) {
