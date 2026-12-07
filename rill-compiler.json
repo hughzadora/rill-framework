@@ -26,6 +26,7 @@
       "extra:how-it-works",
       "extra:philosophy",
       "extra:skills",
+      "extra:releases",
       "extra:repository-identity",
       "getting-started",
       "extra:troubleshooting",
@@ -66,6 +67,12 @@
         "children": [
           "Canonical sources"
         ]
+      },
+      {
+        "id": "releases",
+        "title": "Releases and version pinning",
+        "enabled": true,
+        "content": "One version covers the whole release: the Skills, the compiler package, its schemas and templates, and the quality rules. `plugin.json` is the only authority; every other manifest mirrors it, and `bun run check` fails on a mirror that drifted.\n\nReleases are published as GitHub Release assets, not to a package registry. Each release carries an npm-format tarball (`rill-compiler-<version>.tgz`), a `SHA256SUMS` checksum file, and a `provenance.json` naming the exact commit and tag it was built from. Tags and releases are immutable: a published version is never moved or overwritten.\n\nPin the exact version in a consumer's development dependencies:\n\n```sh\nbun add -d https://github.com/hughzadora/rill-framework/releases/download/v<version>/rill-compiler-<version>.tgz\n```\n\nPin an exact version, never a range: the tarball is the artifact, and a range would resolve differently over time.\n\nThe bump is decided by what a release actually contains. A change that reaches no consumer produces no version. A change that breaks a published contract bumps MAJOR, or MINOR before `1.0.0`. A backward-compatible new capability bumps MINOR. Everything else that reaches a consumer bumps PATCH, incrementing by exactly one: `0.1.9` is followed by `0.1.10`, which every SemVer comparator reads above `0.1.9`. The policy lives in [`scripts/release/version.ts`](scripts/release/version.ts) and is exercised by its tests.\n\nReleases are automated after an authorized merge to `main`; normal compilation, tests, and checks run on local terminal compute. The workflow never runs on pull-request code."
       },
       {
         "id": "repository-identity",

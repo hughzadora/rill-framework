@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CANONICAL, MIRRORS, canonicalVersion, checkVersions, setVersion, syncVersions } from "./manifests";
+import { CANONICAL, MIRRORS, canonicalVersion, checkVersions, refreshLockfile, setVersion, syncVersions } from "./manifests";
 
 /** A throwaway repository whose version-bearing manifests the test owns. */
 function scratch(version: string, mirrorVersions: Record<string, string>): string {
@@ -111,6 +111,13 @@ describe("setVersion", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("refreshLockfile", () => {
+  test("returns null when the lockfile already matches", () => {
+    const root = join(import.meta.dir, "../..");
+    expect(refreshLockfile(root)).toBeNull();
   });
 });
 

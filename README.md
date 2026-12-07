@@ -17,6 +17,7 @@
     <li><a href="#skills">Skills</a>      <ul>
         <li><a href="#canonical-sources">Canonical sources</a></li>
       </ul>    </li>
+    <li><a href="#releases-and-version-pinning">Releases and version pinning</a>    </li>
     <li><a href="#repository-identity">Repository identity</a>    </li>
     <li><a href="#getting-started">Getting Started</a>      <ul>
         <li><a href="#installation">Installation</a></li>
@@ -139,6 +140,24 @@ Each fact has one authority. Other files either derive from it or are checked ag
 | `scripts/rules/no-cheating.yaml` | Contract | Deterministic anti-bypass rules: swallowed errors, fake success, weakened tests, type bypasses, inline suppressions, hardcoded home paths, floating promises, hand-edited generated files | `scripts/rules.ts` and the `bun run check` gate | A new predictable bypass needs a rule plus a true-positive fixture and a legitimate negative that must stay clean | `scripts/rules.test.ts` and `bun run check:rules:fixtures` |
 
 A change to an authority must update or invalidate its consumers in the same change; `bun run check` fails on a manifest that has drifted and on a link or fixture that no longer resolves.
+
+## Releases and version pinning
+
+One version covers the whole release: the Skills, the compiler package, its schemas and templates, and the quality rules. `plugin.json` is the only authority; every other manifest mirrors it, and `bun run check` fails on a mirror that drifted.
+
+Releases are published as GitHub Release assets, not to a package registry. Each release carries an npm-format tarball (`rill-compiler-<version>.tgz`), a `SHA256SUMS` checksum file, and a `provenance.json` naming the exact commit and tag it was built from. Tags and releases are immutable: a published version is never moved or overwritten.
+
+Pin the exact version in a consumer's development dependencies:
+
+```sh
+bun add -d https://github.com/hughzadora/rill-framework/releases/download/v<version>/rill-compiler-<version>.tgz
+```
+
+Pin an exact version, never a range: the tarball is the artifact, and a range would resolve differently over time.
+
+The bump is decided by what a release actually contains. A change that reaches no consumer produces no version. A change that breaks a published contract bumps MAJOR, or MINOR before `1.0.0`. A backward-compatible new capability bumps MINOR. Everything else that reaches a consumer bumps PATCH, incrementing by exactly one: `0.1.9` is followed by `0.1.10`, which every SemVer comparator reads above `0.1.9`. The policy lives in [`scripts/release/version.ts`](scripts/release/version.ts) and is exercised by its tests.
+
+Releases are automated after an authorized merge to `main`; normal compilation, tests, and checks run on local terminal compute. The workflow never runs on pull-request code.
 
 ## Repository identity
 

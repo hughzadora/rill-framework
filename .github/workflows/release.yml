@@ -59,7 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           # Tell the planner whether a GitHub Release already exists for the
           # committed version, so a resumed run publishes assets instead of
           # re-bumping. The planner also checks the tag locally.
@@ -67,13 +67,20 @@ jobs:
           if gh release view "v${VERSION}" >/dev/null 2>&1; then
             export RILL_RELEASE_EXISTS="$VERSION"
           fi
-          bun scripts/release/index.ts plan | tee plan.json
+          # Capture the plan before inspecting it: a refusal exits non-zero, and
+          # the reason must reach the run log before the step fails.
+          bun scripts/release/index.ts plan > plan.json || PLAN_STATUS=$?
+          cat plan.json
           ACTION=$(jq -r .action plan.json)
           echo "action=${ACTION}" >> "$GITHUB_OUTPUT"
           echo "version=$(jq -r '.version // empty' plan.json)" >> "$GITHUB_OUTPUT"
           if [ "$ACTION" = "refuse" ]; then
             echo "::error::release plan refused: $(jq -r .reason plan.json)"
             exit 1
+          fi
+          if [ "${PLAN_STATUS:-0}" != "0" ]; then
+            echo "::error::release plan failed with status ${PLAN_STATUS}"
+            exit "${PLAN_STATUS}"
           fi
 
       - name: Apply the plan (bump, commit, tag, push)

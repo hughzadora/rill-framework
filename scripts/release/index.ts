@@ -18,7 +18,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { canonicalVersion, setVersion } from "./manifests";
+import { canonicalVersion, refreshLockfile, setVersion } from "./manifests";
 import { plan, type PlanInput, type ReleasePlan } from "./plan";
 import type { Commit } from "./version";
 
@@ -121,6 +121,8 @@ function main(): number {
   if (decision.action === "skip") return 0;
   if (decision.action === "bump-and-release") {
     const changed = setVersion(root, decision.version);
+    const lockfile = refreshLockfile(root);
+    if (lockfile) changed.push(lockfile);
     if (changed.length === 0) {
       console.error(`FAIL\trelease-apply\t-\tallocated ${decision.version} but no manifest changed`);
       return 1;

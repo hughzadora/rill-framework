@@ -91,6 +91,12 @@ export function plan(input: PlanInput): ReleasePlan {
     if (input.tagExists(input.canonicalVersion)) {
       return { action: "skip", reason: `v${input.canonicalVersion} is already tagged` };
     }
+    if (input.releaseExists(input.canonicalVersion)) {
+      return {
+        action: "refuse",
+        reason: `GitHub Release v${input.canonicalVersion} exists but no release tag does; the release state is inconsistent`,
+      };
+    }
     return {
       action: "bump-and-release",
       version: input.canonicalVersion,

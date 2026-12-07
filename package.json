@@ -9,6 +9,9 @@
     "check:contracts": "bun scripts/contracts.ts --check",
     "check:rules": "bun scripts/rules.ts --check",
     "check:rules:fixtures": "bun scripts/rules.ts --check --fixtures",
+    "release:plan": "bun scripts/release/index.ts plan",
+    "release:verify": "bun scripts/release/package.ts verify",
+    "release:build": "bun scripts/release/package.ts build",
     "test": "bun test"
   },
   "devDependencies": {

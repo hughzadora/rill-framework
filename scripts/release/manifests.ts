@@ -10,7 +10,8 @@
  * by `scripts/check.ts`, which already rejects a mirror that drifts from the
  * canonical manifest.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { parseSemVer } from "./version";
 
@@ -89,6 +90,22 @@ export function setVersion(root: string, version: string): string[] {
     changed.push(CANONICAL);
   }
   return [...changed, ...syncVersions(root)];
+}
+
+/**
+ * The lockfile records the workspace package's version, so a version bump
+ * must refresh it. Returns the lockfile path when it changed.
+ */
+export function refreshLockfile(root: string): string | null {
+  const lockPath = join(root, "bun.lock");
+  if (!existsSync(lockPath)) return null;
+  const before = readFileSync(lockPath, "utf8");
+  try {
+    execFileSync("bun", ["install"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    throw new Error(`bun install failed while refreshing the lockfile: ${(error as Error).message}`);
+  }
+  return readFileSync(lockPath, "utf8") === before ? null : "bun.lock";
 }
 
 /**

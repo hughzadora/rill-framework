@@ -39,6 +39,11 @@ describe("plan — bootstrap", () => {
     const result = plan(input({ previousVersion: null, tagExists: () => true }));
     expect(result).toMatchObject({ action: "skip" });
   });
+
+  test("refuses when a GitHub Release exists but no tag does", () => {
+    const result = plan(input({ previousVersion: null, releaseExists: () => true }));
+    expect(result).toMatchObject({ action: "refuse" });
+  });
 });
 
 describe("plan — allocation", () => {
