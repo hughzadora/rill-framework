@@ -92,13 +92,15 @@ jobs:
 
       - name: Check out the release tag
         if: steps.plan.outputs.action != 'skip'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
           set -euo pipefail
           git fetch --tags --force origin
-          git checkout "v${{ steps.plan.outputs.version }}"
+          git checkout "v${VERSION}"
           # The tag's manifest version must be the version being released; a
           # mismatch means the tag points somewhere other than this release.
-          test "$(jq -r .version plugin.json)" = "${{ steps.plan.outputs.version }}"
+          test "$(jq -r .version plugin.json)" = "${VERSION}"
 
       - name: Build and verify the release tarball
         if: steps.plan.outputs.action != 'skip'
@@ -111,9 +113,10 @@ jobs:
         if: steps.plan.outputs.action != 'skip'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
           set -euo pipefail
-          TAG="v${{ steps.plan.outputs.version }}"
+          TAG="v${VERSION}"
           # Immutability: never overwrite an existing release.
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::release $TAG already exists; refusing to overwrite"
