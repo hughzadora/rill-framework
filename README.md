@@ -10,13 +10,13 @@ Start at [Rill's engineering philosophy](skills/rill/SKILL.md) and the [SDD stag
 
 Each fact has one authority. Other files either derive from it or are checked against it by `bun run check`.
 
-| Artifact | Authority | Consumers | Validation |
-| --- | --- | --- | --- |
-| `plugin.json` | The plugin's name, version, description, author, and license | `.claude-plugin/plugin.json`, both marketplace files, install and upgrade commands | `scripts/check.ts` manifest consistency |
-| `skills/*/SKILL.md` | Each skill's behavior and frontmatter | Plugin validation, skill invocation, routing fixtures | `claude plugin validate --strict` and `scripts/check.ts` skill checks |
-| `skills/rill/SKILL.md` | The shared philosophy, its three extensions, and Rill ADLC | Every stage skill, `skills/rill/references/principles.md`, the README | `scripts/check.ts` links and the coverage count |
-| `evals/workflow-routing.json` | Routing fixtures | Manual and future automated routing review | `evals/workflow-routing.schema.json` via `scripts/check.ts` |
-| `skills/rill/references/*.md` | Reference method for contracts, standards, verification, architecture, and provenance | The stage skills that link them | `scripts/check.ts` links |
+| Artifact | Kind | Authority | Consumers | Change impact | Validation |
+| --- | --- | --- | --- | --- | --- |
+| `plugin.json` | Contract | The plugin's name, version, description, author, license, and repository | `.claude-plugin/plugin.json`, both marketplace files, install and upgrade commands | Mirrors must repeat every shared field; a catalog entry must match the plugin name and, where its format carries one, the description | `scripts/check.ts` manifest consistency |
+| `skills/*/SKILL.md` | Contract | Each skill's behavior and frontmatter | Plugin validation, skill invocation, routing fixtures | A behavior change invalidates the stage skills that link it and any routing fixture | `claude plugin validate --strict` and `scripts/check.ts` skill checks |
+| `skills/rill/SKILL.md` | Contract | The shared philosophy, its three extensions, and Rill ADLC | Every stage skill, `skills/rill/references/principles.md`, the README | A principle change must update the coverage row and the stages that cite it | `scripts/check.ts` links and coverage count |
+| `evals/workflow-routing.json` | Evidence | Routing fixtures | Manual and future automated routing review | A new stage rule needs a fixture; an id must stay unique | `evals/workflow-routing.schema.json` via `scripts/check.ts` |
+| `skills/rill/references/*.md` | Contract | Reference method for contracts, standards, verification, architecture, and provenance | The stage skills that link them | A method change invalidates the stages that link it | `scripts/check.ts` links |
 
 A change to an authority must update or invalidate its consumers in the same change; `bun run check` fails on a manifest that has drifted and on a link or fixture that no longer resolves.
 

@@ -4,18 +4,21 @@ import Ajv2020 from "ajv/dist/2020";
 
 const ROOT = resolve(import.meta.dir, "..");
 
-type Result = { ok: boolean; message: string };
+export type Result = { ok: boolean; message: string };
 
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const readJson = (p: string) => JSON.parse(read(p)) as unknown;
 
-function listFiles(dir: string, ext: string): string[] {
+function listFiles(dir: string, filter: (name: string) => boolean): string[] {
   const out: string[] = [];
-  for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
-    const rel = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...listFiles(rel, ext));
-    else if (entry.name.endsWith(ext)) out.push(rel);
-  }
+  const walk = (rel: string) => {
+    for (const entry of readdirSync(join(ROOT, rel), { withFileTypes: true })) {
+      const next = join(rel, entry.name);
+      if (entry.isDirectory()) walk(next);
+      else if (filter(entry.name)) out.push(next);
+    }
+  };
+  walk(dir);
   return out;
 }
 
@@ -34,16 +37,75 @@ export function validateAgainstSchema(
   return { valid, errors };
 }
 
-// --- manifest consistency ------------------------------------------------
+// --- manifests -----------------------------------------------------------
 
 export const CANONICAL_MANIFEST = "plugin.json";
-const MIRROR_MANIFESTS = [
-  ".claude-plugin/plugin.json",
-  ".claude-plugin/marketplace.json",
-  ".agents/plugins/marketplace.json",
-];
+
+// Fields the canonical plugin manifest must define and every mirror must repeat.
+const SHARED_FIELDS = ["name", "version", "description", "author", "license", "repository"] as const;
 
 type Manifest = Record<string, unknown>;
+
+/** Structural equality that ignores object key order. */
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stable(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+const sameValue = (a: unknown, b: unknown) => stable(a) === stable(b);
+
+/**
+ * Each marketplace format requires its own entry shape. The Claude Code catalog
+ * carries a description; the Codex/agent catalog carries policy and category
+ * instead. A catalog that omits a field its format requires is invalid, and a
+ * description it does carry must not drift from the canonical plugin manifest.
+ */
+type CatalogRule = { required: readonly string[] };
+
+const CATALOG_RULES: Record<string, CatalogRule> = {
+  ".claude-plugin/marketplace.json": { required: ["name", "description"] },
+  ".agents/plugins/marketplace.json": {
+    required: ["name", "source", "policy", "category"],
+  },
+};
+
+const INSTALLATION_POLICIES = new Set(["AVAILABLE", "INSTALLED_BY_DEFAULT", "NOT_AVAILABLE"]);
+
+function checkCatalogEntry(rule: CatalogRule, entry: Record<string, unknown>): string[] {
+  const problems: string[] = [];
+  for (const field of rule.required) {
+    if (entry[field] === undefined) problems.push(`omits ${field}`);
+  }
+  const source = entry.source;
+  const sourcePath =
+    typeof source === "string"
+      ? source
+      : source !== null && typeof source === "object"
+        ? (source as Record<string, unknown>).path ??
+          (source as Record<string, unknown>).repo ??
+          (source as Record<string, unknown>).url
+        : undefined;
+  if (source !== undefined && (typeof sourcePath !== "string" || sourcePath.length === 0)) {
+    problems.push("source names no path, repo, or url");
+  }
+  const policy = entry.policy as Record<string, unknown> | undefined;
+  if (policy !== undefined) {
+    if (!INSTALLATION_POLICIES.has(String(policy.installation))) {
+      problems.push(`policy.installation "${String(policy.installation)}" is not a known value`);
+    }
+    if (typeof policy.authentication !== "string" || policy.authentication.length === 0) {
+      problems.push("policy.authentication is missing");
+    }
+  }
+  return problems;
+}
 
 export function checkManifests(
   manifests: Record<string, Manifest>,
@@ -54,52 +116,66 @@ export function checkManifests(
   if (!canonical) {
     return [{ ok: false, message: `canonical manifest ${canonicalPath} is missing` }];
   }
-  const { name, version, description } = canonical as {
-    name?: string;
-    version?: string;
-    description?: string;
-  };
-  if (!name) results.push({ ok: false, message: `${canonicalPath} has no name` });
-
-  for (const path of Object.keys(manifests)) {
-    if (path === canonicalPath) continue;
-    const m = manifests[path];
-    const isMarketplace = Array.isArray(m.plugins);
-    if (!isMarketplace) {
-      const fields: Array<[string, unknown, unknown]> = [
-        ["name", m.name, name],
-        ["description", m.description, description],
-        ["version", m.version, version],
-      ];
-      for (const [field, actual, expected] of fields) {
-        if (actual === undefined) continue; // a mirror may legitimately omit a field
-        if (actual !== expected) {
-          results.push({
-            ok: false,
-            message: `${path} ${field} "${String(actual)}" differs from ${canonicalPath} "${String(expected)}"`,
-          });
-        }
-      }
+  const name = canonical.name;
+  if (typeof name !== "string" || name.length === 0) {
+    return [{ ok: false, message: `${canonicalPath} has no name` }];
+  }
+  for (const field of SHARED_FIELDS) {
+    if (canonical[field] === undefined) {
+      results.push({ ok: false, message: `${canonicalPath} does not define ${field}` });
     }
-    // A marketplace entry repeats the bundle name and description; the
-    // marketplace's own top-level description describes the catalog, not the plugin.
-    if (isMarketplace) {
-      for (const plugin of m.plugins as Array<Record<string, unknown>>) {
-        if (plugin.description !== undefined && plugin.description !== description) {
-          results.push({
-            ok: false,
-            message: `${path} plugin description "${String(plugin.description)}" differs from ${canonicalPath} "${String(description)}"`,
-          });
-        }
-        if (plugin.name !== undefined && plugin.name !== name) {
-          results.push({
-            ok: false,
-            message: `${path} plugin name "${String(plugin.name)}" differs from ${canonicalPath} "${String(name)}"`,
-          });
-        }
+  }
+
+  for (const [path, m] of Object.entries(manifests)) {
+    if (path === canonicalPath) continue;
+
+    if ("plugins" in m && !Array.isArray(m.plugins)) {
+      results.push({ ok: false, message: `${path} plugins is not an array` });
+      continue;
+    }
+
+    if (Array.isArray(m.plugins)) {
+      // A marketplace catalog: it must carry an entry for this plugin. The
+      // entry's shape follows the catalog format; other entries and the
+      // catalog's own name are not derived from plugin.json.
+      const entries = m.plugins as Array<Record<string, unknown>>;
+      const rule = CATALOG_RULES[path] ?? { required: ["name"] };
+      const entry = entries.find((e) => e.name === name);
+      if (!entry) {
+        results.push({
+          ok: false,
+          message: `${path} has no plugin entry named "${name}"`,
+        });
+        continue;
+      }
+      for (const problem of checkCatalogEntry(rule, entry)) {
+        results.push({ ok: false, message: `${path} entry "${name}" ${problem}` });
+      }
+      if (entry.description !== undefined && !sameValue(entry.description, canonical.description)) {
+        results.push({
+          ok: false,
+          message: `${path} entry "${name}" description "${String(entry.description)}" differs from ${canonicalPath} "${String(canonical.description)}"`,
+        });
+      }
+      continue;
+    }
+
+    // A mirror plugin manifest: every shared field must be present and equal.
+    for (const field of SHARED_FIELDS) {
+      const expected = canonical[field];
+      if (expected === undefined) continue;
+      const actual = m[field];
+      if (actual === undefined) {
+        results.push({ ok: false, message: `${path} omits ${field} that ${canonicalPath} defines` });
+      } else if (!sameValue(actual, expected)) {
+        results.push({
+          ok: false,
+          message: `${path} ${field} ${JSON.stringify(actual)} differs from ${canonicalPath} ${JSON.stringify(expected)}`,
+        });
       }
     }
   }
+
   if (results.length === 0) {
     results.push({ ok: true, message: `manifests agree with ${canonicalPath}` });
   }
@@ -132,17 +208,40 @@ export function checkEvals(
 
 // --- skills --------------------------------------------------------------
 
+export function parseFrontmatter(text: string): Record<string, string> | null {
+  const normalised = text.replace(/\r\n/g, "\n");
+  const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalised);
+  if (!match) return null;
+  const fields: Record<string, string> = {};
+  for (const line of match[1].split("\n")) {
+    const m = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
+    if (!m) continue;
+    let value = m[2].trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+    ) {
+      value = value.slice(1, -1);
+    } else {
+      // YAML ends an unquoted scalar at a whitespace-prefixed '#'.
+      value = value.replace(/\s+#.*$/, "").trim();
+    }
+    fields[m[1]] = value;
+  }
+  return fields;
+}
+
 export function checkSkills(files: Array<{ path: string; text: string }>): Result[] {
   const results: Result[] = [];
   const seen = new Map<string, string>();
   for (const { path, text } of files) {
-    const match = /^---\n([\s\S]*?)\n---/.exec(text);
-    if (!match) {
+    const fields = parseFrontmatter(text);
+    if (!fields) {
       results.push({ ok: false, message: `${path} has no YAML frontmatter` });
       continue;
     }
-    const name = /^name:\s*(\S+)\s*$/m.exec(match[1])?.[1];
-    const description = /^description:\s*(.+)$/m.exec(match[1])?.[1];
+    const name = fields.name;
+    const description = fields.description;
     const dir = path.split("/").at(-2);
     if (!name) results.push({ ok: false, message: `${path} has no name` });
     else if (name !== dir) {
@@ -166,27 +265,197 @@ export function checkSkills(files: Array<{ path: string; text: string }>): Resul
   return results;
 }
 
+// --- markdown link extraction -------------------------------------------
+
+/**
+ * Blank out fenced and indented code, preserving line structure.
+ *
+ * An indented block is code only when it cannot be list-item content: four
+ * spaces after a blank line that follows a plain paragraph. Treating list
+ * continuations as code would silently hide their links from the check.
+ */
+export function stripCode(text: string): string {
+  const withoutComments = text
+    .replace(/\r\n/g, "\n")
+    .replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, " "));
+  const lines = withoutComments.split("\n");
+  let fence: string | null = null;
+  let prevBlank = true;
+  let inList = false;
+  return lines
+    .map((line) => {
+      // A fence may be indented inside a list item, so indentation is allowed.
+      const open = /^\s*(`{3,}|~{3,})/.exec(line);
+      if (fence) {
+        if (open && open[1][0] === fence[0] && open[1].length >= fence.length) fence = null;
+        return "";
+      }
+      if (open) {
+        fence = open[1];
+        return "";
+      }
+      const indented = /^( {4,}|\t)/.test(line);
+      if (prevBlank && indented && !inList) return "";
+      if (line.trim() !== "") {
+        prevBlank = false;
+        inList = indented || /^\s{0,3}([-*+]|\d+[.)])\s/.test(line);
+      } else {
+        prevBlank = true;
+      }
+      // Remove inline code spans, including multi-backtick spans, so their
+      // contents are not read as links.
+      return line.replace(/(`+).*?\1/g, (span) => " ".repeat(span.length));
+    })
+    .join("\n");
+}
+
+/** Parse an inline link destination starting at the '(' index; supports balanced parens and titles. */
+function readDestination(text: string, open: number): { dest: string; end: number } | null {
+  let i = open + 1;
+  let depth = 1;
+  let dest = "";
+  let inAngle = false;
+  for (; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inAngle) {
+      if (ch === ">") inAngle = false;
+      else dest += ch;
+      continue;
+    }
+    if (ch === "<" && dest.trim() === "") {
+      inAngle = true;
+      continue;
+    }
+    if (ch === "(") depth += 1;
+    if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) break;
+    }
+    if (ch === " " && depth === 1) break; // a title follows
+    dest += ch;
+  }
+  if (i >= text.length) return null;
+  // Skip a title, then require the closing paren.
+  while (i < text.length && text[i] !== ")") {
+    if (text[i] === "(") {
+      let tDepth = 1;
+      i += 1;
+      while (i < text.length && tDepth > 0) {
+        if (text[i] === "(") tDepth += 1;
+        else if (text[i] === ")") tDepth -= 1;
+        i += 1;
+      }
+      continue;
+    }
+    i += 1;
+  }
+  if (i >= text.length) return null;
+  return { dest: dest.trim(), end: i };
+}
+
+/** Index of the ']' that closes the '[' at `open`, honouring nesting. */
+function matchBracket(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === "[") depth += 1;
+    else if (text[i] === "]") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+export function extractLinks(text: string): string[] {
+  const body = stripCode(text);
+  const links: string[] = [];
+
+  // Reference definitions: [id]: dest, with an optional <angle-bracket> target.
+  const defs = new Map<string, string>();
+  for (const m of body.matchAll(/^\s{0,3}\[([^\]]+)\]:\s*(<[^>]*>|\S+)/gm)) {
+    defs.set(m[1].trim().toLowerCase(), m[2]);
+  }
+
+  // HTML anchors and images, quoted or unquoted attributes.
+  for (const m of body.matchAll(
+    /<(?:a|img)\s[^>]*(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+  )) {
+    links.push(m[1] ?? m[2] ?? m[3]);
+  }
+
+  // Links, images, and reference uses. Brackets may nest, as in
+  // [![alt](image)](destination), so each '[' is matched to its own ']'.
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i] !== "[" || body[i - 1] === "\\") continue;
+    const close = matchBracket(body, i);
+    if (close === -1) continue;
+    const text = body.slice(i + 1, close);
+    const next = body[close + 1];
+    if (next === "(") {
+      const parsed = readDestination(body, close + 1);
+      if (parsed) links.push(parsed.dest);
+    } else if (next === "[") {
+      const labelEnd = body.indexOf("]", close + 2);
+      if (labelEnd !== -1) {
+        const label = (body.slice(close + 2, labelEnd) || text).trim().toLowerCase();
+        const dest = defs.get(label);
+        if (dest) links.push(dest);
+      }
+    } else {
+      // Shortcut reference: [id]
+      const dest = defs.get(text.trim().toLowerCase());
+      if (dest) links.push(dest);
+    }
+  }
+
+  return links;
+}
+
 // --- links ---------------------------------------------------------------
 
-function slug(heading: string): string {
+export function slug(heading: string): string {
   return heading
     .trim()
     .toLowerCase()
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[^a-z0-9 -]/g, "")
-    .replace(/ /g, "-");
+    .replace(/<[^>]+>/g, "")
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s/g, "-");
 }
 
-function headings(text: string): Set<string> {
+/** GitHub-style heading ids, with -1, -2 suffixes for duplicate headings. */
+export function headings(text: string): Set<string> {
   const out = new Set<string>();
-  let fenced = false;
-  for (const line of text.split("\n")) {
-    if (line.startsWith("```")) fenced = !fenced;
-    if (fenced) continue;
-    const m = /^#{1,6}\s+(.+)$/.exec(line);
-    if (m) out.add(slug(m[1]));
+  const counts = new Map<string, number>();
+  let fence: string | null = null;
+  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+    const open = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (open && open[1][0] === fence[0] && open[1].length >= fence.length) fence = null;
+      continue;
+    }
+    if (open) {
+      fence = open[1];
+      continue;
+    }
+    const m = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    if (!m) continue;
+    const base = slug(m[1]);
+    const n = counts.get(base) ?? 0;
+    out.add(n === 0 ? base : `${base}-${n}`);
+    counts.set(base, n + 1);
   }
   return out;
+}
+
+function decodeDest(dest: string): string {
+  const unwrapped = dest.replace(/^<(.*)>$/, "$1");
+  try {
+    return decodeURIComponent(unwrapped);
+  } catch {
+    return unwrapped;
+  }
 }
 
 export function checkLinks(
@@ -200,27 +469,25 @@ export function checkLinks(
   };
   for (const { path, text } of files) {
     const abs = join(ROOT, path);
-    let fenced = false;
-    for (const line of text.split("\n")) {
-      if (line.startsWith("```")) fenced = !fenced;
-      if (fenced) continue;
-      for (const m of line.matchAll(/(!?)\[[^\]]*\]\(([^)\s]+)\)/g)) {
-        if (m[1] === "!") continue;
-        const target = m[2];
-        if (/^(https?:|mailto:)/.test(target)) continue;
-        const [filePart, anchor] = target.split("#");
-        const targetAbs = filePart ? resolve(dirname(abs), filePart) : abs;
-        const isDir = existsSync(targetAbs) && statSync(targetAbs).isDirectory();
-        if (isDir && !anchor) continue; // a directory link is a valid tree pointer
-        if (!existsSync(targetAbs) || !statSync(targetAbs).isFile()) {
-          results.push({ ok: false, message: `${path} -> missing ${target}` });
-          continue;
+    for (const raw of extractLinks(text)) {
+      if (/^(https?:|mailto:|tel:|data:)/i.test(raw)) continue;
+      if (raw.startsWith("#")) {
+        const anchor = raw.slice(1);
+        if (anchor && !heads(abs).has(anchor)) {
+          results.push({ ok: false, message: `${path} -> missing anchor #${anchor}` });
         }
-        if (anchor && extname(targetAbs) === ".md") {
-          if (!heads(targetAbs).has(anchor)) {
-            results.push({ ok: false, message: `${path} -> missing anchor #${anchor} in ${relative(ROOT, targetAbs)}` });
-          }
-        }
+        continue;
+      }
+      const target = decodeDest(raw);
+      const [filePart, anchor] = target.split("#");
+      const targetAbs = resolve(dirname(abs), filePart);
+      if (existsSync(targetAbs) && statSync(targetAbs).isDirectory() && !anchor) continue;
+      if (!existsSync(targetAbs) || !statSync(targetAbs).isFile()) {
+        results.push({ ok: false, message: `${path} -> missing ${target}` });
+        continue;
+      }
+      if (anchor && extname(targetAbs) === ".md" && !heads(targetAbs).has(anchor)) {
+        results.push({ ok: false, message: `${path} -> missing anchor #${anchor} in ${relative(ROOT, targetAbs)}` });
       }
     }
   }
@@ -230,102 +497,260 @@ export function checkLinks(
   return results;
 }
 
+// --- coverage ------------------------------------------------------------
+
+export function checkCoverage(philosophy: string, coverage: string): Result[] {
+  const results: Result[] = [];
+  const bullets = philosophy
+    .split("## The philosophy")[1]
+    ?.split("## Rill extensions")[0]
+    ?.match(/^- \*\*.+?\.\*\* Trigger:/gm)?.length ?? 0;
+  const rowLinks = [
+    ...coverage.matchAll(
+      /^\| \[[^\]]+\]\((https:\/\/github\.com\/cursor\/plugins\/blob\/[0-9a-f]+\/pstack\/skills\/principle-[a-z-]+\/SKILL\.md)\) \|/gm,
+    ),
+  ].map((m) => m[1]);
+  const rows = rowLinks.length;
+  if (bullets === 0) results.push({ ok: false, message: "philosophy section has no principles" });
+  if (rows === 0) results.push({ ok: false, message: "coverage table has no principle rows" });
+  const distinct = new Set(rowLinks).size;
+  if (distinct !== rows) {
+    results.push({
+      ok: false,
+      message: `coverage table repeats ${rows - distinct} principle row(s)`,
+    });
+  }
+  if (bullets !== 0 && rows !== 0 && bullets !== rows) {
+    results.push({
+      ok: false,
+      message: `philosophy has ${bullets} principles but coverage has ${rows} rows`,
+    });
+  }
+  if (results.length === 0) {
+    results.push({ ok: true, message: `coverage: ${bullets} principles match ${rows} rows` });
+  }
+  return results;
+}
+
 // --- source-of-truth map -------------------------------------------------
 
-function globExists(pattern: string): boolean {
-  const segments = pattern.split("/");
+export function globExists(pattern: string): boolean {
+  const segments = pattern.split("/").filter(Boolean);
   const walk = (dir: string, i: number): boolean => {
-    if (i === segments.length) return existsSync(dir);
+    if (i === segments.length) return true;
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) return false;
     const seg = segments[i];
-    const entries = readdirSync(dir, { withFileTypes: true });
-    if (seg === "*") {
-      return entries.some(
-        (e) =>
-          (i === segments.length - 1 ? e.isFile() : e.isDirectory()) &&
-          walk(join(dir, e.name), i + 1),
-      );
-    }
     const isLast = i === segments.length - 1;
-    return entries.some((e) => {
-      if (!e.name.startsWith(seg.split("*")[0])) return false;
-      if (isLast && !e.isFile()) return false;
-      return walk(join(dir, e.name), i + 1);
-    });
+    const entries = readdirSync(dir, { withFileTypes: true });
+    if (seg === "**") {
+      if (walk(dir, i + 1)) return true;
+      return entries.some((e) => e.isDirectory() && walk(join(dir, e.name), i));
+    }
+    if (seg === "*") {
+      return entries.some((e) => (isLast ? e.isFile() : e.isDirectory()) && walk(join(dir, e.name), i + 1));
+    }
+    if (!/[?*[]/.test(seg)) {
+      const entry = entries.find((e) => e.name === seg);
+      if (!entry) return false;
+      if (isLast && !entry.isFile()) return false;
+      return walk(join(dir, seg), i + 1);
+    }
+    // Simple glob: * and ? within a single segment.
+    const re = new RegExp(
+      "^" + seg.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$",
+    );
+    return entries.some((e) => re.test(e.name) && (isLast ? e.isFile() : e.isDirectory()) && walk(join(dir, e.name), i + 1));
   };
   return walk(ROOT, 0);
+}
+
+/** Blank out fenced code blocks only, preserving line structure and inline code. */
+function stripFences(text: string): string {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  let fence: string | null = null;
+  return lines
+    .map((line) => {
+      const open = /^\s*(`{3,}|~{3,})/.exec(line);
+      if (fence) {
+        if (open && open[1][0] === fence[0] && open[1].length >= fence.length) fence = null;
+        return "";
+      }
+      if (open) {
+        fence = open[1];
+        return "";
+      }
+      return line;
+    })
+    .join("\n");
+}
+
+/** Find a heading's section body, ignoring headings inside code fences. */
+export function sectionBody(text: string, heading: string): string | null {
+  const lines = stripFences(text).split("\n");
+  const start = lines.findIndex((l) => l.trim() === `## ${heading}`);
+  if (start === -1) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^#{1,2} /.test(l));
+  return (end === -1 ? rest : rest.slice(0, end)).join("\n");
+}
+
+/** Split a markdown table row on unescaped pipes. */
+function splitCells(row: string): string[] {
+  const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
+  const cells: string[] = [];
+  let cell = "";
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === "\\" && inner[i + 1] === "|") {
+      cell += "|";
+      i += 1;
+    } else if (ch === "|") {
+      cells.push(cell.trim());
+      cell = "";
+    } else {
+      cell += ch;
+    }
+  }
+  cells.push(cell.trim());
+  return cells;
 }
 
 export function checkSourceMap(
   readme: string,
   section: string,
   exists: (path: string) => boolean,
+  expectedColumns: readonly string[] = [],
 ): Result[] {
-  const results: Result[] = [];
-  const start = readme.indexOf(`## ${section}`);
-  if (start === -1) {
+  const body = sectionBody(readme, section);
+  if (body === null) {
     return [{ ok: false, message: `README has no "## ${section}" section` }];
   }
-  const rest = readme.slice(start + `## ${section}`.length);
-  const end = rest.search(/^## /m);
-  const body = end === -1 ? rest : rest.slice(0, end);
-  const paths = [...body.matchAll(/`([^`]+)`/g)]
-    .map((m) => m[1])
-    .filter((p) => p.includes("/") || /\.(json|md|ts)$/.test(p));
-  if (paths.length === 0) {
-    results.push({ ok: false, message: `"## ${section}" names no canonical paths` });
+  const rows = body
+    .split("\n")
+    .filter((l) => l.trimStart().startsWith("|") && !/^\s*\|?\s*:?-{3,}/.test(l));
+  const dataRows = rows.slice(1); // drop the header
+  if (dataRows.length === 0) {
+    return [{ ok: false, message: `"## ${section}" has no table rows` }];
   }
-  for (const p of paths) {
-    if (/[*?]/.test(p)) {
-      if (!globExists(p)) {
-        results.push({ ok: false, message: `source-of-truth map glob ${p} matches no file` });
+  const results: Result[] = [];
+  const header = splitCells(rows[0]);
+  if (
+    expectedColumns.length > 0 &&
+    (header.length !== expectedColumns.length ||
+      header.some((name, i) => name !== expectedColumns[i]))
+  ) {
+    results.push({
+      ok: false,
+      message: `"## ${section}" header is ${header.join(" | ")}, expected ${expectedColumns.join(" | ")}`,
+    });
+  }
+  const columns = header.length;
+  for (const row of dataRows) {
+    const cells = splitCells(row);
+    if (cells.length !== columns) {
+      results.push({ ok: false, message: `"## ${section}" row has ${cells.length} cells, expected ${columns}` });
+      continue;
+    }
+    const paths = [...cells[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    if (paths.length === 0) {
+      results.push({ ok: false, message: `"## ${section}" row names no artifact path` });
+      continue;
+    }
+    for (const p of paths) {
+      if (/[*?]/.test(p)) {
+        if (!globExists(p)) {
+          results.push({ ok: false, message: `source-of-truth map glob ${p} matches no file` });
+        }
+      } else if (!exists(p)) {
+        results.push({ ok: false, message: `source-of-truth map names missing path ${p}` });
       }
-    } else if (!exists(p)) {
-      results.push({ ok: false, message: `source-of-truth map names missing path ${p}` });
+    }
+    if (cells[cells.length - 1].length === 0) {
+      results.push({ ok: false, message: `"## ${section}" row for ${paths[0]} has no validation` });
     }
   }
   if (results.length === 0) {
-    results.push({ ok: true, message: `source-of-truth map: ${paths.length} paths exist` });
+    results.push({ ok: true, message: `source-of-truth map: ${dataRows.length} rows valid` });
   }
   return results;
 }
 
 // --- main ----------------------------------------------------------------
 
+type Loaded<T> = { value: T } | { error: Result };
+
+function safe<T>(fn: () => T, label: string): Loaded<T> {
+  try {
+    return { value: fn() };
+  } catch (error) {
+    return { error: { ok: false, message: `${label} failed to load: ${(error as Error).message}` } };
+  }
+}
+
 function main(): void {
   const groups: Array<[string, Result[]]> = [];
 
+  const manifestPaths = [
+    CANONICAL_MANIFEST,
+    ".claude-plugin/plugin.json",
+    ".claude-plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",
+  ];
   const manifests: Record<string, Manifest> = {};
-  for (const path of [CANONICAL_MANIFEST, ...MIRROR_MANIFESTS]) {
-    manifests[path] = readJson(path) as Manifest;
+  const manifestResults: Result[] = [];
+  for (const path of manifestPaths) {
+    const loaded = safe(() => readJson(path) as Manifest, path);
+    if ("error" in loaded) manifestResults.push(loaded.error);
+    else manifests[path] = loaded.value;
   }
-  groups.push(["manifests", checkManifests(manifests)]);
+  manifestResults.push(...checkManifests(manifests));
+  groups.push(["manifests", manifestResults]);
 
-  groups.push([
-    "evals",
-    checkEvals(readJson("evals/workflow-routing.schema.json"), readJson("evals/workflow-routing.json")),
-  ]);
+  const evalResults: Result[] = [];
+  for (const path of listFiles("evals", (n) => n.endsWith(".json") && !n.endsWith(".schema.json"))) {
+    const schemaPath = path.replace(/\.json$/, ".schema.json");
+    if (!existsSync(join(ROOT, schemaPath))) {
+      evalResults.push({ ok: false, message: `${path} has no sibling ${schemaPath}` });
+      continue;
+    }
+    const schema = safe(() => readJson(schemaPath), schemaPath);
+    const data = safe(() => readJson(path), path);
+    if ("error" in schema) evalResults.push(schema.error);
+    else if ("error" in data) evalResults.push(data.error);
+    else if (Array.isArray(schema.value) || Array.isArray(data.value)) {
+      evalResults.push({ ok: false, message: `${path} or its schema is not a JSON object` });
+    } else evalResults.push(...checkEvals(schema.value as object, data.value));
+  }
+  groups.push(["evals", evalResults]);
 
-  const skillFiles = listFiles("skills", "SKILL.md").map((path) => ({ path, text: read(path) }));
+  const skillFiles = listFiles("skills", (n) => n === "SKILL.md").map((path) => ({ path, text: read(path) }));
   groups.push(["skills", checkSkills(skillFiles)]);
 
-  const linkFiles = [
-    "README.md",
-    ...listFiles("skills", ".md"),
-    ...listFiles("evals", ".md"),
-  ].map((path) => ({ path, text: read(path) }));
+  const linkFiles = listFiles(".", (n) => n.endsWith(".md"))
+    .filter((p) => !p.startsWith("node_modules"))
+    .map((path) => ({ path, text: read(path) }));
   groups.push(["links", checkLinks(linkFiles)]);
 
   groups.push([
+    "coverage",
+    checkCoverage(read("skills/rill/SKILL.md"), read("skills/rill/references/principles.md")),
+  ]);
+
+  groups.push([
     "source map",
-    checkSourceMap(read("README.md"), "Canonical sources", (p) => existsSync(join(ROOT, p))),
+    checkSourceMap(
+      read("README.md"),
+      "Canonical sources",
+      (p) => existsSync(join(ROOT, p)),
+      ["Artifact", "Kind", "Authority", "Consumers", "Change impact", "Validation"],
+    ),
   ]);
 
   let failed = 0;
   for (const [name, results] of groups) {
     for (const r of results) {
-      const mark = r.ok ? "ok" : "FAIL";
       if (!r.ok) failed += 1;
-      console.log(`${mark}  ${name}: ${r.message}`);
+      console.log(`${r.ok ? "ok" : "FAIL"}  ${name}: ${r.message}`);
     }
   }
   if (failed > 0) {

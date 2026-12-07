@@ -3,11 +3,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CANONICAL_MANIFEST,
+  checkCoverage,
   checkEvals,
   checkLinks,
   checkManifests,
   checkSkills,
   checkSourceMap,
+  globExists,
+  headings,
+  parseFrontmatter,
+  slug,
   validateAgainstSchema,
 } from "./check";
 
@@ -93,13 +98,154 @@ describe("manifest consistency", () => {
       },
     };
     const results = checkManifests(drifted);
-    expect(results.some((r) => !r.ok && r.message.includes("plugin description"))).toBe(true);
+    expect(results.some((r) => !r.ok && r.message.includes("description"))).toBe(true);
   });
 
   test("reject a missing canonical manifest", () => {
     const { [CANONICAL_MANIFEST]: _drop, ...rest } = manifests;
     const results = checkManifests(rest);
     expect(results.some((r) => !r.ok && r.message.includes("missing"))).toBe(true);
+  });
+
+  test("reject a canonical manifest missing a required field", () => {
+    const { repository: _drop, ...withoutRepository } = canonical;
+    const results = checkManifests({
+      ...manifests,
+      [CANONICAL_MANIFEST]: withoutRepository,
+      ".claude-plugin/plugin.json": { ...mirror, repository: undefined },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("does not define repository"))).toBe(true);
+  });
+
+  test("accept a catalog source given as a repo or url", () => {
+    for (const source of [
+      { source: "github", repo: "owner/repo" },
+      { source: "url", url: "https://example.com/plugin.git" },
+    ]) {
+      const results = checkManifests({
+        ...manifests,
+        ".claude-plugin/marketplace.json": {
+          name: "rill-framework",
+          plugins: [{ name: "rill-framework", description: canonical.description, source }],
+        },
+      });
+      expect(results.every((r) => r.ok)).toBe(true);
+    }
+  });
+
+  test("compare manifest objects regardless of key order", () => {
+    const results = checkManifests({
+      [CANONICAL_MANIFEST]: {
+        ...canonical,
+        author: { name: "A", url: "https://example.com" },
+      },
+      ".claude-plugin/plugin.json": {
+        ...mirror,
+        author: { url: "https://example.com", name: "A" },
+      },
+    });
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("reject a mirror that omits a shared field", () => {
+    const { license: _drop, ...withoutLicense } = mirror;
+    const results = checkManifests({
+      ...manifests,
+      ".claude-plugin/plugin.json": withoutLicense,
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("omits license"))).toBe(true);
+  });
+
+  test("reject a mirror whose license drifted", () => {
+    const results = checkManifests({
+      ...manifests,
+      ".claude-plugin/plugin.json": { ...mirror, license: "Apache-2.0" },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("license"))).toBe(true);
+  });
+
+  test("reject a catalog with no entry for this plugin", () => {
+    const results = checkManifests({
+      ...manifests,
+      ".claude-plugin/marketplace.json": {
+        name: "someone-else",
+        plugins: [{ name: "other", description: "x" }],
+      },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes('no plugin entry named'))).toBe(true);
+  });
+
+  test("reject an agent catalog entry that omits its format fields", () => {
+    const results = checkManifests({
+      ...manifests,
+      ".agents/plugins/marketplace.json": {
+        name: "rill-framework",
+        plugins: [{ name: "rill-framework", source: { source: "local", path: "./" } }],
+      },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("omits policy"))).toBe(true);
+    expect(results.some((r) => !r.ok && r.message.includes("omits category"))).toBe(true);
+  });
+
+  test("reject an agent catalog entry with an unknown installation policy", () => {
+    const results = checkManifests({
+      ...manifests,
+      ".agents/plugins/marketplace.json": {
+        name: "rill-framework",
+        plugins: [
+          {
+            name: "rill-framework",
+            source: { source: "local", path: "./" },
+            policy: { installation: "SOMETIMES", authentication: "ON_INSTALL" },
+            category: "Development",
+          },
+        ],
+      },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("not a known value"))).toBe(true);
+  });
+
+  test("reject a stale description on an agent catalog entry", () => {
+    const results = checkManifests({
+      ...manifests,
+      ".agents/plugins/marketplace.json": {
+        ...agentsMarket,
+        plugins: [
+          { ...(agentsMarket.plugins as object[])[0], description: "old copy" },
+        ],
+      },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("description"))).toBe(true);
+  });
+
+  test("reject an empty catalog", () => {
+    const results = checkManifests({
+      ...manifests,
+      ".claude-plugin/marketplace.json": { name: "rill-framework", plugins: [] },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("no plugin entry"))).toBe(true);
+  });
+
+  test("reject a plugins value that is not an array", () => {
+    const results = checkManifests({
+      ...manifests,
+      ".claude-plugin/marketplace.json": { name: "rill-framework", plugins: {} },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("not an array"))).toBe(true);
+  });
+
+  test("accept a catalog that also lists another plugin", () => {
+    const results = checkManifests({
+      ...manifests,
+      ".claude-plugin/marketplace.json": {
+        ...claudeMarket,
+        plugins: [
+          { name: "other", description: "another plugin" },
+          ...(claudeMarket.plugins as object[]),
+        ],
+      },
+    });
+    expect(results.every((r) => r.ok)).toBe(true);
   });
 });
 
@@ -131,6 +277,46 @@ describe("skills", () => {
     const results = checkSkills([{ path: "skills/demo/SKILL.md", text: "# No frontmatter\n" }]);
     expect(results.some((r) => !r.ok && r.message.includes("no YAML frontmatter"))).toBe(true);
   });
+
+  test("reject an empty description", () => {
+    const results = checkSkills([
+      { path: "skills/demo/SKILL.md", text: "---\nname: demo\ndescription:   \n---\n" },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("no description"))).toBe(true);
+  });
+
+  test("ignore a YAML inline comment after an unquoted value", () => {
+    const results = checkSkills([
+      {
+        path: "skills/demo/SKILL.md",
+        text: "---\nname: demo # note\ndescription: A valid skill.\n---\n",
+      },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("accept quoted frontmatter values and CRLF line endings", () => {
+    const results = checkSkills([
+      {
+        path: "skills/demo/SKILL.md",
+        text: '---\r\nname: "demo"\r\ndescription: "Does a thing."\r\n---\r\n',
+      },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+});
+
+describe("frontmatter parsing", () => {
+  test("unquotes single and double quoted values", () => {
+    expect(parseFrontmatter("---\nname: 'demo'\ndescription: \"x: y\"\n---\n")).toEqual({
+      name: "demo",
+      description: "x: y",
+    });
+  });
+
+  test("returns null without a closing delimiter", () => {
+    expect(parseFrontmatter("---\nname: demo\n")).toBeNull();
+  });
 });
 
 describe("links", () => {
@@ -161,13 +347,154 @@ describe("links", () => {
     ]);
     expect(results.every((r) => r.ok)).toBe(true);
   });
+
+  test("reject a titled link to a missing target", () => {
+    const results = checkLinks([
+      { path: "skills/rill/SKILL.md", text: '[gone](references/nope.md "Title")' },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("references/nope.md"))).toBe(true);
+  });
+
+  test("reject a reference-style link whose definition is missing a file", () => {
+    const results = checkLinks([
+      {
+        path: "skills/rill/SKILL.md",
+        text: "[text][ref]\n\n[ref]: references/nope.md\n",
+      },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("references/nope.md"))).toBe(true);
+  });
+
+  test("reject an HTML anchor to a missing target", () => {
+    const results = checkLinks([
+      { path: "skills/rill/SKILL.md", text: '<a href="references/nope.md">x</a>' },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("references/nope.md"))).toBe(true);
+  });
+
+  test("keep balanced parentheses inside a destination", () => {
+    const results = checkLinks([
+      { path: "skills/rill/SKILL.md", text: "[x](references/foo(bar).md)" },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("foo(bar).md"))).toBe(true);
+  });
+
+  test("ignore links inside inline code", () => {
+    const results = checkLinks([
+      { path: "skills/rill/SKILL.md", text: "`[gone](references/nope.md)`\n" },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("ignore links inside indented code", () => {
+    const results = checkLinks([
+      { path: "skills/rill/SKILL.md", text: "Text\n\n    [gone](references/nope.md)\n" },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("ignore links inside tilde fences", () => {
+    const results = checkLinks([
+      { path: "skills/rill/SKILL.md", text: "~~~\n[gone](references/nope.md)\n~~~\n" },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("resolve an angle-bracket destination", () => {
+    const results = checkLinks([
+      { path: "skills/rill/SKILL.md", text: "[x](<references/nope.md>)" },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("references/nope.md"))).toBe(true);
+  });
+
+  test("check a link indented under a list item", () => {
+    const results = checkLinks([
+      { path: "skills/rill/SKILL.md", text: "- item\n\n    [gone](references/nope.md)\n" },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("references/nope.md"))).toBe(true);
+  });
+
+  test("reject an HTML image with a missing src", () => {
+    const results = checkLinks([
+      { path: "README.md", text: '<img src="assets/nope.png" alt="x">' },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("assets/nope.png"))).toBe(true);
+  });
+
+  test("check the destination around a nested image link", () => {
+    const results = checkLinks([
+      {
+        path: "README.md",
+        text: "[![alt](plugin.json)](references/nope.md)",
+      },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("references/nope.md"))).toBe(true);
+  });
+
+  test("check a shortcut reference link", () => {
+    const results = checkLinks([
+      { path: "README.md", text: "[ref]\n\n[ref]: references/nope.md\n" },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("references/nope.md"))).toBe(true);
+  });
+
+  test("check an unquoted HTML attribute", () => {
+    const results = checkLinks([
+      { path: "README.md", text: "<a href=references/nope.md>bad</a>" },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("references/nope.md"))).toBe(true);
+  });
+
+  test("ignore links inside HTML comments", () => {
+    const results = checkLinks([
+      { path: "README.md", text: '<!-- <img src="missing.png"> -->' },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("ignore links inside multi-backtick code spans", () => {
+    const results = checkLinks([
+      { path: "README.md", text: "``[x](missing.md)``\n" },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("ignore links inside a fence indented under a list item", () => {
+    const results = checkLinks([
+      { path: "README.md", text: "- item\n\n    ```md\n    [x](missing.md)\n    ```\n" },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("keep an angle-bracket reference target that contains a space", () => {
+    const results = checkLinks([
+      { path: "README.md", text: "[x][r]\n\n[r]: <missing file.md>\n" },
+    ]);
+    expect(results.some((r) => !r.ok && r.message.includes("missing file.md"))).toBe(true);
+  });
+});
+
+describe("heading anchors", () => {
+  test("keep underscores and unicode letters in slugs", () => {
+    expect(slug("Type system_discipline")).toBe("type-system_discipline");
+    expect(slug("类型 Contracts")).toBe("类型-contracts");
+  });
+
+  test("suffix duplicate headings", () => {
+    expect([...headings("# A\n## A\n### A\n")].sort()).toEqual(["a", "a-1", "a-2"]);
+  });
+
+  test("ignore headings inside fences", () => {
+    expect(headings("```\n# Fake\n```\n\n# Real\n").has("real")).toBe(true);
+    expect(headings("```\n# Fake\n```\n\n# Real\n").has("fake")).toBe(false);
+  });
 });
 
 describe("source-of-truth map", () => {
   const exists = () => true;
 
   test("accept a section whose paths all exist", () => {
-    const readme = "## Canonical sources\n\n| A | `plugin.json` |\n\n## Next\n";
+    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `plugin.json` | check |\n\n## Next\n";
     expect(checkSourceMap(readme, "Canonical sources", exists).every((r) => r.ok)).toBe(true);
   });
 
@@ -177,8 +504,110 @@ describe("source-of-truth map", () => {
   });
 
   test("reject a path that does not exist", () => {
-    const readme = "## Canonical sources\n\n`missing/file.json`\n";
+    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `missing/file.json` | check |\n";
     const results = checkSourceMap(readme, "Canonical sources", () => false);
     expect(results.some((r) => !r.ok && r.message.includes("missing path"))).toBe(true);
+  });
+
+  test("ignore a heading that appears only inside a code fence", () => {
+    const readme = "```\n## Canonical sources\n```\n\n## Other\n";
+    const results = checkSourceMap(readme, "Canonical sources", exists);
+    expect(results.some((r) => !r.ok && r.message.includes("no"))).toBe(true);
+  });
+
+  test("reject a row with no backticked artifact path", () => {
+    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| prose | check |\n";
+    const results = checkSourceMap(readme, "Canonical sources", exists);
+    expect(results.some((r) => !r.ok && r.message.includes("no artifact path"))).toBe(true);
+  });
+
+  test("reject a row with the wrong number of cells", () => {
+    const readme = "## Canonical sources\n\n| Artifact | Kind | Validation |\n| --- | --- | --- |\n| `plugin.json` | Contract |\n";
+    const results = checkSourceMap(readme, "Canonical sources", exists);
+    expect(results.some((r) => !r.ok && r.message.includes("cells"))).toBe(true);
+  });
+
+  test("reject a row with no validation", () => {
+    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `plugin.json` |  |\n";
+    const results = checkSourceMap(readme, "Canonical sources", exists);
+    expect(results.some((r) => !r.ok && r.message.includes("no validation"))).toBe(true);
+  });
+
+  const sixColumns = ["Artifact", "Kind", "Authority", "Consumers", "Change impact", "Validation"];
+
+  test("reject a table missing the documented columns", () => {
+    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `plugin.json` | check |\n";
+    const results = checkSourceMap(readme, "Canonical sources", exists, sixColumns);
+    expect(results.some((r) => !r.ok && r.message.includes("expected"))).toBe(true);
+  });
+
+  test("accept the documented six columns", () => {
+    const readme =
+      "## Canonical sources\n\n| Artifact | Kind | Authority | Consumers | Change impact | Validation |\n| --- | --- | --- | --- | --- | --- |\n| `plugin.json` | Contract | canonical | mirror | update mirror | check |\n";
+    expect(checkSourceMap(readme, "Canonical sources", exists, sixColumns).every((r) => r.ok)).toBe(true);
+  });
+
+  test("do not split a cell at an escaped pipe", () => {
+    const readme =
+      "## Canonical sources\n\n| Artifact | Kind | Authority | Consumers | Change impact | Validation |\n| --- | --- | --- | --- | --- | --- |\n| `plugin.json` | b | c | d | e | `rg x \\| wc -l` |\n";
+    expect(checkSourceMap(readme, "Canonical sources", exists, sixColumns).every((r) => r.ok)).toBe(true);
+  });
+
+  test("check a glob path against the real tree", () => {
+    const ok = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `skills/*/SKILL.md` | check |\n";
+    expect(checkSourceMap(ok, "Canonical sources", exists).every((r) => r.ok)).toBe(true);
+    const bad = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `skills/*/NOPE.md` | check |\n";
+    expect(
+      checkSourceMap(bad, "Canonical sources", exists).some((r) => !r.ok && r.message.includes("glob")),
+    ).toBe(true);
+  });
+});
+
+describe("globExists", () => {
+  test("matches a recursive ** pattern", () => {
+    expect(globExists("skills/**/SKILL.md")).toBe(true);
+  });
+
+  test("matches a single-segment wildcard", () => {
+    expect(globExists("skills/*/SKILL.md")).toBe(true);
+  });
+
+  test("requires a file when the pattern ends in a name", () => {
+    expect(globExists("skills/*")).toBe(false);
+  });
+
+  test("does not crash on a missing subtree", () => {
+    expect(globExists("nope/**")).toBe(false);
+    expect(globExists("skills/nope/*.md")).toBe(false);
+  });
+
+  test("matches an extension glob", () => {
+    expect(globExists("skills/rill/*.md")).toBe(true);
+  });
+});
+
+describe("coverage", () => {
+  const row =
+    "| [P](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/principle-x/SKILL.md) | somewhere |";
+  const philosophy = (n: number) =>
+    `## The philosophy\n\n${Array.from({ length: n }, (_, i) => `- **P${i}.** Trigger: x`).join("\n")}\n\n## Rill extensions\n`;
+
+  test("accept matching counts", () => {
+    expect(checkCoverage(philosophy(1), row).every((r) => r.ok)).toBe(true);
+  });
+
+  test("reject a count mismatch", () => {
+    const results = checkCoverage(philosophy(2), row);
+    expect(results.some((r) => !r.ok && r.message.includes("2 principles"))).toBe(true);
+  });
+
+  test("reject an empty coverage table", () => {
+    const results = checkCoverage(philosophy(1), "| nothing |");
+    expect(results.some((r) => !r.ok && r.message.includes("no principle rows"))).toBe(true);
+  });
+
+  test("reject duplicate principle rows", () => {
+    const results = checkCoverage(philosophy(2), `${row}\n${row}`);
+    expect(results.some((r) => !r.ok && r.message.includes("repeats"))).toBe(true);
   });
 });
