@@ -13,4 +13,4 @@ Use one direct implementation-and-verification pass for a small change. Quick ch
 4. Run the relevant existing checks and inspect the final diff. Use the [verification tiers](../rill/references/verification-tiers.md) for scope and browser applicability; do not run the full lifecycle.
 5. Report the change, actual checks, and any limitation. Use the repository's normal GitHub issue/PR workflow when the change requires review.
 
-The same floor still applies: correct behavior and honest failure paths, no secrets or weakened checks, accurate documentation for what the change touches, current upstream lineage, and focused commits. A quick change is a smaller unit of the same quality, not an exemption from it.
+The [invariant quality floor](../rill/SKILL.md#3-invariant-quality-floor-depth-scaled-to-complexity) still applies in full; only the depth changes. A quick change is a smaller unit of the same quality, not an exemption from it.

@@ -9,15 +9,7 @@ Load [rill](../rill/SKILL.md) for the shared philosophy and the [principle cover
 
 ## Rill ADLC
 
-[rill](../rill/SKILL.md#rill-adlc) owns the lifecycle definition and each phase's meaning. This router owns where work enters it:
-
-```text
-Discovery → Specify → Plan → Tasks → Implement → Validate → Deliver → Observe → Evolve
-```
-
-- **Discovery** is this router: read the request, evidence, and existing decisions, then choose quick change, maintenance, migration, or the SDD path below.
-- **Specify → Deliver** are the SDD stages in the table below. Their order, gates, and handoffs are authoritative.
-- **Observe** and **Evolve** sit after delivery: use and measurements become evidence, then maintenance, a quick change, or a new discovery at the first incomplete applicable stage.
+[rill](../rill/SKILL.md#rill-adlc) owns the lifecycle definition and each phase's meaning. This router owns where work enters it: Discovery is this router; Specify → Deliver are the SDD stages in the table below, and their order, gates, and handoffs are authoritative; Observe and Evolve are the entry paths below that follow delivery.
 
 The lifecycle is resumable from recorded evidence. Reuse a current stage result instead of repeating it.
 
@@ -27,6 +19,8 @@ The lifecycle is resumable from recorded evidence. Reuse a current stage result 
 - Bounded defect or behavior-preserving maintenance: reproduce it or establish a baseline, make the focused fix or refactor, then use only the parts of [Validate](../rill-validate/SKILL.md) needed to prove the result. Do not restart discovery unless the approved behavior needs to change.
 - Existing-product replacement or major restructuring: use [rill-migration](../rill-migration/SKILL.md) for inventory, disposition, and rollback readiness, then enter this map with the recorded evidence. A skill reorganization or ordinary refactor with no product replacement does not require migration.
 - Standalone portal work: use [Deliver](../rill-deliver/SKILL.md) in portal mode; a read-only audit does not need a development branch.
+- **Observe (after delivery):** record actual use, failures, recovery, and measurements in the native issue or the project's own documentation, with the candidate revision they refer to. Observation is evidence, not a requirement. If nothing is observed, say so rather than inventing feedback.
+- **Evolve (from observation):** classify each observation as no action, maintenance, quick change, or a new discovery, and re-enter at the first incomplete applicable stage. Product direction and scope changes it implies are an Owner decision, not an agent one. A recorded observation that no one acts on stays visible rather than silently dropped.
 
 ## SDD stage map
 
@@ -47,7 +41,7 @@ Reuse recorded migration readiness when current; being ready to enter Specify or
 
 Use Spec Kit only for work of suitable complexity in a project that has adopted it. Use that project's native integration without duplicating the canonical product Markdown, executable contracts, or GitHub tasks in a parallel spec/plan/task tree. Optional upstream playbooks may help with individual steps if the host actually provides them and they fit these gates; none are prerequisites.
 
-Every stage applies the same [philosophy and quality floor](../rill/SKILL.md#the-philosophy), including the three Rill extensions. Depth scales with the work; the floor does not. After Deliver, Observe collects actual use and measurements, and Evolve re-enters at the first incomplete applicable stage.
+Every stage applies the same [philosophy and quality floor](../rill/SKILL.md#the-philosophy), including the three Rill extensions. Depth scales with the work; the floor does not.
 
 ## Record, invoke, and resume
 

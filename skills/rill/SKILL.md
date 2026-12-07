@@ -35,7 +35,7 @@ Each principle below names its trigger and what it changes in practice. Apply th
 - **Redesign from first principles.** Trigger: integrating a requirement into an existing design. Ask what you would build if the requirement had been foundational, propagate through types, docs, examples, and rationale, then deliver incrementally.
 - **Attack the premise.** Trigger: two or more fixes sharing one premise have failed the same gate. Write the premise down, test it directly, and change what puts one part on the losing side instead of adding cleanup.
 - **Subtract before you add.** Trigger: sequencing an addition, refactor, or rewrite. Remove dead code, redundant validators, and stub references first; design for observed usage, not speculative cases.
-- **Minimize reader load.** Trigger: code that is hard to trace. Collapse one-caller wrappers, shrink mutable scope, name an invariant once at the boundary. A new reader should answer "where does this come from and what can change it" quickly.
+- **Minimize reader load.** Trigger: code that is hard to trace. Collapse one-caller wrappers, shrink mutable scope, name an invariant once at the boundary. A new reader should answer "where does this come from and what can change it" in under 30 seconds.
 - **Outcome-oriented execution.** Trigger: planned rewrites and migrations with phase boundaries. Converge on the target architecture, do not preserve throwaway compatibility states, and allow intermediate breakage only when planned, scoped, and reversible.
 - **Experience first.** Trigger: product, UX, or feature-scope tradeoffs. Choose user delight over implementation convenience, justify every control, ship fewer polished features, and treat callers and maintainers as users too.
 - **Exhaust the design space.** Trigger: a novel interaction or architectural decision with no precedent. Build two or three competing prototypes and compare them before committing.
@@ -56,16 +56,16 @@ Each principle below names its trigger and what it changes in practice. Apply th
 - **Fix root causes.** Trigger: debugging. Reproduce first, ask why until the answer is a wrong decision, decide whether the triggering state is legitimate, and fix the pattern rather than the instance.
 - **Sequence work into verifiable units.** Trigger: multi-step work, sweeps, migrations, and stacked commits or PRs. Each unit ends in a checkable state; do not advance until it is green; the failing test lands before the fix.
 - **Test behavior, not implementation.** Trigger: writing, changing, or keeping a test. Assert what callers can observe. A test must fail when the behavior breaks and keep passing when only the internals change.
-- **Explain the number.** Trigger: before measuring and before trusting, reporting, or acting on a measurement. Write the decision and noise floor first, name the limiter, and rule out what else the number could measure.
+- **Explain the number.** Trigger: before measuring and before trusting, reporting, or acting on a measurement. Write the decision and noise floor first, name the limiter, and rule out what else the number could measure. Stop when the run-to-run spread is larger than the effect; keep the run count, spread, and limiter with the number.
 
 ### Delegation
 
 - **Guard the context window.** Trigger: context filling up through large outputs, long files, repeated reads, or fan-out planning. Route bulk to subagents and keep summaries in the main thread, but keep the evidence actual and linked.
-- **Never block on the human.** Trigger: tempted to ask "should I do X?" on reversible work. Proceed, present the result, and let the Owner course-correct. Irreversible actions, product direction, and the specific evidence a stage requires still pause; see [the reconciliation](references/principles.md#reconciliation-with-rill-gates).
+- **Never block on the human.** Trigger: tempted to ask "should I do X?" on reversible work. Proceed, present the result, and let the Owner course-correct. When you notice a problem, log it and fix it in the next round. Irreversible actions, product direction, and the specific evidence a stage requires still pause; see [the reconciliation](references/principles.md#reconciliation-with-rill-gates).
 
 ### Meta
 
-- **Encode lessons in structure.** Trigger: writing the same instruction twice or noticing a recurring correction. Encode it as a lint, metadata flag, runtime check, script, or test. When it needs judgment, make it prominent and add the failure-mode example.
+- **Encode lessons in structure.** Trigger: writing the same instruction twice or noticing a recurring correction. Encode it as a lint, metadata flag, runtime check, script, or test. When it needs judgment, make it prominent and add the failure-mode example. If the fix is structural, only use the structural fix; the instruction is the symptom.
 
 ## Rill extensions
 
