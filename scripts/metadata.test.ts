@@ -6,9 +6,13 @@ import {
   checkProtected,
   checkReadmeMarkers,
   compareRemote,
+  checkSyncTarget,
+  readOrigin,
+  remoteSlug,
   pngSize,
   readVersion,
   substituteMarkers,
+  syncRemote,
   validateAgainstSchema,
   type RepoMetadata,
 } from "./metadata";
@@ -235,3 +239,113 @@ describe("protected settings", () => {
     expect(results.some((r) => !r.ok && /template flag/.test(r.message))).toBe(true);
   });
 });
+
+describe("sync target", () => {
+  test.each([
+    "https://github.com/hughzadora/rill-framework.git",
+    "git@github.com:hughzadora/rill-framework.git",
+    "ssh://git@github.com/hughzadora/rill-framework.git",
+  ])("parses GitHub origin %s", (url) => {
+    expect(remoteSlug(url)).toBe("hughzadora/rill-framework")
+  })
+
+  test("rejects an unrelated host or malformed URL", () => {
+    expect(remoteSlug("https://example.com/hughzadora/rill-framework")).toBeNull()
+    expect(remoteSlug("not a url")).toBeNull()
+  })
+
+  test("blocks sync when origin points at a different repository", () => {
+    const result = checkSyncTarget(metadata, "git@github.com:fork/rill-framework.git")
+    expect(result.some((r) => !r.ok && /refusing to sync/.test(r.message))).toBe(true)
+  })
+
+  test("blocks sync when origin is unavailable", () => {
+    expect(checkSyncTarget(metadata, null).some((r) => !r.ok)).toBe(true)
+  })
+
+  test("allows sync only for the metadata repository", () => {
+    expect(
+      checkSyncTarget(metadata, "https://github.com/hughzadora/rill-framework.git").every(
+        (r) => r.ok,
+      ),
+    ).toBe(true)
+  })
+
+  test("reads origin through the injected git runner", () => {
+    expect(readOrigin(() => ({ status: 0, stdout: "git@github.com:hughzadora/rill-framework.git\n" }))).toBe(
+      "git@github.com:hughzadora/rill-framework.git",
+    )
+    expect(readOrigin(() => ({ status: 128, stdout: "" }))).toBeNull()
+  })
+})
+
+describe("sync idempotence", () => {
+  const remote = {
+    description: "old description",
+    homepage: "https://old.example",
+    topics: ["old-topic"],
+    visibility: "public",
+    is_template: false,
+  }
+
+  test("writes only the fields that differ and never touches protected settings", () => {
+    const calls: Array<{ args: string[]; input?: string }> = []
+    const run = (args: string[], input?: string) => {
+      calls.push({ args, input })
+      return { status: 0, stdout: "{}", stderr: "" }
+    }
+    const applied = syncRemote(metadata, remote, run)
+    expect(applied).toEqual(["description", "homepage", "topics"])
+    const patch = calls.find((c) => c.args.includes("PATCH"))
+    expect(patch?.args).toContain(`description=${metadata.writable.description}`)
+    expect(patch?.args).toContain(`homepage=${metadata.writable.homepage}`)
+    expect(JSON.stringify(calls)).not.toMatch(/visibility|is_template/)
+    const put = calls.find((c) => c.args.includes("PUT"))
+    expect(JSON.parse(put?.input ?? "{}")).toEqual({ names: metadata.writable.topics })
+  })
+
+  test("skips the PATCH when only topics differ", () => {
+    const calls: string[][] = []
+    const run = (args: string[]) => {
+      calls.push(args)
+      return { status: 0, stdout: "{}", stderr: "" }
+    }
+    const applied = syncRemote(
+      metadata,
+      {
+        ...remote,
+        description: metadata.writable.description,
+        homepage: metadata.writable.homepage,
+      },
+      run,
+    )
+    expect(applied).toEqual(["topics"])
+    expect(calls.some((c) => c.includes("PATCH"))).toBe(false)
+  })
+
+  test("writes nothing when the remote already matches", () => {
+    const calls: string[][] = []
+    const run = (args: string[]) => {
+      calls.push(args)
+      return { status: 0, stdout: "{}", stderr: "" }
+    }
+    const applied = syncRemote(
+      metadata,
+      {
+        description: metadata.writable.description,
+        homepage: metadata.writable.homepage,
+        topics: [...metadata.writable.topics].toReversed(),
+        visibility: "public",
+        is_template: false,
+      },
+      run,
+    )
+    expect(applied).toEqual([])
+    expect(calls).toEqual([])
+  })
+
+  test("throws when a write fails instead of claiming success", () => {
+    const run = () => ({ status: 1, stdout: "", stderr: "HTTP 403" })
+    expect(() => syncRemote(metadata, remote, run)).toThrow(/HTTP 403/)
+  })
+})

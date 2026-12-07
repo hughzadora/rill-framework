@@ -193,13 +193,25 @@ export function compareRemote(metadata: RepoMetadata, remote: RemoteIdentity): R
   return results;
 }
 
+/** The checkout's origin URL, or null when it has none. */
+export function readOrigin(run: (args: string[]) => { status: number | null; stdout: string } = (args) =>
+  spawnSync("git", args, { cwd: ROOT, encoding: "utf8" })): string | null {
+  const res = run(["remote", "get-url", "origin"]);
+  return res.status === 0 && res.stdout.trim() ? res.stdout.trim() : null;
+}
+
+export type GhRunner = (
+  args: string[],
+  input?: string,
+) => { status: number | null; stdout: string; stderr: string };
+
 function gh(args: string[], input?: string) {
   return spawnSync("gh", args, {
     cwd: ROOT,
     encoding: "utf8",
     input,
     env: process.env,
-  });
+  }) as unknown as ReturnType<GhRunner>;
 }
 
 export function fetchRemote(repository: string): RemoteIdentity {
@@ -245,33 +257,77 @@ export function checkProtected(metadata: RepoMetadata, remote: RemoteIdentity): 
   return results;
 }
 
+/** owner/name from a git remote URL, or null when it cannot be parsed. */
+export function remoteSlug(url: string): string | null {
+  const match =
+    /^(?:git@github\.com:|https?:\/\/github\.com\/|ssh:\/\/git@github\.com\/)([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(
+      url.trim(),
+    );
+  return match ? `${match[1]}/${match[2]}` : null;
+}
+
+/**
+ * Refuse to write when the contract names a different repository than the
+ * checkout's origin: a fork or a copied starter must change `repository`
+ * before sync can touch GitHub, so it can never write to the upstream.
+ */
+export function checkSyncTarget(
+  metadata: RepoMetadata,
+  originUrl: string | null,
+): Result[] {
+  if (originUrl === null) {
+    return [
+      {
+        ok: false,
+        message: "cannot read the checkout's origin remote; refusing to sync",
+      },
+    ];
+  }
+  const slug = remoteSlug(originUrl);
+  if (slug === null) {
+    return [{ ok: false, message: `origin remote ${originUrl} is not a GitHub URL; refusing to sync` }];
+  }
+  if (slug.toLowerCase() !== metadata.repository.toLowerCase()) {
+    return [
+      {
+        ok: false,
+        message: `refusing to sync: contract names ${metadata.repository} but origin is ${slug}. Update "repository" in .github/repo-metadata.json first.`,
+      },
+    ];
+  }
+  return [{ ok: true, message: `sync target ${slug} matches the checkout origin` }];
+}
+
 /** Write only description, homepage, and topics. Idempotent: unchanged fields are skipped. */
-export function syncRemote(metadata: RepoMetadata, remote: RemoteIdentity): string[] {
+export function syncRemote(
+  metadata: RepoMetadata,
+  remote: RemoteIdentity,
+  run: GhRunner = gh,
+): string[] {
   const repository = metadata.repository;
   const applied: string[] = [];
   const want = metadata.writable;
 
-  if ((remote.description ?? "") !== want.description || (remote.homepage ?? "") !== want.homepage) {
-    const res = gh([
-      "api",
-      "--method",
-      "PATCH",
-      `repos/${repository}`,
-      "-f",
-      `description=${want.description}`,
-      "-f",
-      `homepage=${want.homepage}`,
-    ]);
+  const fields: string[] = [];
+  if ((remote.description ?? "") !== want.description) {
+    fields.push("-f", `description=${want.description}`);
+    applied.push("description");
+  }
+  if ((remote.homepage ?? "") !== want.homepage) {
+    fields.push("-f", `homepage=${want.homepage}`);
+    applied.push("homepage");
+  }
+  if (fields.length > 0) {
+    const res = run(["api", "--method", "PATCH", `repos/${repository}`, ...fields]);
     if (res.status !== 0) {
       throw new Error(`description/homepage sync failed: ${res.stderr.trim() || res.status}`);
     }
-    applied.push("description", "homepage");
   }
 
   const wantTopics = [...want.topics].sort().join(",");
   const haveTopics = [...remote.topics].sort().join(",");
   if (wantTopics !== haveTopics) {
-    const res = gh(
+    const res = run(
       ["api", "--method", "PUT", `repos/${repository}/topics`, "--input", "-"],
       JSON.stringify({ names: want.topics }),
     );
@@ -300,6 +356,7 @@ export function runLocal(root: string, metadata: RepoMetadata, schema: object): 
   const validated = validateAgainstSchema(schema, metadata);
   if (!validated.valid) {
     results.push(...validated.errors.map((e) => ({ ok: false, message: `schema: ${e}` })));
+    return results;
   }
   const version = readVersion(root, metadata.identity.version_source);
   const readmePath = join(root, "README.md");
@@ -344,24 +401,31 @@ function main(): void {
   const metadata = JSON.parse(readFileSync(metadataPath, "utf8")) as RepoMetadata;
   const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as object;
 
-  const groups: Array<[string, Result[]]> = [["metadata", runLocal(ROOT, metadata, schema)]];
+  const local = runLocal(ROOT, metadata, schema);
+  const groups: Array<[string, Result[]]> = [["metadata", local]];
 
   if (cli.sync) {
-    const before = fetchRemote(metadata.repository);
-    const drift = compareRemote(metadata, before);
-    if (drift.every((r) => r.ok)) {
-      groups.push(["sync", [{ ok: true, message: "remote already matches; nothing written" }]]);
+    // Never write to GitHub when the contract, README marker, or artwork is
+    // invalid, or when the checkout's origin is not the repository the
+    // contract names. Both are checked before any remote call.
+    const target = checkSyncTarget(metadata, readOrigin());
+    groups.push(["target", target]);
+    if (local.some((r) => !r.ok) || target.some((r) => !r.ok)) {
+      groups.push(["sync", [{ ok: false, message: "skipped: fix the failures above before syncing" }]]);
     } else {
-      const applied = syncRemote(metadata, before);
-      const after = fetchRemote(metadata.repository);
-      const verified = compareRemote(metadata, after);
-      const protectedState = checkProtected(metadata, after);
+      const before = fetchRemote(metadata.repository);
+      const drift = compareRemote(metadata, before);
+      const applied = drift.every((r) => r.ok) ? [] : syncRemote(metadata, before);
+      const after = applied.length > 0 ? fetchRemote(metadata.repository) : before;
       groups.push([
         "sync",
         [
-          { ok: true, message: applied.length > 0 ? `wrote ${applied.join(", ")}` : "nothing to write" },
-          ...verified,
-          ...protectedState,
+          {
+            ok: true,
+            message: applied.length > 0 ? `wrote ${applied.join(", ")}` : "remote already matches; nothing written",
+          },
+          ...compareRemote(metadata, after),
+          ...checkProtected(metadata, after),
           {
             ok: true,
             message: `protected settings are never written: visibility=${metadata.protected.visibility}, is_template=${metadata.protected.is_template}`,
