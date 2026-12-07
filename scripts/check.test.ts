@@ -107,6 +107,41 @@ describe("manifest consistency", () => {
     expect(results.some((r) => !r.ok && r.message.includes("missing"))).toBe(true);
   });
 
+  test("reject a null catalog or entry without crashing", () => {
+    const nullCatalog = checkManifests({
+      [CANONICAL_MANIFEST]: canonical,
+      ".claude-plugin/marketplace.json": null as unknown as Record<string, unknown>,
+    });
+    expect(nullCatalog.some((r) => !r.ok && r.message.includes("not a JSON object"))).toBe(true);
+    const nullEntry = checkManifests({
+      [CANONICAL_MANIFEST]: canonical,
+      ".claude-plugin/marketplace.json": { plugins: [null] },
+    });
+    expect(nullEntry.some((r) => !r.ok && r.message.includes("not an object"))).toBe(true);
+  });
+
+  test("reject duplicate catalog entries for this plugin", () => {
+    const results = checkManifests({
+      ...manifests,
+      ".claude-plugin/marketplace.json": {
+        name: "rill-framework",
+        plugins: [
+          { name: "rill-framework", description: canonical.description },
+          { name: "rill-framework", description: "stale" },
+        ],
+      },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("2 entries"))).toBe(true);
+  });
+
+  test("reject a canonical field with the wrong type", () => {
+    const results = checkManifests({
+      ...manifests,
+      [CANONICAL_MANIFEST]: { ...canonical, description: 7 },
+    });
+    expect(results.some((r) => !r.ok && r.message.includes("not a non-empty string"))).toBe(true);
+  });
+
   test("reject a canonical manifest missing a required field", () => {
     const { repository: _drop, ...withoutRepository } = canonical;
     const results = checkManifests({
@@ -472,6 +507,16 @@ describe("links", () => {
     ]);
     expect(results.some((r) => !r.ok && r.message.includes("missing file.md"))).toBe(true);
   });
+
+  test("read an attribute by name, not a matching substring in another value", () => {
+    const results = checkLinks([
+      {
+        path: "README.md",
+        text: '<a href="plugin.json" data-note="href=missing.md">x</a>',
+      },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
 });
 
 describe("heading anchors", () => {
@@ -487,6 +532,15 @@ describe("heading anchors", () => {
   test("ignore headings inside fences", () => {
     expect(headings("```\n# Fake\n```\n\n# Real\n").has("real")).toBe(true);
     expect(headings("```\n# Fake\n```\n\n# Real\n").has("fake")).toBe(false);
+  });
+
+  test("skip an image-only heading that has no anchor text", () => {
+    expect(headings("# ![alt](img.png)\n").has("")).toBe(false);
+  });
+
+  test("recognize a setext heading", () => {
+    expect(headings("Existing\n-------\n").has("existing")).toBe(true);
+    expect(headings("Existing\n=======\n").has("existing")).toBe(true);
   });
 });
 
@@ -544,6 +598,12 @@ describe("source-of-truth map", () => {
   test("accept the documented six columns", () => {
     const readme =
       "## Canonical sources\n\n| Artifact | Kind | Authority | Consumers | Change impact | Validation |\n| --- | --- | --- | --- | --- | --- |\n| `plugin.json` | Contract | canonical | mirror | update mirror | check |\n";
+    expect(checkSourceMap(readme, "Canonical sources", exists, sixColumns).every((r) => r.ok)).toBe(true);
+  });
+
+  test("accept a table without outer pipes", () => {
+    const readme =
+      "## Canonical sources\n\nArtifact | Kind | Authority | Consumers | Change impact | Validation\n--- | --- | --- | --- | --- | ---\n`plugin.json` | Contract | canonical | mirror | update mirror | check\n";
     expect(checkSourceMap(readme, "Canonical sources", exists, sixColumns).every((r) => r.ok)).toBe(true);
   });
 
@@ -609,5 +669,13 @@ describe("coverage", () => {
   test("reject duplicate principle rows", () => {
     const results = checkCoverage(philosophy(2), `${row}\n${row}`);
     expect(results.some((r) => !r.ok && r.message.includes("repeats"))).toBe(true);
+  });
+
+  test("reject a row that is not at the pinned revision", () => {
+    const pinned = "ab87fbc2134ca71833bfb23e44ac4cb398960053";
+    expect(checkCoverage(philosophy(1), row, pinned).every((r) => r.ok)).toBe(true);
+    const other = row.replace(pinned, "deadbeef");
+    const results = checkCoverage(philosophy(1), other, pinned);
+    expect(results.some((r) => !r.ok && r.message.includes("pinned upstream revision"))).toBe(true);
   });
 });
