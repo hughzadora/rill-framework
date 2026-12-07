@@ -1,8 +1,9 @@
-{
-  "name": "rill-framework",
+{ "name": "rill-framework",
   "private": true,
   "scripts": {
-    "check": "bun scripts/check.ts && bun scripts/metadata.ts --check --local && bun scripts/rules.ts --check",
+    "check": "bun scripts/check.ts && bun scripts/metadata.ts --check --local && bun scripts/readme.ts --check && bun packages/rill-compiler/bin/rill-compiler.ts check --config packages/rill-compiler/rill-compiler.json --root packages/rill-compiler && bun scripts/rules.ts --check",
+    "readme:build": "bun packages/rill-compiler/bin/rill-compiler.ts build --config rill-compiler.json --root .",
+    "readme:build:package": "bun packages/rill-compiler/bin/rill-compiler.ts build --config packages/rill-compiler/rill-compiler.json --root packages/rill-compiler",
     "check:metadata": "bun scripts/metadata.ts --check",
     "check:contracts": "bun scripts/contracts.ts --check",
     "check:rules": "bun scripts/rules.ts --check",

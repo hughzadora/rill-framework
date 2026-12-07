@@ -212,11 +212,10 @@
         "spdx": "MIT"
       },
       "integration": [
-        "scripts/readme.ts",
-        "scripts/templates/readme.eta.md"
+        "packages/rill-compiler/src/templates/*"
       ],
-      "version_source": "package.json devDependencies and bun.lock",
-      "follow_up": "Upgrade with the lockfile, then run bun test, bun run check, and bun run readme:check."
+      "version_source": "packages/rill-compiler/package.json dependencies and its bun.lock",
+      "follow_up": "Upgrade with the compiler package's lockfile, then run bun test, bun run check, and bun run readme:build."
     },
     {
       "id": "readme-md-generator",
@@ -235,8 +234,7 @@
         "spdx": "MIT"
       },
       "integration": [
-        "scripts/readme.ts",
-        "scripts/templates/readme.eta.md"
+        "packages/rill-compiler/src/templates/*"
       ],
       "version_source": "Pinned source revision",
       "follow_up": "Do not depend on or install its CLI; retain its inspiration attribution while the data-driven template approach remains."
@@ -345,7 +343,8 @@
         "notice": "Referenced as a design direction only; no source is redistributed."
       },
       "integration": [
-        "packages/rill-compiler/src/templates/*"
+        "packages/rill-compiler/src/templates/*",
+        "rill-compiler.json"
       ],
       "version_source": "Pinned source revision",
       "follow_up": "Re-read upstream only when the compiler's README/manual template identity changes materially."

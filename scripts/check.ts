@@ -673,10 +673,13 @@ function stripFences(text: string): string {
 /** Find a heading's section body, ignoring headings inside code fences. */
 export function sectionBody(text: string, heading: string): string | null {
   const lines = stripFences(text).split("\n");
-  const start = lines.findIndex((l) => l.trim() === `## ${heading}`);
+  // The heading may sit at any level: the compiler renders consumer-authored
+  // sections and their children at the level the input document declares.
+  const start = lines.findIndex((l) => /^#{2,4}\s/.test(l.trim()) && l.trim().replace(/^#+\s*/, "") === heading);
   if (start === -1) return null;
+  const level = /^(#+)/.exec(lines[start].trim())![1].length;
   const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => /^#{1,2} /.test(l));
+  const end = rest.findIndex((l) => /^#{1,4}\s/.test(l.trim()) && /^(#+)/.exec(l.trim())![1].length <= level);
   return (end === -1 ? rest : rest.slice(0, end)).join("\n");
 }
 

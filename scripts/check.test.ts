@@ -15,6 +15,7 @@ import {
   isDependencyPath,
   integrationExists,
   parseFrontmatter,
+  sectionBody,
   slug,
   validateAgainstSchema,
 } from "./check";
@@ -532,6 +533,16 @@ describe("heading anchors", () => {
   test("keep underscores and unicode letters in slugs", () => {
     expect(slug("Type system_discipline")).toBe("type-system_discipline");
     expect(slug("类型 Contracts")).toBe("类型-contracts");
+  });
+
+  test("find a section body at any heading level and stop at the next same-or-higher level", () => {
+    const text = "## Outer\n\nkeep this\n\n### Inner\n\nnested\n\n## Next\n\nnot this\n";
+    expect(sectionBody(text, "Outer")).toContain("keep this");
+    expect(sectionBody(text, "Outer")).toContain("nested");
+    expect(sectionBody(text, "Outer")).not.toContain("not this");
+    expect(sectionBody(text, "Inner")).toContain("nested");
+    expect(sectionBody(text, "Inner")).not.toContain("not this");
+    expect(sectionBody(text, "Missing")).toBeNull();
   });
 
   test("suffix duplicate headings", () => {

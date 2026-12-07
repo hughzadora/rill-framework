@@ -30,11 +30,6 @@ function codeBlock(commands: string[]): string {
   return ["```sh", ...commands, "```"].join("\n");
 }
 
-function issueLink(repository: string, kind: "issues" | "security"): string {
-  const suffix = kind === "issues" ? "issues" : "security/advisories/new";
-  return `https://github.com/${repository}/${suffix}`;
-}
-
 function readmeSections(
   input: ProjectInput,
   facts: Facts,
@@ -88,7 +83,9 @@ function readmeSections(
       content: quickStart,
       children: ["Installation", ...(commands.run?.length ? ["Run"] : []), ...(commands.check?.length ? ["Verify"] : []), ...(commands.test?.length ? ["Test"] : [])],
     },
-    { key: "usage", title: "Usage", content: `## Usage\n\n${sections.usage.content}`, children: [] },
+    sections.usage.enabled
+      ? { key: "usage", title: "Usage", content: `## Usage\n\n${sections.usage.content}`, children: [] }
+      : null,
     sections.configuration ? { key: "configuration", title: "Configuration", content: `## Configuration\n\n${sections.configuration.content}`, children: [] } : null,
     sections.architecture ? { key: "architecture", title: "Architecture", content: `## Architecture\n\n${sections.architecture.content}`, children: [] } : null,
     sections.roadmap ? { key: "roadmap", title: "Roadmap", content: `## Roadmap\n\n${sections.roadmap.content}`, children: [] } : null,
@@ -104,7 +101,7 @@ function readmeSections(
       ? {
           key: "support",
           title: "Support",
-          content: `## Support\n\n${sections.support.content}\n\nReport a bug or request a feature through [issues](${issueLink(repo, "issues")}).`,
+          content: `## Support\n\n${sections.support.content}`,
           children: [],
         }
       : null,
@@ -116,12 +113,14 @@ function readmeSections(
           children: [],
         }
       : null,
-    {
-      key: "license",
-      title: "License",
-      content: `## License\n\n${identity.name} is licensed under [${sections.license.spdx}](${sections.license.path}).`,
-      children: [],
-    },
+    sections.license.enabled
+      ? {
+          key: "license",
+          title: "License",
+          content: `## License\n\n${identity.name} is licensed under [${sections.license.spdx}](${sections.license.path}).`,
+          children: [],
+        }
+      : null,
     sections.acknowledgments
       ? { key: "acknowledgments", title: "Acknowledgments", content: `## Acknowledgments\n\n${sections.acknowledgments.content}`, children: [] }
       : null,
