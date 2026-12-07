@@ -9,7 +9,7 @@ Load [rill](../rill/SKILL.md) for the shared philosophy and the [principle cover
 
 ## Rill ADLC
 
-Rill ADLC is Rill's own agent-driven lifecycle, not a universal standard:
+[rill](../rill/SKILL.md#rill-adlc) owns the lifecycle definition and each phase's meaning. This router owns where work enters it:
 
 ```text
 Discovery → Specify → Plan → Tasks → Implement → Validate → Deliver → Observe → Evolve
@@ -17,8 +17,7 @@ Discovery → Specify → Plan → Tasks → Implement → Validate → Deliver 
 
 - **Discovery** is this router: read the request, evidence, and existing decisions, then choose quick change, maintenance, migration, or the SDD path below.
 - **Specify → Deliver** are the SDD stages in the table below. Their order, gates, and handoffs are authoritative.
-- **Observe** collects actual use, failures, recovery, and measurements after delivery. It produces evidence, not new requirements.
-- **Evolve** turns that evidence into maintenance, a quick change, or a new discovery, re-entering at the first incomplete applicable stage.
+- **Observe** and **Evolve** sit after delivery: use and measurements become evidence, then maintenance, a quick change, or a new discovery at the first incomplete applicable stage.
 
 The lifecycle is resumable from recorded evidence. Reuse a current stage result instead of repeating it.
 
