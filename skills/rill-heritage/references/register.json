@@ -327,6 +327,50 @@
       ],
       "version_source": "GitHub release tag v1.188.0; installed locally with uv tool",
       "follow_up": "Pin and distribute with the reusable toolchain (#45/#46); re-run the rule fixtures after any upgrade, and treat a missing scanner as a failed gate."
+    },
+    {
+      "id": "ponytail",
+      "name": "ponytail",
+      "category": "idea",
+      "relation": "inspired",
+      "status": "active",
+      "purpose": "Visual identity reference for the generated portal/manual: modern narrative structure, real visual assets, and evidence-led presentation. Its branding and text are not copied.",
+      "source": {
+        "url": "https://github.com/dietrichgebert/ponytail",
+        "revision": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "MIT",
+        "notice": "Referenced as a design direction only; no source is redistributed."
+      },
+      "integration": [
+        "packages/rill-compiler/src/templates/*"
+      ],
+      "version_source": "Pinned source revision",
+      "follow_up": "Re-read upstream only when the compiler's README/manual template identity changes materially."
+    },
+    {
+      "id": "rumdl",
+      "name": "rumdl",
+      "category": "tool",
+      "relation": "inspired",
+      "status": "active",
+      "purpose": "Manual-shape reference for the generated README: navigable, complete usage manual with command/configuration examples and installation/integration reference. The linter itself is optional in consumers and not bundled.",
+      "source": {
+        "url": "https://github.com/rvben/rumdl",
+        "revision": "99fa479f2dd91aa1ed5c563066082df4a0bedc18",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "MIT",
+        "notice": "Referenced as a document-shape standard only; the tool is not redistributed with Rill."
+      },
+      "integration": [
+        "packages/rill-compiler/src/templates/*"
+      ],
+      "version_source": "Pinned source revision",
+      "follow_up": "Re-read upstream only when the compiler's manual structure changes materially."
     }
   ]
 }
