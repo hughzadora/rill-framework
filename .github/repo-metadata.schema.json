@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rill repository metadata",
+  "description": "The canonical, validated source for a repository's writable GitHub identity. Server-derived statistics and protected settings are declared here but never synchronized.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "schema_version",
+    "repository",
+    "writable",
+    "identity",
+    "readme_markers",
+    "protected",
+    "server_derived"
+  ],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "type": "integer", "const": 1 },
+    "repository": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$",
+      "description": "owner/name of the GitHub repository this file describes."
+    },
+    "writable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "homepage", "topics"],
+      "description": "Fields that an authorized sync may write. Nothing else is ever written.",
+      "properties": {
+        "description": { "type": "string", "minLength": 1, "maxLength": 350 },
+        "homepage": {
+          "type": "string",
+          "pattern": "^(|https://\\S+)$",
+          "description": "A real product or documentation URL, or empty when none exists."
+        },
+        "topics": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 50 }
+        }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "maturity", "version_source"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "maturity": {
+          "enum": ["active", "experimental", "maintenance", "pre-release", "archived"]
+        },
+        "version_source": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Repository-relative manifest that owns the current version."
+        }
+      }
+    },
+    "readme_markers": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Literal strings the README must contain. {name}, {maturity}, and {version} are substituted from this file and version_source.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional generated artwork. A declared asset must exist at the exact size and under the byte limit.",
+      "properties": {
+        "icon": { "$ref": "#/$defs/image" },
+        "social_preview": { "$ref": "#/$defs/image" }
+      }
+    },
+    "protected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["visibility", "is_template", "note"],
+      "description": "Settings sync must never write. They change only through an explicit Owner decision.",
+      "properties": {
+        "visibility": { "enum": ["public", "private", "internal"] },
+        "is_template": { "type": "boolean" },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "server_derived": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "Read-only GitHub statistics. They are read back for context and never written.",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "$defs": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "width", "height", "max_bytes"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^[^/].*\\.png$" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "max_bytes": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

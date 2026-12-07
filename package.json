@@ -2,7 +2,8 @@
   "name": "rill-framework",
   "private": true,
   "scripts": {
-    "check": "bun scripts/check.ts",
+    "check": "bun scripts/check.ts && bun scripts/metadata.ts --check --local",
+    "check:metadata": "bun scripts/metadata.ts --check",
     "test": "bun test"
   },
   "devDependencies": {
