@@ -48,7 +48,7 @@ codex plugin marketplace upgrade rill-framework
 
 ## Upstream attribution
 
-- [Rill's philosophy](skills/rill/SKILL.md) and its [principle coverage](skills/rill/references/principles.md) adapt Lauren Tan's Poteto principles from [pstack](https://github.com/backnotprop/pstack) at revision `bbbb41f4b3545c444bbe0ffb6d67b2129af06c76`, MIT.
+- [Rill's philosophy](skills/rill/SKILL.md) and its [principle coverage](skills/rill/references/principles.md) adapt Lauren Tan's Poteto principles from [pstack](https://github.com/cursor/plugins/tree/main/pstack) at revision `ab87fbc2134ca71833bfb23e44ac4cb398960053`, MIT.
 - [Brainstorming](skills/brainstorming/SKILL.md) is adapted from [obra/superpowers](https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/brainstorming/SKILL.md), MIT.
 - [Grilling](skills/grilling/SKILL.md) is adapted from [mattpocock/skills](https://github.com/mattpocock/skills/blob/58af1d77d729302e277e034758973e42561a63f8/skills/productivity/grilling/SKILL.md), MIT.
 

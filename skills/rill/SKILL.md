@@ -111,7 +111,7 @@ A small project is not allowed to skip the floor, and a large project is not all
 - Use [verification tiers](references/verification-tiers.md) to size checks, [architecture and dead-code guidance](references/architecture-and-dead-code.md) when boundaries or dependencies change, and [documentation](../rill-documentation/SKILL.md) when behavior, contracts, or architecture change.
 
 <!--
-The philosophy adapts pstack (https://github.com/backnotprop/pstack) at revision
-bbbb41f4b3545c444bbe0ffb6d67b2129af06c76, MIT, Copyright (c) 2026 Lauren Tan.
+The philosophy adapts pstack (https://github.com/cursor/plugins/tree/main/pstack) at revision
+ab87fbc2134ca71833bfb23e44ac4cb398960053, MIT, Copyright (c) 2026 Lauren Tan.
 See references/principles.md for coverage, differences, and the license notice.
 -->
