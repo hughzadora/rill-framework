@@ -5,6 +5,8 @@ description: Establish inventory, Owner-approved dispositions, and rollback read
 
 # Existing project migration
 
+Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) at this stage. Outcome-oriented execution, redesign from first principles, and separate-before-serializing decide dispositions and rollback; the invariant quality floor applies before, during, and after the migration.
+
 Use this skill when the request replaces or substantially restructures an existing product. Inventory and approve the migration boundary before normal work. The [Rill workflow](../rill-workflow/SKILL.md) owns the actual implementation and validation stages.
 
 ## 1. Establish the current state

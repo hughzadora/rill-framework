@@ -5,6 +5,8 @@ description: Establish product intent, scope, and observable acceptance, then ob
 
 # Specify
 
+Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) at this stage. Experience first and model the domain shape the brief and blueprint; foundational thinking and redesign from first principles settle structure before it becomes implementation.
+
 ## Distill the request
 
 Read the existing issue, relevant docs, code, and decisions. Identify the users, what they are trying to do, what fails or is missing, and why it matters. Separate confirmed user decisions, observed facts, external claims, inferences, and unknowns. Verify facts with tools rather than asking the Owner to repeat them.

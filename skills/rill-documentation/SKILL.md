@@ -5,6 +5,8 @@ description: Maintain one validated Markdown documentation system with YAML fron
 
 # Documentation lifecycle
 
+Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) here. Minimize reader load, encode lessons in structure, and keep upstream lineage accurate; a document that duplicates another authority adds load rather than clarity.
+
 Maintain one Markdown documentation system per project. Markdown files with shared YAML frontmatter are the only maintained document format; do not add a second specification tree, a separate diagrams directory, or a Markdown task tracker that duplicates GitHub Issue status. Adopt only the document types a project needs.
 
 ## Ownership

@@ -1,11 +1,17 @@
 ---
 name: rill-workflow
-description: Route substantial product and engineering work through Rill's spec-driven development stages. Use for new capabilities, material changes, and multi-stage delivery; send routine low-risk fixes to rill-quick-change.
+description: Route substantial product and engineering work through Rill ADLC and its spec-driven development stages. Use for new capabilities, material changes, and multi-stage delivery; send routine low-risk fixes to rill-quick-change.
 ---
 
 # Rill workflow
 
-Load [rill](../rill/SKILL.md) for engineering principles. Use this map to choose the current stage; the stage skill owns how to do the work.
+Load [rill](../rill/SKILL.md) for the shared philosophy and the [principle coverage](../rill/references/principles.md) when a decision needs its trigger, implications, or provenance. Use this map to choose the current stage; the stage skill owns how to do the work.
+
+## Rill ADLC
+
+[rill](../rill/SKILL.md#rill-adlc) owns the lifecycle definition and each phase's meaning. This router owns where work enters it: Discovery is this router; Specify → Deliver are the SDD stages in the table below, and their order, gates, and handoffs are authoritative; Observe and Evolve are the entry paths below that follow delivery.
+
+The lifecycle is resumable from recorded evidence. Reuse a current stage result instead of repeating it.
 
 ## Choose the entry path
 
@@ -13,6 +19,8 @@ Load [rill](../rill/SKILL.md) for engineering principles. Use this map to choose
 - Bounded defect or behavior-preserving maintenance: reproduce it or establish a baseline, make the focused fix or refactor, then use only the parts of [Validate](../rill-validate/SKILL.md) needed to prove the result. Do not restart discovery unless the approved behavior needs to change.
 - Existing-product replacement or major restructuring: use [rill-migration](../rill-migration/SKILL.md) for inventory, disposition, and rollback readiness, then enter this map with the recorded evidence. A skill reorganization or ordinary refactor with no product replacement does not require migration.
 - Standalone portal work: use [Deliver](../rill-deliver/SKILL.md) in portal mode; a read-only audit does not need a development branch.
+- **Observe (after delivery):** record actual use, failures, recovery, and measurements in the native issue or the project's own documentation, with the candidate revision they refer to. Observation is evidence, not a requirement. If nothing is observed, say so rather than inventing feedback.
+- **Evolve (from observation):** classify each observation as no action, maintenance, quick change, or a new discovery, and re-enter at the first incomplete applicable stage. Product direction and scope changes it implies are an Owner decision, not an agent one. A recorded observation that no one acts on stays visible rather than silently dropped.
 
 ## SDD stage map
 
@@ -25,11 +33,15 @@ Load [rill](../rill/SKILL.md) for engineering principles. Use this map to choose
 | [Validate](../rill-validate/SKILL.md) | First working change and acceptance | **Integration and user testing → cleanup → second verification**, in that order; evidence on the final candidate and all required human gates |
 | [Deliver](../rill-deliver/SKILL.md) | Verified candidate and required human evidence | Linked PR and verified remote state; version or portal work only if applicable |
 
+The stage table is the authority for order. The required human gates are: Owner approval of the product blueprint when structure changes (Specify), Owner approval of actual HTML for material UI (Plan), and real human inspection of the running artifact plus representative-user testing where acceptance requires it (Validate). Record each as pending until the Owner responds; autonomy never substitutes for one.
+
 Start from the first incomplete applicable stage, not necessarily Specify. Read the existing issue at intake even before the Tasks stage. Use the stage skill's entry criteria; record `N/A` with a concrete reason for inapplicable work. If requested delivery includes a version decision, use Deliver's versioning guidance before final verification so the version and changelog are in the verified diff. For changes to behavior, data/API contracts, or architecture boundaries, use [rill-documentation](../rill-documentation/SKILL.md) in the same change.
 
 Reuse recorded migration readiness when current; being ready to enter Specify or Plan does not imply that the migration itself passed validation.
 
 Use Spec Kit only for work of suitable complexity in a project that has adopted it. Use that project's native integration without duplicating the canonical product Markdown, executable contracts, or GitHub tasks in a parallel spec/plan/task tree. Optional upstream playbooks may help with individual steps if the host actually provides them and they fit these gates; none are prerequisites.
+
+Every stage applies the same [philosophy and quality floor](../rill/SKILL.md#the-philosophy), including the three Rill extensions. Depth scales with the work; the floor does not.
 
 ## Record, invoke, and resume
 
