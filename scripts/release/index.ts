@@ -19,7 +19,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { canonicalVersion, refreshLockfile, setVersion } from "./manifests";
-import { plan, type PlanInput, type ReleasePlan } from "./plan";
+import { plan, releaseCommitVersion, type PlanInput, type ReleasePlan } from "./plan";
 import type { Commit } from "./version";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -40,15 +40,35 @@ function latestReleaseTag(git: Git): string | null {
   return tags[0]?.slice(1) ?? null;
 }
 
+/**
+ * The commits in range, each with the paths its own diff touched.
+ *
+ * The paths are per commit, not the range's union: a commit's type may only
+ * classify the release when that commit actually reaches released content.
+ * `\x1e` and `\x1f` separate records and messages from their file lists.
+ */
 function commitRange(git: Git, since: string | null): { commits: Commit[]; changedPaths: string[] } {
   const range = since ? [`v${since}..HEAD`] : ["HEAD"];
-  const log = git(["log", "--format=%B%x1e", ...range]);
+  const log = git(["log", "--no-renames", "--format=%x1e%H%x1f%B%x1f", "--name-only", ...range]);
   const commits: Commit[] = log
     .split("\x1e")
-    .map((message) => message.trim())
-    .filter((message) => message.length > 0)
-    .map((message) => ({ message }));
-  const diffArgs = since ? ["diff", "--name-only", `v${since}`, "HEAD"] : ["ls-files"];
+    .map((record) => record.trim())
+    .filter((record) => record.length > 0)
+    .map((record) => {
+      const [sha = "", message = "", files = ""] = record.split("\x1f", 3);
+      return {
+        sha: sha.trim(),
+        message: message.trim(),
+        paths: files
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0),
+      };
+    });
+  // The range's net diff, not the union of per-commit paths: a change made and
+  // reverted inside the range must not manufacture a release. `--no-renames`
+  // reports both sides of a rename, so a renamed released file is never hidden.
+  const diffArgs = since ? ["diff", "--no-renames", "--name-only", `v${since}`, "HEAD"] : ["ls-files"];
   const changedPaths = git(diffArgs)
     .split("\n")
     .map((line) => line.trim())
@@ -56,15 +76,37 @@ function commitRange(git: Git, since: string | null): { commits: Commit[]; chang
   return { commits, changedPaths };
 }
 
-function buildInput(root: string, git: Git, tagExists: (v: string) => boolean, releaseExists: (v: string) => boolean): PlanInput {
+type ReleaseState = boolean | null;
+
+function buildInput(
+  root: string,
+  git: Git,
+  tagExists: (v: string) => boolean,
+  releaseExists: (v: string) => ReleaseState,
+): PlanInput {
   const previousVersion = latestReleaseTag(git);
   const version = canonicalVersion(root);
   if (version === null) {
     throw new Error(`plugin.json has no valid MAJOR.MINOR.PATCH version`);
   }
   const headSubject = git(["log", "-1", "--format=%s"]);
+  const headCommit = git(["rev-parse", "HEAD"]);
   const { commits, changedPaths } = commitRange(git, previousVersion);
-  return { previousVersion, canonicalVersion: version, headSubject, commits, changedPaths, tagExists, releaseExists };
+  // A commit whose subject carries the canonical version is the automation's
+  // own release commit; only its presence may authorise resuming that version.
+  const canonicalReleaseCommit =
+    commits.find((commit) => releaseCommitVersion(commit.message.split("\n", 1)[0] ?? "") === version)?.sha ?? null;
+  return {
+    previousVersion,
+    canonicalVersion: version,
+    headCommit,
+    headSubject,
+    canonicalReleaseCommit,
+    commits,
+    changedPaths,
+    tagExists,
+    releaseExists,
+  };
 }
 
 /** Release notes: the range's commit subjects, breaking and features first. */
@@ -83,14 +125,13 @@ export function releaseNotes(commits: Commit[]): string {
 }
 
 /**
- * The commits a release contains: everything since the tag before it.
+ * The commits a release contains: everything since the tag before `rev`.
  *
- * A resumed run publishes notes for the version it is publishing, not for the
- * range after the latest tag — which, for a version that is already tagged,
- * would be empty.
+ * `rev` is the exact commit being released, not always HEAD. A resumed tag may
+ * point at an ancestor (the release commit), and notes computed to HEAD would
+ * advertise later commits that are not part of this release.
  */
-function notesForVersion(git: Git, version: string, tagExists: (v: string) => boolean): string {
-  const rev = tagExists(version) ? `v${version}` : "HEAD";
+function notesForRevision(git: Git, rev: string): string {
   let previous: string | null = null;
   try {
     previous = git(["describe", "--tags", "--abbrev=0", `${rev}^`]);
@@ -103,7 +144,7 @@ function notesForVersion(git: Git, version: string, tagExists: (v: string) => bo
     .split("\x1e")
     .map((message) => message.trim())
     .filter((message) => message.length > 0)
-    .map((message) => ({ message }));
+    .map((message) => ({ message, paths: [] }));
   return releaseNotes(commits);
 }
 
@@ -129,9 +170,15 @@ function main(): number {
     }
   };
   // GitHub Release existence is supplied by the workflow (it has the API
-  // token); locally, a release is treated as absent so `plan` is deterministic
-  // and read-only.
-  const releaseExists = (version: string) => process.env.RILL_RELEASE_EXISTS === version;
+  // token) as a list of versions. Locally, or when the token is absent, the
+  // state is unknown (null), never "absent" — a local run must not pretend a
+  // published release is missing.
+  const knownReleases = (process.env.RILL_RELEASES ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  const releaseExists = (version: string): ReleaseState =>
+    process.env.RILL_RELEASE_STATE === "known" ? knownReleases.includes(version) : null;
 
   let input: PlanInput;
   try {
@@ -141,10 +188,31 @@ function main(): number {
     return 1;
   }
   const decision = plan(input);
+  // The workflow planned once and then calls `apply`. If the state moved in
+  // between, the recorded action or version would no longer describe what
+  // `apply` is about to do; refuse instead of publishing something else.
+  const expectedAction = process.env.RILL_EXPECT_ACTION;
+  const expectedVersion = process.env.RILL_EXPECT_VERSION;
+  if (command === "apply" && expectedAction !== undefined) {
+    const actualVersion = "version" in decision ? decision.version : "";
+    if (expectedAction !== decision.action || (expectedVersion !== undefined && expectedVersion !== actualVersion)) {
+      console.error(
+        `FAIL\trelease-apply\t-\tstate changed since planning: expected ${expectedAction} ${expectedVersion ?? ""}, now ${decision.action} ${actualVersion}`.trim(),
+      );
+      return 1;
+    }
+  }
   const notes =
     decision.action === "skip" || decision.action === "refuse"
       ? ""
-      : notesForVersion(git, decision.version, tagExists);
+      : notesForRevision(
+          git,
+          decision.action === "tag-and-release"
+            ? decision.commit
+            : decision.action === "release-assets-only"
+              ? `v${decision.version}`
+              : "HEAD",
+        );
   print(decision, { notes });
 
   if (decision.action === "refuse") return 1;
@@ -152,25 +220,35 @@ function main(): number {
 
   // apply
   if (decision.action === "skip") return 0;
-  if (decision.action === "bump-and-release") {
-    const changed = setVersion(root, decision.version);
-    const lockfile = refreshLockfile(root);
-    if (lockfile) changed.push(lockfile);
-    if (changed.length === 0) {
-      console.error(`FAIL\trelease-apply\t-\tallocated ${decision.version} but no manifest changed`);
-      return 1;
+  try {
+    if (decision.action === "bump-and-release") {
+      const changed = setVersion(root, decision.version);
+      const lockfile = refreshLockfile(root);
+      if (lockfile) changed.push(lockfile);
+      if (changed.length === 0) {
+        console.error(`FAIL\trelease-apply\t-\tallocated ${decision.version} but no manifest changed`);
+        return 1;
+      }
+      git(["add", ...changed]);
+      git(["commit", "-m", `chore(release): v${decision.version}`]);
+      if (process.env.RILL_NO_PUSH !== "1") git(["push", "origin", "HEAD:main"]);
     }
-    git(["add", ...changed]);
-    git(["commit", "-m", `chore(release): v${decision.version}`]);
-    if (process.env.RILL_NO_PUSH !== "1") git(["push", "origin", "HEAD:main"]);
-  }
-  if (decision.action === "bump-and-release" || decision.action === "tag-and-release") {
-    if (tagExists(decision.version)) {
-      console.error(`FAIL\trelease-apply\t-\ttag v${decision.version} already exists; refusing to move it`);
-      return 1;
+    if (decision.action === "bump-and-release" || decision.action === "tag-and-release") {
+      if (tagExists(decision.version)) {
+        console.error(`FAIL\trelease-apply\t-\ttag v${decision.version} already exists; refusing to move it`);
+        return 1;
+      }
+      // A resumed tag goes on the commit the plan named — the release commit,
+      // which may be an ancestor of HEAD — not blindly on HEAD.
+      const target = decision.action === "tag-and-release" ? decision.commit : "HEAD";
+      git(["tag", "-a", `v${decision.version}`, target, "-m", `v${decision.version}`]);
+      if (process.env.RILL_NO_PUSH !== "1") git(["push", "origin", `v${decision.version}`]);
     }
-    git(["tag", "-a", `v${decision.version}`, "-m", `v${decision.version}`]);
-    if (process.env.RILL_NO_PUSH !== "1") git(["push", "origin", `v${decision.version}`]);
+  } catch (error) {
+    // A failed git or filesystem step (a rejected push, a tag that exists only
+    // on the remote) must surface as a clean refusal, not an unhandled stack.
+    console.error(`FAIL\trelease-apply\t-\t${(error as Error).message.split("\n")[0]}`);
+    return 1;
   }
   return 0;
 }

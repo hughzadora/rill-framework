@@ -33,8 +33,16 @@
 
 export type Classification = "breaking" | "feature" | "routine";
 
-/** A commit as git reports it: the full message, not only the subject. */
-export type Commit = { message: string };
+/**
+ * A commit as git reports it: the full message, not only the subject, and the
+ * paths its own diff touched.
+ *
+ * The paths matter because the commit *type* alone does not say whether a
+ * consumer is affected. A `docs:` commit that quotes `BREAKING CHANGE:` in
+ * prose must not force a major bump; only a commit whose diff reaches released
+ * content may classify the release.
+ */
+export type Commit = { message: string; paths: readonly string[]; sha?: string };
 
 export type Allocation =
   | { ok: true; version: string; kind: "major" | "minor" | "patch"; classification: Classification; reason: string }
@@ -56,7 +64,12 @@ const RELEASED_PREFIXES = [
 ];
 
 /** Files inside a released prefix that do not reach a consumer. */
-const UNRELEASED_WITHIN = [/\.test\.ts$/, /^packages\/rill-compiler\/fixtures\//];
+const UNRELEASED_WITHIN = [
+  /\.test\.ts$/,
+  /^packages\/rill-compiler\/fixtures\//,
+  /^packages\/rill-compiler\/test\//,
+  /^packages\/rill-compiler\/node_modules\//,
+];
 
 /** Whether any changed path carries content a consumer receives. */
 export function touchesRelease(changedPaths: readonly string[]): boolean {
@@ -105,10 +118,17 @@ export function isFeature(commit: Commit): boolean {
   return SUBJECT.exec(firstLine(commit.message))?.groups?.type === "feat";
 }
 
-/** Classify a commit list; breaking beats feature beats routine. */
+/**
+ * Classify a commit list; breaking beats feature beats routine.
+ *
+ * Only commits whose own diff touches released content count. A commit that
+ * changes nothing a consumer receives cannot set the bump, even if its subject
+ * carries `feat` or `!`.
+ */
 export function classify(commits: readonly Commit[]): Classification {
-  if (commits.some(isBreaking)) return "breaking";
-  if (commits.some(isFeature)) return "feature";
+  const released = commits.filter((commit) => touchesRelease(commit.paths));
+  if (released.some(isBreaking)) return "breaking";
+  if (released.some(isFeature)) return "feature";
   return "routine";
 }
 

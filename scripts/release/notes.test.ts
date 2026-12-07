@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { releaseNotes } from "./index";
 import type { Commit } from "./version";
 
-const c = (message: string): Commit => ({ message });
+const c = (message: string): Commit => ({ message, paths: [] });
 
 describe("releaseNotes", () => {
   test("groups breaking, features, and other changes", () => {

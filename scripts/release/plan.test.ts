@@ -3,17 +3,20 @@ import { plan, releaseCommitVersion, type PlanInput } from "./plan";
 import type { Commit } from "./version";
 
 const released = ["skills/rill/SKILL.md"];
-const c = (message: string): Commit => ({ message });
+const c = (message: string, paths: readonly string[] = released): Commit => ({ message, paths });
 
 function input(overrides: Partial<PlanInput>): PlanInput {
   return {
     previousVersion: "0.1.0",
     canonicalVersion: "0.1.0",
+    headCommit: "head-sha",
     headSubject: "fix: something",
+    canonicalReleaseCommit: null,
     commits: [c("fix: something")],
     changedPaths: released,
     tagExists: () => false,
-    releaseExists: () => false,
+    // The previous release is published; nothing else is, unless a test says so.
+    releaseExists: (v) => v === "0.1.0",
     ...overrides,
   };
 }
@@ -30,9 +33,17 @@ describe("releaseCommitVersion", () => {
 });
 
 describe("plan — bootstrap", () => {
-  test("first release uses the committed version verbatim", () => {
-    const result = plan(input({ previousVersion: null, canonicalVersion: "0.1.0", commits: [] }));
-    expect(result).toMatchObject({ action: "bump-and-release", version: "0.1.0" });
+  test("the first release tags the committed version without a version commit", () => {
+    const result = plan(
+      input({
+        previousVersion: null,
+        canonicalVersion: "0.1.0",
+        commits: [],
+        changedPaths: [],
+        releaseExists: () => null,
+      }),
+    );
+    expect(result).toMatchObject({ action: "tag-and-release", version: "0.1.0", commit: "head-sha" });
   });
 
   test("skips when the bootstrap version is already tagged", () => {
@@ -57,8 +68,20 @@ describe("plan — allocation", () => {
   });
 
   test("skips when no released path changed", () => {
-    const result = plan(input({ changedPaths: ["README.md", ".github/workflows/release.yml"] }));
+    const result = plan(
+      input({ changedPaths: ["README.md"], commits: [c("docs: readme", ["README.md"])] }),
+    );
     expect(result).toMatchObject({ action: "skip" });
+  });
+
+  test("a docs commit quoting BREAKING CHANGE does not force a major bump", () => {
+    const result = plan(
+      input({
+        commits: [c("docs: note\n\nBREAKING CHANGE: gone", ["README.md"]), c("fix: y")],
+        changedPaths: [...released, "README.md"],
+      }),
+    );
+    expect(result).toMatchObject({ action: "bump-and-release", version: "0.1.1" });
   });
 });
 
@@ -71,7 +94,7 @@ describe("plan — no recursive bump", () => {
         commits: [c("fix: something")],
       }),
     );
-    expect(result).toMatchObject({ action: "tag-and-release", version: "0.1.1" });
+    expect(result).toMatchObject({ action: "tag-and-release", version: "0.1.1", commit: "head-sha" });
   });
 
   test("a release commit with a tag but no release publishes assets only", () => {
@@ -104,6 +127,69 @@ describe("plan — no recursive bump", () => {
     );
     expect(result).toMatchObject({ action: "refuse" });
   });
+
+  test("a release commit at head that rolls the line back is refused", () => {
+    const result = plan(
+      input({
+        previousVersion: "0.2.0",
+        canonicalVersion: "0.1.9",
+        headSubject: "chore(release): v0.1.9",
+        tagExists: () => false,
+      }),
+    );
+    expect(result).toMatchObject({ action: "refuse" });
+    if (result.action === "refuse") expect(result.reason).toContain("roll the release line back");
+  });
+});
+
+describe("plan — recovering a half-finished release", () => {
+  test("a tagged but unpublished previous release is published before allocating", () => {
+    // HEAD moved on after the release commit; the tag exists, the release does
+    // not. The newer version must not be allocated on top of it.
+    const result = plan(
+      input({
+        canonicalVersion: "0.1.1",
+        previousVersion: "0.1.1",
+        headSubject: "fix: later work",
+        tagExists: (v) => v === "0.1.1",
+        releaseExists: (v) => (v === "0.1.1" ? false : null),
+      }),
+    );
+    expect(result).toMatchObject({ action: "release-assets-only", version: "0.1.1" });
+  });
+
+  test("a committed version with its release commit in range and no tag is tagged at that commit", () => {
+    // The bump commit landed but the run died before tagging; HEAD is a later
+    // commit. The tag must go on the release commit, not the newer HEAD.
+    const result = plan(
+      input({
+        canonicalVersion: "0.1.1",
+        previousVersion: "0.1.0",
+        headSubject: "fix: later work",
+        canonicalReleaseCommit: "release-sha",
+        tagExists: () => false,
+      }),
+    );
+    expect(result).toMatchObject({ action: "tag-and-release", version: "0.1.1", commit: "release-sha" });
+  });
+
+  test("a committed version with no release commit anywhere is refused", () => {
+    const result = plan(
+      input({ canonicalVersion: "0.1.1", previousVersion: "0.1.0", canonicalReleaseCommit: null }),
+    );
+    expect(result).toMatchObject({ action: "refuse" });
+  });
+
+  test("a committed version that is not newer than the previous is refused", () => {
+    const result = plan(
+      input({
+        canonicalVersion: "0.0.9",
+        previousVersion: "0.1.0",
+        canonicalReleaseCommit: "release-sha",
+      }),
+    );
+    expect(result).toMatchObject({ action: "refuse" });
+  });
 });
 
 describe("plan — drift and refusal", () => {
@@ -115,6 +201,25 @@ describe("plan — drift and refusal", () => {
   test("a malformed previous version is refused", () => {
     const result = plan(input({ previousVersion: "v0.1.0" }));
     expect(result).toMatchObject({ action: "refuse" });
+  });
+});
+
+describe("plan — unknown release state", () => {
+  test("a local run does not treat an unknown release as missing", () => {
+    const result = plan(input({ releaseExists: () => null }));
+    expect(result).toMatchObject({ action: "bump-and-release", version: "0.1.1" });
+  });
+
+  test("a local run skips a tagged release commit whose state it cannot see", () => {
+    const result = plan(
+      input({
+        canonicalVersion: "0.1.1",
+        headSubject: "chore(release): v0.1.1",
+        tagExists: () => true,
+        releaseExists: () => null,
+      }),
+    );
+    expect(result).toMatchObject({ action: "skip" });
   });
 });
 
@@ -131,5 +236,11 @@ describe("plan — retry determinism", () => {
     expect(plan(input({ tagExists: (v) => v === "0.1.1" }))).toMatchObject({
       action: "refuse",
     });
+  });
+
+  test("refuses to allocate a version that is already published", () => {
+    expect(
+      plan(input({ releaseExists: (v) => v === "0.1.0" || v === "0.1.1" })),
+    ).toMatchObject({ action: "refuse" });
   });
 });

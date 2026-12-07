@@ -11,7 +11,8 @@ import {
   type Commit,
 } from "./version";
 
-const c = (message: string): Commit => ({ message });
+const releasedPaths = ["skills/rill/SKILL.md"];
+const c = (message: string, paths: readonly string[] = releasedPaths): Commit => ({ message, paths });
 
 describe("parseSemVer", () => {
   test("accepts strict MAJOR.MINOR.PATCH", () => {
@@ -70,6 +71,18 @@ describe("classify", () => {
     expect(classify([c("fix: x"), c("feat: y"), c("feat!: z")])).toBe("breaking");
     expect(classify([c("fix: x"), c("feat: y")])).toBe("feature");
     expect(classify([c("fix: x"), c("docs: y")])).toBe("routine");
+  });
+
+  test("ignores commits whose own diff reaches no released path", () => {
+    // A docs commit that quotes the footer, and a feat that only touches
+    // scripts, must not set the bump.
+    expect(classify([c("docs: note\n\nBREAKING CHANGE: gone", ["README.md"]), c("feat: tooling", ["scripts/x.ts"])])).toBe(
+      "routine",
+    );
+  });
+
+  test("a breaking commit that reaches released content still counts", () => {
+    expect(classify([c("fix: y"), c("feat!: drop", ["skills/rill/SKILL.md"])])).toBe("breaking");
   });
 });
 
@@ -176,11 +189,21 @@ describe("allocate", () => {
     if (!result.ok) expect(result.skipped).toBeFalsy();
   });
 
-  test("a breaking footer in any commit forces the breaking classification", () => {
+  test("a breaking footer in a released commit forces the breaking classification", () => {
     const result = allocate("0.1.0", {
       commits: [c("docs: note\n\nBREAKING CHANGE: gone"), c("fix: y")],
       changedPaths: released,
     });
     expect(result).toMatchObject({ ok: true, classification: "breaking" });
+  });
+
+  test("a breaking footer in a commit that touches no released path is only routine", () => {
+    // The overall range touches released content (so a release happens), but
+    // the commit carrying the footer only edited the README.
+    const result = allocate("0.1.0", {
+      commits: [c("docs: note\n\nBREAKING CHANGE: gone", ["README.md"]), c("fix: y", released)],
+      changedPaths: [...released, "README.md"],
+    });
+    expect(result).toMatchObject({ ok: true, classification: "routine", kind: "patch", version: "0.1.1" });
   });
 });
