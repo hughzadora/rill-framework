@@ -68,7 +68,7 @@ function buildInput(root: string, git: Git, tagExists: (v: string) => boolean, r
 }
 
 /** Release notes: the range's commit subjects, breaking and features first. */
-function releaseNotes(commits: Commit[]): string {
+export function releaseNotes(commits: Commit[]): string {
   const lines = commits
     .map((commit) => commit.message.split("\n", 1)[0]?.trim() ?? "")
     .filter(Boolean)
@@ -177,4 +177,4 @@ function main(): number {
 
 if (import.meta.main) process.exit(main());
 
-export { buildInput, commitRange, latestReleaseTag, releaseNotes };
+export { buildInput, commitRange, latestReleaseTag };
