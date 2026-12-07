@@ -90,6 +90,7 @@ Rill keeps the principles intact and resolves their tension with its evidence an
 - **Sequence verifiable units, without contradicting Implement's test timing.** The failing test lands before the fix in Validate and in debugging; Implement's first pass deliberately defers new unit tests to Validate's cleanup, so the first pass is a probe, not the fix. When the first pass itself fixes a defect, write the failing check before the change or record why it is deferred.
 - **Encode lessons structurally, including this change.** Prefer a lint, schema, or test to another sentence. A repeated instruction in stage skills is a smell: fold it into the shared philosophy or a check instead of restating it per stage.
 - **Never block, and still fix in the next round.** A problem noticed while waiting on a gate is logged and fixed after the gate resolves or on the next applicable unit; it never justifies advancing past the gate itself.
+- **Independent review is a floor, not a principle.** Prove-it-works requires real verification by the agent; independent review of consequential work comes from the [quality floor](../SKILL.md#3-invariant-quality-floor-depth-scaled-to-complexity). When no independent reviewer exists, say so instead of implying one.
 
 ## Applied decisions in this repository
 
