@@ -768,10 +768,28 @@ export function checkSourceMap(
 
 // --- heritage ------------------------------------------------------------
 
+/** An integration target must be a real file (or a glob matching one), not a directory. */
+export function integrationExists(path: string): boolean {
+  if (/[*?]/.test(path)) return globExists(path);
+  const abs = join(ROOT, path);
+  return existsSync(abs) && statSync(abs).isFile();
+}
+
+const isCalendarDate = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+};
+
 export function checkHeritage(
   schema: object,
   data: unknown,
-  exists: (path: string) => boolean,
+  resolves: (path: string) => boolean,
   directDependencies: readonly string[] = [],
   upstreamPin?: string,
 ): Result[] {
@@ -790,18 +808,31 @@ export function checkHeritage(
 
   for (const entry of entries) {
     const id = String(entry.id);
-    for (const path of entry.integration as string[]) {
-      if (!exists(path)) {
+    for (const path of (entry.integration as string[] | undefined) ?? []) {
+      if (!resolves(path)) {
         results.push({
           ok: false,
-          message: `heritage entry "${id}" names missing integration path ${path}`,
+          message: `heritage entry "${id}" integration path does not resolve to a file: ${path}`,
         });
       }
     }
-    const source = entry.source as { url?: string; revision?: string };
+    const source = entry.source as { url?: string; revision?: string; retrieved?: string };
+    if (source.retrieved !== undefined && !isCalendarDate(source.retrieved)) {
+      results.push({
+        ok: false,
+        message: `heritage entry "${id}" retrieved date "${source.retrieved}" is not a real date`,
+      });
+    }
+    if (entry.decided !== undefined && !isCalendarDate(String(entry.decided))) {
+      results.push({
+        ok: false,
+        message: `heritage entry "${id}" decided date "${String(entry.decided)}" is not a real date`,
+      });
+    }
     if (
       upstreamPin &&
       String(source.url).includes("github.com/cursor/plugins") &&
+      String(source.url).includes("pstack") &&
       source.revision !== upstreamPin
     ) {
       results.push({
@@ -811,6 +842,7 @@ export function checkHeritage(
     }
     const versionSource = String(entry.version_source ?? "");
     if (
+      entry.status === "active" &&
       versionSource.startsWith("package.json") &&
       !directDependencies.includes(String(entry.name))
     ) {
@@ -823,12 +855,14 @@ export function checkHeritage(
 
   for (const dependency of directDependencies) {
     const found = entries.some(
-      (entry) => String(entry.name).toLowerCase() === dependency.toLowerCase(),
+      (entry) =>
+        String(entry.name).toLowerCase() === dependency.toLowerCase() &&
+        entry.status === "active",
     );
     if (!found) {
       results.push({
         ok: false,
-        message: `direct dependency "${dependency}" has no heritage entry`,
+        message: `direct dependency "${dependency}" has no active heritage entry`,
       });
     }
   }
@@ -938,7 +972,7 @@ function main(): void {
       ...checkHeritage(
         heritageSchema.value as object,
         heritageData.value,
-        (p) => (/[*?]/.test(p) ? globExists(p) : existsSync(join(ROOT, p))),
+        integrationExists,
         dependencies,
         pin,
       ),

@@ -12,6 +12,7 @@ import {
   checkSourceMap,
   globExists,
   headings,
+  integrationExists,
   parseFrontmatter,
   slug,
   validateAgainstSchema,
@@ -659,6 +660,8 @@ describe("heritage register", () => {
     source: { url: "https://example.com" },
     license: { spdx: "MIT" },
     integration: ["plugin.json"],
+    version_source: "package.json devDependencies",
+    follow_up: "Recheck quarterly.",
     ...over,
   });
   const register = (...entries: Array<Record<string, unknown>>) => ({
@@ -680,12 +683,96 @@ describe("heritage register", () => {
 
   test("reject a missing integration path", () => {
     const results = checkHeritage(heritageSchema, register(entry()), () => false);
-    expect(results.some((r) => !r.ok && r.message.includes("missing integration path"))).toBe(true);
+    expect(
+      results.some((r) => !r.ok && r.message.includes("does not resolve to a file")),
+    ).toBe(true);
   });
 
-  test("reject a direct dependency with no entry", () => {
+  test("reject a directory as an integration path", () => {
+    expect(integrationExists(".")).toBe(false);
+    expect(integrationExists("skills")).toBe(false);
+    expect(integrationExists("plugin.json")).toBe(true);
+  });
+
+  test("reject a direct dependency with no active entry", () => {
     const results = checkHeritage(heritageSchema, register(entry()), exists, ["zod"]);
-    expect(results.some((r) => !r.ok && r.message.includes('"zod" has no heritage entry'))).toBe(true);
+    expect(
+      results.some((r) => !r.ok && r.message.includes('"zod" has no active heritage entry')),
+    ).toBe(true);
+  });
+
+  test("do not let a retired entry cover an active dependency", () => {
+    const results = checkHeritage(
+      heritageSchema,
+      register(entry({ name: "ajv", status: "retired" })),
+      exists,
+      ["ajv"],
+    );
+    expect(
+      results.some((r) => !r.ok && r.message.includes('"ajv" has no active heritage entry')),
+    ).toBe(true);
+  });
+
+  test("require version_source and follow_up", () => {
+    const { version_source: _v, ...withoutVersion } = entry();
+    expect(
+      checkHeritage(heritageSchema, register(withoutVersion), exists).some((r) =>
+        r.message.includes("version_source"),
+      ),
+    ).toBe(true);
+    const { follow_up: _f, ...withoutFollowUp } = entry();
+    expect(
+      checkHeritage(heritageSchema, register(withoutFollowUp), exists).some((r) =>
+        r.message.includes("follow_up"),
+      ),
+    ).toBe(true);
+  });
+
+  test("let a rejected idea record no integration but require its decision date", () => {
+    const rejected = entry({
+      relation: "rejected",
+      status: "retired",
+      integration: undefined,
+      decided: "2026-01-15",
+    });
+    const withoutIntegration = { ...rejected };
+    delete (withoutIntegration as Record<string, unknown>).integration;
+    expect(
+      checkHeritage(heritageSchema, register(withoutIntegration), exists, []).every((r) => r.ok),
+    ).toBe(true);
+
+    const withoutDecision = { ...withoutIntegration };
+    delete (withoutDecision as Record<string, unknown>).decided;
+    expect(
+      checkHeritage(heritageSchema, register(withoutDecision), exists, []).some((r) =>
+        r.message.includes("decided"),
+      ),
+    ).toBe(true);
+  });
+
+  test("reject an impossible calendar date", () => {
+    const results = checkHeritage(
+      heritageSchema,
+      register(entry({ source: { url: "https://example.com", retrieved: "2026-13-45" } })),
+      exists,
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("not a real date"))).toBe(true);
+  });
+
+  test("apply the README pin only to the pstack source", () => {
+    const pin = "ab87fbc2134ca71833bfb23e44ac4cb398960053";
+    const other = register(
+      entry({
+        id: "other",
+        name: "other",
+        source: {
+          url: "https://github.com/cursor/plugins/tree/main/other",
+          revision: "deadbeef",
+        },
+        version_source: "Revision pinned in the source URL",
+      }),
+    );
+    expect(checkHeritage(heritageSchema, other, exists, [], pin).every((r) => r.ok)).toBe(true);
   });
 
   test("reject an entry claiming a package.json version that is not a dependency", () => {

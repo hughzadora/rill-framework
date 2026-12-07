@@ -129,7 +129,8 @@
         "evals/workflow-routing.schema.json",
         "skills/rill-heritage/references/register.schema.json"
       ],
-      "version_source": "$schema URI in each schema file"
+      "version_source": "$schema URI in each schema file",
+      "follow_up": "Recheck the draft when a schema needs keywords the current draft lacks."
     },
     {
       "id": "agent-plugins-schema",
@@ -149,7 +150,8 @@
       "integration": [
         "plugin.json"
       ],
-      "version_source": "$schema URI in plugin.json"
+      "version_source": "$schema URI in plugin.json",
+      "follow_up": "Recheck the schema version when the manifest shape changes."
     },
     {
       "id": "claude-code-marketplace",
@@ -170,7 +172,8 @@
         ".claude-plugin/marketplace.json",
         ".claude-plugin/plugin.json"
       ],
-      "version_source": "Not versioned; the format is read from the current documentation"
+      "version_source": "Not versioned; the format is read from the current documentation",
+      "follow_up": "Recheck the catalog format when the marketplace manifest changes."
     },
     {
       "id": "codex-marketplace",
@@ -190,7 +193,8 @@
       "integration": [
         ".agents/plugins/marketplace.json"
       ],
-      "version_source": "Not versioned; the format is read from the current documentation"
+      "version_source": "Not versioned; the format is read from the current documentation",
+      "follow_up": "Recheck the entry format when the agent catalog changes."
     }
   ]
 }

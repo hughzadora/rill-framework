@@ -24,7 +24,26 @@
           "purpose",
           "source",
           "license",
-          "integration"
+          "version_source",
+          "follow_up"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": { "relation": { "enum": ["direct", "adapted", "inspired"] } },
+              "required": ["relation"]
+            },
+            "then": { "required": ["integration"] }
+          },
+          {
+            "if": {
+              "properties": {
+                "relation": { "enum": ["evaluated", "rejected", "superseded"] }
+              },
+              "required": ["relation"]
+            },
+            "then": { "required": ["decided"] }
+          }
         ],
         "properties": {
           "id": {
@@ -78,7 +97,8 @@
             "properties": {
               "spdx": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "description": "SPDX identifier recorded by the project, or `unknown` when the license was not verified."
               },
               "notice": {
                 "type": "string"

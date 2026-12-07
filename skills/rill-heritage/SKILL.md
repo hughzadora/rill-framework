@@ -52,11 +52,11 @@ Each entry records:
 | `status` | `active`, `evaluating`, `retired`, or `unknown`. |
 | `purpose` | Why the project builds on it, in one sentence. |
 | `source` | Authoritative URL, the revision reviewed when available, and the retrieval date. |
-| `license` | SPDX identifier and the notice location when the project ships the work. |
-| `integration` | Real file paths, packages, or documents where it is used. Not "the codebase". |
-| `version_source` | Where the version is owned (manifest, lockfile, tool pin), by reference, not a copied value. |
-| `follow_up` | Maintenance note: upgrade path, deprecation, or recheck date. |
-| `decided` | Date of an evaluating, rejected, or superseded decision. |
+| `license` | SPDX identifier (or `unknown` when unverified) and the notice location when the project ships the work. |
+| `integration` | Real file paths where it is used, never a directory or "the codebase". Required for `direct`, `adapted`, and `inspired` entries; an `evaluated` or `rejected` idea may record none. |
+| `version_source` | Where the version is owned (manifest, lockfile, tool pin), by reference, not a copied value. Required for every entry. |
+| `follow_up` | Maintenance note: upgrade path, deprecation, or recheck date. Required for every entry. |
+| `decided` | Date of an `evaluating`, `rejected`, or `superseded` decision. Required for those relations. |
 
 Do not duplicate version values, transitive dependency inventories, or legal notice text. Reference the owner of the version and the notice file. Keep an `evaluated`, `rejected`, or `superseded` entry when the decision explains current choices; drop it only when it explains nothing.
 
