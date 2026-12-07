@@ -1,4 +1,5 @@
-{ "name": "rill-framework",
+{
+  "name": "rill-framework",
   "private": true,
   "scripts": {
     "check": "bun scripts/check.ts && bun scripts/metadata.ts --check --local && bun scripts/readme.ts --check && bun packages/rill-compiler/bin/rill-compiler.ts check --config packages/rill-compiler/rill-compiler.json --root packages/rill-compiler && bun scripts/rules.ts --check",
@@ -12,5 +13,8 @@
   },
   "devDependencies": {
     "ajv": "8.20.0"
-  }
+  },
+  "workspaces": [
+    "packages/*"
+  ]
 }

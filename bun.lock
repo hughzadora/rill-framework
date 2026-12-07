@@ -6,6 +6,16 @@
       "name": "rill-framework",
       "devDependencies": {
         "ajv": "8.20.0",
+      },
+    },
+    "packages/rill-compiler": {
+      "name": "rill-compiler",
+      "version": "0.1.0",
+      "bin": {
+        "rill-compiler": "./bin/rill-compiler.ts",
+      },
+      "dependencies": {
+        "ajv": "8.20.0",
         "eta": "4.6.1",
       },
     },
@@ -22,5 +32,7 @@
     "json-schema-traverse": ["json-schema-traverse@1.0.0", "", {}, "sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug=="],
 
     "require-from-string": ["require-from-string@2.0.2", "", {}, "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw=="],
+
+    "rill-compiler": ["rill-compiler@workspace:packages/rill-compiler"],
   }
 }
