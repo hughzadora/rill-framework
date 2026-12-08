@@ -22,6 +22,8 @@ The lifecycle is resumable from recorded evidence. Reuse a current stage result 
 - **Observe (after delivery):** record actual use, failures, recovery, and measurements in the native issue or the project's own documentation, with the candidate revision they refer to. Observation is evidence, not a requirement. If nothing is observed, say so rather than inventing feedback.
 - **Evolve (from observation):** classify each observation as no action, maintenance, quick change, or a new discovery, and re-enter at the first incomplete applicable stage. Product direction and scope changes it implies are an Owner decision, not an agent one. A recorded observation that no one acts on stays visible rather than silently dropped.
 
+**Non-interactive callers.** A headless session does not reliably select a stage from the skill descriptions alone: in the measured baseline the descriptions triggered a stage in two of six tasks, and once the wrong one. When a script, CI job, or other caller runs without a human in the loop, name the entry skill explicitly (`Use the rill-workflow skill to handle this task: …`) instead of sending the bare task, and treat the caller's issue or artifact as the record.
+
 ## SDD stage map
 
 | Stage | Entry | Handoff |

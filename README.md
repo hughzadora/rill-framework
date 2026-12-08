@@ -78,6 +78,8 @@ Invoke `rill` when you want the philosophy and a routing decision, or call a sta
 
 Each stage skill reads the existing issue, the recorded evidence, and the repository state before acting, then records its artifact and hands off to the next skill.
 
+**Non-interactive callers.** A headless session does not reliably select a stage from the skill descriptions alone: in the measured baseline the descriptions triggered a stage in two of six tasks, and once the wrong one. When a script, CI job, or other caller runs without a human in the loop, name the entry skill explicitly (`Use the rill-workflow skill to handle this task: ...`) instead of sending the bare task, and treat the caller's issue or artifact as the record.
+
 ## How it works
 
 Rill ADLC is Rill's own agent-driven software-development lifecycle:
