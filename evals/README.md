@@ -17,7 +17,9 @@ bun evals/runner/report.ts evals/results/latest.json  # render a report as table
 
 The runner writes a JSON report into `evals/results/` and rewrites it after
 every scenario, so a run that dies part-way still leaves the evidence it
-produced. `report.ts` renders that report as the tables quoted in the delivery
+produced. Each report names the model asked for and the model the gateway
+actually served, the CLI version, the per-session cost and time, and whether
+the filesystem boundary was active. `report.ts` renders that report as the tables quoted in the delivery
 notes, so the numbers in a record can always be regenerated from the report
 they came from.
 

@@ -14,7 +14,7 @@
  *   bun evals/runner/run.ts --out evals/results/latest.json
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { evaluateScenario } from "./assertions";
 import { composePrompt, REPO_ROOT, runSession } from "./harness";
 import type { Arm, Assertion, RunRecord, Scenario } from "./types";
@@ -267,7 +267,7 @@ async function main(): Promise<void> {
       started_at: started,
       finished_at: new Date().toISOString(),
       harness: "evals/runner/run.ts",
-      repo_root: REPO_ROOT,
+      repo_root: relative(process.cwd(), REPO_ROOT) || ".",
       model: options.model,
       served_models: [...new Set(records.map((record) => record.servedModel))].sort(),
       claude_version: records[0]?.claudeVersion ?? "unknown",
