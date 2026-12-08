@@ -6,7 +6,8 @@
   "repository": "https://github.com/hughzadora/rill-framework",
   "type": "module",
   "bin": {
-    "rill-compiler": "./bin/rill-compiler.ts"
+    "rill-compiler": "./bin/rill-compiler.ts",
+    "rill-quality": "./bin/rill-quality.ts"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -15,6 +16,7 @@
   "files": [
     "bin/",
     "src/",
+    "quality/",
     "!src/**/*.test.ts"
   ],
   "scripts": {

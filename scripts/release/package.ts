@@ -15,7 +15,7 @@
  * Every step returns structured results so the caller can fail closed and
  * report what actually happened rather than assuming success.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -112,7 +112,12 @@ export function verifyTarball(tgzPath: string, expectedVersion: string): Step[] 
 
     const required = [
       "bin/rill-compiler.ts",
+      "bin/rill-quality.ts",
+      "quality/no-cheating.yaml",
+      "quality/oasdiff-empty.yaml",
       "src/index.ts",
+      "src/quality/rules.ts",
+      "src/quality/contracts.ts",
       "src/compile.ts",
       "src/schema/input.schema.json",
       "src/templates/readme.eta.md",
@@ -129,6 +134,8 @@ export function verifyTarball(tgzPath: string, expectedVersion: string): Step[] 
       message: leaked.length === 0 ? "tarball ships no tests or fixtures" : `tarball leaks ${leaked.join(", ")}`,
     });
 
+    // The scanner and the differ are separate upstream tools: the release
+    // proves they are invoked, not that they are bundled.
     const bin = (manifest.bin as Record<string, string> | undefined)?.[PACKAGE_NAME];
     steps.push({
       ok: bin !== undefined && existsSync(join(dir, bin)),
@@ -137,6 +144,53 @@ export function verifyTarball(tgzPath: string, expectedVersion: string): Step[] 
   } finally {
     rmSync(join(dir, ".."), { recursive: true, force: true });
   }
+  return steps;
+}
+
+/**
+ * Prove the released `rill-quality` bin runs from a consumer root and fails
+ * closed for the shapes a bypass would need.
+ *
+ * Two shapes are checked without any scanner installed: a project with no
+ * scannable source files, and a contract config the runner cannot fully
+ * understand. Both must exit nonzero: a pass here would mean the shipped
+ * checks can be satisfied by an empty or half-declared scope.
+ */
+function runQualityInConsumer(dir: string, args: string[]): Step[] {
+  const steps: Step[] = [];
+  const empty = mkdtempSync(join(tmpdir(), "rill-quality-empty-"));
+  try {
+    writeFileSync(join(empty, "readme.md"), "no source files here\n");
+    const noFiles = spawnSync(process.execPath, [join(dir, "node_modules", PACKAGE_NAME, "bin", "rill-quality.ts"), "rules", "--root", empty, ...args], { encoding: "utf8" });
+    steps.push({
+      ok: noFiles.status === 1,
+      message: noFiles.status === 1 ? "released rill-quality rules fails closed on a project with no source files" : `released rill-quality rules exited ${noFiles.status} on an empty project`,
+    });
+  } catch (error) {
+    steps.push({ ok: false, message: `could not run the released rill-quality bin: ${(error as Error).message}` });
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+
+  const bad = mkdtempSync(join(tmpdir(), "rill-quality-bad-config-"));
+  try {
+    writeFileSync(join(bad, "contracts.json"), `${JSON.stringify({ schema_version: 1 }, null, 2)}\n`);
+    const badConfig = spawnSync(process.execPath, [join(dir, "node_modules", PACKAGE_NAME, "bin", "rill-quality.ts"), "contracts", "--config", join(bad, "contracts.json"), "--root", bad], { encoding: "utf8" });
+    steps.push({
+      ok: badConfig.status === 1,
+      message: badConfig.status === 1 ? "released rill-quality contracts fails closed on a config with no declared boundary" : `released rill-quality contracts exited ${badConfig.status} on an incomplete config`,
+    });
+  } catch (error) {
+    steps.push({ ok: false, message: `could not run the released rill-quality bin: ${(error as Error).message}` });
+  } finally {
+    rmSync(bad, { recursive: true, force: true });
+  }
+
+  const usage = spawnSync(process.execPath, [join(dir, "node_modules", PACKAGE_NAME, "bin", "rill-quality.ts")], { encoding: "utf8" });
+  steps.push({
+    ok: usage.status === 2,
+    message: usage.status === 2 ? "released rill-quality reports a usage error without a subcommand" : `released rill-quality exited ${usage.status} without a subcommand, expected 2`,
+  });
   return steps;
 }
 
@@ -237,6 +291,8 @@ export function installAndUse(tgzPath: string): Step[] {
         ok: second === first,
         message: second === first ? "frozen reinstall reproduced the render byte for byte" : "frozen reinstall produced a different render",
       });
+
+      steps.push(...runQualityInConsumer(dir, []));
     } catch (error) {
       steps.push({ ok: false, message: `released tarball failed in the clean consumer: ${(error as Error).message}` });
     }
