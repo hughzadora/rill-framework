@@ -297,10 +297,11 @@
         "spdx": "Apache-2.0"
       },
       "integration": [
-        "skills/rill/references/contracts.md"
+        "skills/rill/references/contracts.md",
+        "packages/rill-compiler/src/quality/contracts.ts"
       ],
       "version_source": "GitHub release tag v1.42.0",
-      "follow_up": "Review upstream releases before moving the pin; integrate into contract compatibility checks when compiler tooling is added."
+      "follow_up": "Executed as a separate CLI process by the packaged rill-quality bin; never linked into or redistributed with Rill. Review upstream releases before moving the pin."
     },
     {
       "id": "semgrep",
@@ -308,7 +309,7 @@
       "category": "tool",
       "relation": "direct",
       "status": "active",
-      "purpose": "Local, pinned static analysis that makes predictable patch-style cheating and gate bypass fail deterministically; runs the targeted rules in scripts/rules/no-cheating.yaml.",
+      "purpose": "Local, pinned static analysis that makes predictable patch-style cheating and gate bypass fail deterministically; runs the targeted rules in packages/rill-compiler/quality/no-cheating.yaml.",
       "source": {
         "url": "https://github.com/semgrep/semgrep",
         "revision": "v1.188.0",
@@ -319,12 +320,12 @@
         "notice": "Executed as a separate CLI process; not linked into or redistributed with Rill."
       },
       "integration": [
-        "scripts/rules/no-cheating.yaml",
-        "scripts/rules.ts",
-        "scripts/rules.test.ts"
+        "packages/rill-compiler/quality/no-cheating.yaml",
+        "packages/rill-compiler/src/quality/rules.ts",
+        "packages/rill-compiler/test/quality.test.ts"
       ],
-      "version_source": "GitHub release tag v1.188.0; installed locally with uv tool",
-      "follow_up": "Pin and distribute with the reusable toolchain (#45/#46); re-run the rule fixtures after any upgrade, and treat a missing scanner as a failed gate."
+      "version_source": "GitHub release tag v1.188.0; installed separately by the consumer with uv tool",
+      "follow_up": "The rule config ships in the rill-compiler tarball and the pinned version is enforced at run time; re-run the fixtures after any upgrade, and treat a missing scanner as a failed gate."
     },
     {
       "id": "ponytail",

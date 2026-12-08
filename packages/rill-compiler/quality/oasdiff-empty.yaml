@@ -1,0 +1,2 @@
+# Intentionally empty. Passed as --config so oasdiff does not load an ambient
+# .oasdiff.yaml or OASDIFF_CONFIG that could narrow or silence the comparison.
