@@ -1,6 +1,6 @@
 {
   "name": "rill-framework",
-  "version": "0.2.0",
+  "version": "0.1.0",
   "description": "Spec-driven engineering skills for product discovery, implementation, verification, and delivery.",
   "author": { "name": "hughzadora" },
   "repository": "https://github.com/hughzadora/rill-framework",
