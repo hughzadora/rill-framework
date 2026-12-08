@@ -194,6 +194,7 @@ claude plugin validate . --strict
 - `bun run readme:build` regenerates this README from `rill-compiler.json`; `bun scripts/readme.ts --check` (already part of `bun run check`) compares it without writing.
 - `bun run check:rules` scans the repository with the pinned Semgrep rules; `bun run check:rules:fixtures` proves each rule fires on its true positive and stays quiet on its legitimate negative. A missing scanner fails the gate rather than passing it.
 - `bun run check:contracts` compares an OpenAPI, CLI, or SDK contract against a previous version and fails on breaking changes; it takes the boundary and paths as arguments.
+- The same anti-bypass rules and the same contract compatibility checks ship in the release tarball as the `rill-quality` bin, so a consumer runs them without a Framework checkout: `rill-quality rules --root .` and `rill-quality contracts --config contracts.json --root .`. Semgrep Community Edition and oasdiff are separately installed upstream tools, and the runner treats a missing or unusable one as a failed check.
 - `bun run check:metadata` validates the repository identity contract and compares the live repository; `--local` skips the network half.
 - `cd packages/rill-compiler && bun test` runs the compiler's behavioral tests: distinct projects render distinct output, drift is detected with a line number, invalid input never renders, and writes refuse undeclared or escaping paths.
 - `bun test` runs the repository checker's unit tests, including the negative cases that prove each check fails on the defect it targets.
