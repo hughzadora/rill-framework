@@ -12,8 +12,10 @@ import {
   checkSourceMap,
   globExists,
   headings,
+  isDependencyPath,
   integrationExists,
   parseFrontmatter,
+  sectionBody,
   slug,
   validateAgainstSchema,
 } from "./check";
@@ -357,6 +359,12 @@ describe("frontmatter parsing", () => {
 });
 
 describe("links", () => {
+  test("exclude dependency paths at any depth", () => {
+    expect(isDependencyPath("packages/rill-compiler/node_modules/ajv/README.md")).toBe(true);
+    expect(isDependencyPath("node_modules/ajv/README.md")).toBe(true);
+    expect(isDependencyPath("packages/rill-compiler/src/index.ts")).toBe(false);
+  });
+
   test("reject a missing relative target", () => {
     const results = checkLinks([
       { path: "skills/rill/SKILL.md", text: "[gone](references/nope.md)" },
@@ -527,6 +535,16 @@ describe("heading anchors", () => {
     expect(slug("类型 Contracts")).toBe("类型-contracts");
   });
 
+  test("find a section body at any heading level and stop at the next same-or-higher level", () => {
+    const text = "## Outer\n\nkeep this\n\n### Inner\n\nnested\n\n## Next\n\nnot this\n";
+    expect(sectionBody(text, "Outer")).toContain("keep this");
+    expect(sectionBody(text, "Outer")).toContain("nested");
+    expect(sectionBody(text, "Outer")).not.toContain("not this");
+    expect(sectionBody(text, "Inner")).toContain("nested");
+    expect(sectionBody(text, "Inner")).not.toContain("not this");
+    expect(sectionBody(text, "Missing")).toBeNull();
+  });
+
   test("suffix duplicate headings", () => {
     expect([...headings("# A\n## A\n### A\n")].sort()).toEqual(["a", "a-1", "a-2"]);
   });
@@ -672,7 +690,7 @@ describe("heritage register", () => {
 
   test("accept the real register", () => {
     const data = readJson("skills/rill-heritage/references/register.json");
-    const results = checkHeritage(heritageSchema, data, exists, ["ajv"]);
+    const results = checkHeritage(heritageSchema, data, exists, ["ajv", "eta"]);
     expect(results.every((r) => r.ok)).toBe(true);
   });
 
@@ -773,6 +791,16 @@ describe("heritage register", () => {
       }),
     );
     expect(checkHeritage(heritageSchema, other, exists, [], pin).every((r) => r.ok)).toBe(true);
+  });
+
+  test("accept a registry name that differs in case from the dependency key", () => {
+    const results = checkHeritage(
+      heritageSchema,
+      register(entry({ name: "Eta", version_source: "package.json devDependencies" })),
+      exists,
+      ["eta"],
+    );
+    expect(results.every((r) => r.ok)).toBe(true);
   });
 
   test("reject an entry claiming a package.json version that is not a dependency", () => {

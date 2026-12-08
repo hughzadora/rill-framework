@@ -1,0 +1,17 @@
+{
+  "name": "test-cli",
+  "version": "2.0.0",
+  "commands": [
+    {
+      "name": "create",
+      "description": "Create a resource",
+      "flags": [
+        { "name": "name", "description": "Resource name", "required": true, "type": "string" },
+        { "name": "verbose", "description": "Verbose output", "required": false, "type": "boolean" }
+      ],
+      "args": [
+        { "name": "type", "description": "Resource type", "required": true, "type": "string" }
+      ]
+    }
+  ]
+}

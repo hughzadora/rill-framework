@@ -1,0 +1,162 @@
+# Release the Framework's single unified version.
+#
+# Runs on a push to `main`, and can be dispatched by hand to finish an
+# interrupted release. It never runs on pull requests, so untrusted PR code
+# never executes here. Normal compilation, tests, and checks run locally; this
+# workflow is the one approved hosted exception, and it publishes.
+#
+# The flow:
+#   1. plan    — read observable state, decide one action (skip / refuse /
+#                bump / tag / publish assets)
+#   2. apply   — bump the manifests from plugin.json, commit, tag, push
+#   3. build   — check out the exact release tag, pack the tarball, verify its
+#                contents and a clean-consumer install
+#   4. publish — create the GitHub Release with assets, checksums, provenance
+#
+# Protections:
+#   - `contents: write` only; every other permission is empty.
+#   - `concurrency` serialises release runs and never cancels one in progress,
+#     so two pushes cannot publish at once.
+#   - A release commit at HEAD resumes the missing step instead of bumping
+#     again (see scripts/release/plan.ts), which breaks the recursive loop.
+#   - The apply step re-plans and refuses if the state moved since planning.
+#   - The build runs on the release tag, not on the pre-bump checkout.
+#   - Tags and releases are immutable: the workflow refuses to move an existing
+#     tag or overwrite an existing release.
+#   - `plan` is read-only; a refusal exits non-zero and publishes nothing.
+#   - An unreadable release list is a failure, not "no releases": the run never
+#     acts on release state it could not observe.
+
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse to release from any ref but main
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::releases run only from main, not ${GITHUB_REF}"
+            exit 1
+          fi
+
+      - name: Check out the exact merged source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Plan the release
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          # The planner needs to know which versions already have a GitHub
+          # Release, so a resumed run publishes assets instead of re-bumping.
+          # If the list cannot be read, fail: acting on release state we could
+          # not observe could overwrite or duplicate a release.
+          if ! gh release list --limit 200 --json tagName --jq '.[].tagName' > releases.txt 2> gh.err; then
+            echo "::error::could not list releases: $(cat gh.err)"
+            exit 1
+          fi
+          RILL_RELEASES=$(sed 's/^v//' releases.txt | paste -sd, -)
+          export RILL_RELEASES
+          export RILL_RELEASE_STATE=known
+          # Capture the plan before inspecting it: a refusal exits non-zero, and
+          # the reason must reach the run log before the step fails.
+          bun scripts/release/index.ts plan > plan.json || PLAN_STATUS=$?
+          cat plan.json
+          ACTION=$(jq -r .action plan.json)
+          VERSION=$(jq -r '.version // empty' plan.json)
+          {
+            echo "action=${ACTION}"
+            echo "version=${VERSION}"
+            echo "releases=${RILL_RELEASES}"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$ACTION" = "refuse" ]; then
+            echo "::error::release plan refused: $(jq -r .reason plan.json)"
+            exit 1
+          fi
+          if [ "${PLAN_STATUS:-0}" != "0" ]; then
+            echo "::error::release plan failed with status ${PLAN_STATUS}"
+            exit "${PLAN_STATUS}"
+          fi
+
+      - name: Apply the plan (bump, commit, tag, push)
+        if: steps.plan.outputs.action == 'bump-and-release' || steps.plan.outputs.action == 'tag-and-release'
+        env:
+          RILL_RELEASE_STATE: known
+          RILL_RELEASES: ${{ steps.plan.outputs.releases }}
+          RILL_EXPECT_ACTION: ${{ steps.plan.outputs.action }}
+          RILL_EXPECT_VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bun scripts/release/index.ts apply
+
+      - name: Check out the release tag
+        if: steps.plan.outputs.action != 'skip'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          git checkout "v${VERSION}"
+          # The tag's manifest version must be the version being released; a
+          # mismatch means the tag points somewhere other than this release.
+          test "$(jq -r .version plugin.json)" = "${VERSION}"
+
+      - name: Install dependencies from the locked tag
+        if: steps.plan.outputs.action != 'skip'
+        run: bun install --frozen-lockfile
+
+      - name: Build and verify the release tarball
+        if: steps.plan.outputs.action != 'skip'
+        run: |
+          set -euo pipefail
+          bun scripts/release/package.ts build --out dist
+          bun scripts/release/package.ts verify
+
+      - name: Publish the GitHub Release
+        if: steps.plan.outputs.action != 'skip'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          # Immutability: never overwrite an existing release. A failed lookup
+          # that is not a 404 means the state is unknown, so refuse as well.
+          if gh release view "$TAG" --json tagName >/dev/null 2> gh.err; then
+            echo "::error::release $TAG already exists; refusing to overwrite"
+            exit 1
+          fi
+          if ! grep -qiE 'not found|HTTP 404' gh.err; then
+            echo "::error::could not determine whether $TAG exists: $(cat gh.err)"
+            exit 1
+          fi
+          NOTES=$(jq -r .notes plan.json)
+          gh release create "$TAG" \
+            --verify-tag \
+            --title "Rill Framework $TAG" \
+            --notes "$NOTES" \
+            dist/*.tgz dist/SHA256SUMS dist/provenance.json

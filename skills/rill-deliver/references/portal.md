@@ -83,6 +83,16 @@ A repository maintainer uploads the image in GitHub **Settings → Social previe
 
 Keep the value proposition, first-use path, and a short architecture overview in the public README. Link to the canonical product and architecture documents for detail. When a product claim changes, update the canonical document first, then its README summary.
 
+## Generate the portal from the compiler
+
+When the repository has `rill-compiler` available, derive the README and docs index from it instead of hand-editing them. The compiler reads one validated input document plus the consumer's own canonical manifests; templates never invent facts.
+
+- Author genuine product intent once in the input document (identity, sections, verified commands). Do not edit generated files by hand; the drift check will reject them.
+- Read the diagnostics and fix the named input, schema, or manifest. A `wrong-repository` or `origin-unreadable` code (raised only when the run passes `--verify-remote`) means remote-facing work must stop here, not that the write should be forced. A `docs-index` output that rejects its input needs `header` and `documents` in the input document.
+- Audit mode stays read-only: run `rill-compiler check` and report `output-stale` or `output-missing` findings without rebuilding. Only the Create mode writes.
+- Retain the editorial, visual, maturity, and Social Preview criteria above: the compiler renders structure, and it cannot verify a claim, a badge, an image, or a command for you. Verify quick-start commands from the documented checkout and record any gap it does not cover.
+- When the compiler is not installed, do not write a substitute generator. Record the missing tool as a gap and deliver the portal by hand for this change, noting it in the issue.
+
 ## Delivery
 
 Verify the rendered repository page. Record findings or delivery evidence in the existing GitHub issue when authorized, or in the PR or response. Include link, image, and layout checks, Social Preview status, and any remaining gaps.

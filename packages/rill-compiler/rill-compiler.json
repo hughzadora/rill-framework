@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "name": "rill-compiler",
+    "tagline": "Contract-driven project compiler: validated inputs in, deterministic README and docs index out.",
+    "description": "One validated input document describes a consumer project; the package renders its README and docs index from that document plus the consumer's own canonical manifests. The same package builds Web, non-Web, and library projects without model calls, network access, or a Framework checkout.",
+    "repository": "hughzadora/rill-framework"
+  },
+  "kind": "library",
+  "commands": {
+    "install": ["bun add -d rill-compiler@<released version>"],
+    "check": ["rill-compiler check --config rill-compiler.json"],
+    "test": ["bun test"]
+  },
+  "sections": {
+    "order": ["about", "getting-started", "usage", "configuration", "architecture", "support", "license", "acknowledgments"],
+    "about": {
+      "enabled": true,
+      "content": "Consumer projects drift when derived documents are hand-edited and current facts are repeated in several files. This package makes the derived document a build output: the input document is the only place product intent is authored, the canonical manifests are read rather than copied, and the same code path renders every project shape.\n\nIt does not generate product claims, verify quick-start commands, or write to GitHub. Those stay with the author and the host.\n\nThis README is itself a build output of `rill-compiler.json`, checked into the package as an example of the contract."
+    },
+    "getting-started": {
+      "enabled": true,
+      "prerequisites": "Bun 1.x. Rendering and checking need no network and no Framework checkout. Semgrep is only needed for the Framework repository's own anti-bypass gate."
+    },
+    "usage": {
+      "enabled": true,
+      "content": "**Build** renders every output declared in `references.outputs` and writes it:\n\n```sh\nrill-compiler build --config rill-compiler.json --root .\n```\n\n**Check** renders and compares without writing, exiting non-zero on drift:\n\n```sh\nrill-compiler check --config rill-compiler.json --root .\n```\n\n**Guard a remote-facing run** (for example before a metadata sync) by proving the checkout is the repository the input names:\n\n```sh\nrill-compiler build --config rill-compiler.json --root . --verify-remote\n```\n\nExit codes: `0` success, `1` diagnostics, `2` usage error. Diagnostics are structured lines of `code`, `path`, and `message`, for example:\n\n```text\nFAIL\\toutput-stale\\tREADME.md\\tdiffers from generated output at line 12; rebuild from the input document\n```\n\n| Code | Meaning |\n| --- | --- |\n| `input-unreadable`, `input-invalid` | The input document is missing or fails the schema; nothing renders. |\n| `fact-missing-version`, `fact-unreadable-version-source`, `fact-unreadable-repo-metadata` | A canonical manifest the compiler reads is missing or malformed. |\n| `output-missing`, `output-stale` | A declared output is absent, or differs from the render at the reported line. |\n| `write-undeclared`, `write-escapes-root` | A write would touch an undeclared path or leave the repository root; every write is refused. |\n| `order-unknown-section` | `sections.order` names a section this project does not have. |\n| `wrong-repository`, `origin-unreadable` | Raised only with `--verify-remote`: remote-facing work must stop here. |"
+    },
+    "configuration": {
+      "enabled": true,
+      "content": "The input document is validated against `src/schema/input.schema.json` (JSON Schema 2020-12) before anything is rendered. Its shape:\n\n| Field | Purpose |\n| --- | --- |\n| `identity` | `name`, `tagline`, `description`, `repository` as `owner/repo`, optional `homepage`. |\n| `kind` | `web`, `non-web`, or `library`; selects example shape, not a template fork. |\n| `commands` | Exact install/check/test/run/build commands. Every rendered example comes from here. |\n| `sections` | Ordered content blocks. `order` declares the sequence; `extra` holds consumer-authored sections with their own titles; the built-in keys cover the common set. `enabled: false` omits a section entirely. |\n| `references` | Paths to the consumer's canonical manifests and every path the compiler may write. |\n\nA `docs-index` output carries its `header` and `documents` in the input document, so the compiler never invents a document list.\n\nRead more: [the input schema](src/schema/input.schema.json) is the authority, and the package's own tests exercise it from both sides."
+    },
+    "architecture": {
+      "enabled": true,
+      "content": "- [`src/validate.ts`](src/validate.ts) compiles the schema and returns structured diagnostics; invalid input never reaches a renderer.\n- [`src/facts.ts`](src/facts.ts) reads version, maturity, README markers, and the checkout's origin from consumer-owned files.\n- [`src/compile.ts`](src/compile.ts) renders Markdown from Eta templates with no clock, randomness, or network in the render path.\n- [`src/index.ts`](src/index.ts) exposes `compile`, `check`, `writeOutputs`, and `verifyRepositoryMatch`. Validation and diagnostics precede the first write; one failing guard refuses every write.\n- [`bin/rill-compiler.ts`](bin/rill-compiler.ts) is the CLI a consumer installs.\n\nUpstream lineage is recorded in the Framework's [heritage register](../../skills/rill-heritage/references/register.json); the README renderer follows readme-md-generator's input/renderer separation, and the portal and manual shape follow ponytail and rumdl as references."
+    },
+    "support": {
+      "enabled": true,
+      "content": "Report defects and propose changes through [issues](https://github.com/hughzadora/rill-framework/issues) in the Framework repository."
+    },
+    "license": {
+      "enabled": true,
+      "spdx": "MIT",
+      "path": "../../LICENSE"
+    },
+    "acknowledgments": {
+      "enabled": true,
+      "content": "[Eta](https://github.com/bgub/eta) renders the templates, [Ajv](https://github.com/ajv-validator/ajv) validates the input, and the ideas come from [readme-md-generator](https://github.com/kefranabg/readme-md-generator), [ponytail](https://github.com/dietrichgebert/ponytail), and [rumdl](https://github.com/rvben/rumdl) — all cited with pinned revisions in the heritage register."
+    }
+  },
+  "references": {
+    "repo-metadata": "../../.github/repo-metadata.json",
+    "package-manifest": "package.json",
+    "version-source": "package.json",
+    "outputs": [
+      {
+        "path": "README.md",
+        "template": "readme"
+      }
+    ]
+  }
+}

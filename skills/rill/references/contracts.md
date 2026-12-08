@@ -87,3 +87,48 @@ Keep the map current when a canonical source, generator, consumer, or external d
 - [ ] A canonical change updates or invalidates its consumers and their tests.
 - [ ] The source-of-truth map names the authority, consumers, impact, and validation for each artifact.
 - [ ] No unnecessary HTTP, persistence, codegen, or per-function schema was added.
+
+## Stripe-style contract principles
+
+These principles come from Stripe's public API design, its OpenAPI specification ([stripe/openapi](https://github.com/stripe/openapi), pinned in the [heritage register](../../rill-heritage/references/register.json)), and its CLI tooling. They apply where the project actually has that boundary — an HTTP API, a distributed SDK or CLI, a public schema. They are adoption boundaries, not mandates: a project without an HTTP API adopts none of the HTTP parts.
+
+### Resource and error conventions
+
+- **Resources are nouns, not verbs**: Endpoints model resources (for example `/v1/customers`) with standard HTTP methods mapping to CRUD operations.
+- **Consistent error shape**: All errors return a structured object with `type`, `code`, `message`, and optional `param` and `doc_url` fields. Error types map to HTTP status codes.
+- **Idempotency keys**: Mutating endpoints accept an `Idempotency-Key` header to safely retry requests without duplicate side effects.
+- **Cursor pagination**: List endpoints use cursor-based pagination (`starting_after`/`ending_before` with `limit`), returning `has_more` and a `data` array.
+
+### Typed request/response
+
+- **Explicit request/response schemas**: Every endpoint defines typed request parameters and response schemas in the OpenAPI authority. No `any` or loose types at boundaries.
+- **Expandable objects**: Responses support an `expand[]` parameter to include related objects inline.
+- **Metadata dict**: Resources accept a bounded free-form `metadata` object for extensibility without schema changes.
+
+### Explicit version negotiation
+
+- **Version in header, not URL**: The API version is negotiated per request through a header, not a URL path, so clients migrate gradually.
+- **Version dates as contracts**: Each version is a date-stamped snapshot of the API contract. Breaking changes land only in new versions; existing versions are frozen.
+- **Client-controlled upgrades**: Clients opt into new versions by sending the version header. No forced migrations.
+
+### Additive compatibility
+
+- **Only additive changes within a version**: New optional fields, new enum values, new endpoints, new error codes. No field removal, type changes, or required-field additions.
+- **Breaking changes require a new version**: Removing a field, changing a type, adding a required parameter, or changing error behavior requires a new version.
+- **Compatibility is checked, not assumed**: A mature diff tool (for HTTP boundaries, [oasdiff](https://github.com/Tufin/oasdiff); for schema boundaries, an equivalent schema-diff check) classifies each change as additive or breaking against the previous released contract, and the check runs in the normal verification command. A breaking change that a version bump does not cover is a defect, not a release note.
+
+### Idempotency
+
+- **Idempotency for all mutations**: Every state-mutating request accepts an idempotency key. Safe methods are naturally idempotent.
+- **Key semantics**: The server stores the response for a key; retries with the same key return the stored response.
+
+### Deprecation and migration
+
+- **Announced deprecation timeline**: Deprecated features have a documented sunset date. The version header controls when deprecated behavior is visible.
+- **Migration guides**: Each version change includes a migration guide documenting exact changes and update examples.
+- **Backwards-compatible SDKs**: Generated SDKs support multiple API versions; the client selects the version at initialization.
+
+### Generated SDK/CLI/docs and reproducible releases
+
+- **Single source of truth**: The OpenAPI spec is the canonical contract. SDKs, CLI, and reference documentation are generated from it; generated code is never hand-edited.
+- **Deterministic builds and provenance**: Release pipelines are automated and reproducible; artifacts carry checksums and provenance linking back to the exact source commit. The [CLI compatibility check](../../../scripts/contracts.ts) applies the same additive/breaking classification to command surfaces: removing a command or a required flag is breaking; adding a command or optional flag is additive.

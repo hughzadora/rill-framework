@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "name": "Atelier",
+    "tagline": "Composition primitives for typed agents.",
+    "description": "A small library that supplies composition primitives for typed agent runtimes.",
+    "repository": "hughzadora/rill-atelier"
+  },
+  "kind": "library",
+  "commands": {
+    "install": [
+      "bun add atelier"
+    ],
+    "test": [
+      "bun test"
+    ],
+    "check": [
+      "bun run check"
+    ]
+  },
+  "sections": {
+    "about": {
+      "enabled": true,
+      "content": "Atelier is a library."
+    },
+    "getting-started": {
+      "enabled": true,
+      "prerequisites": "Bun 1.4 or newer."
+    },
+    "usage": {
+      "enabled": true,
+      "content": "Import the primitives."
+    },
+    "architecture": {
+      "enabled": true,
+      "content": "Three modules."
+    },
+    "roadmap": {
+      "enabled": true,
+      "content": "Tracked in issues."
+    },
+    "contributing": {
+      "enabled": true,
+      "content": "Open an issue first."
+    },
+    "support": {
+      "enabled": true,
+      "content": "Use issues."
+    },
+    "license": {
+      "enabled": true,
+      "spdx": "MIT",
+      "path": "LICENSE"
+    }
+  },
+  "references": {
+    "repo-metadata": ".github/repo-metadata.json",
+    "package-manifest": "package.json",
+    "version-source": "package.json",
+    "outputs": [
+      {
+        "path": "README.md",
+        "template": "readme"
+      }
+    ]
+  }
+}

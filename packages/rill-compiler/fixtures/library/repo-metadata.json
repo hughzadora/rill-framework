@@ -1,0 +1,9 @@
+{
+  "identity": {
+    "name": "Atelier",
+    "maturity": "maintenance"
+  },
+  "readme_markers": [
+    "**Status:** Maintenance, version {version}."
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Test API", "version": "2.0.0" },
+  "paths": {
+    "/customers": {
+      "get": {
+        "operationId": "listCustomers",
+        "responses": { "200": { "description": "ok" } }
+      }
+    }
+  }
+}

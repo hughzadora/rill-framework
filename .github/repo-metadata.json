@@ -1,0 +1,50 @@
+{
+  "$schema": "./repo-metadata.schema.json",
+  "schema_version": 1,
+  "repository": "hughzadora/rill-framework",
+  "writable": {
+    "description": "A spec-driven engineering method and host-native skills for building and evolving software with agents.",
+    "homepage": "",
+    "topics": [
+      "agent-skills",
+      "ai-agents",
+      "engineering-method",
+      "plugins",
+      "spec-driven-development"
+    ]
+  },
+  "identity": {
+    "name": "Rill Framework",
+    "maturity": "experimental",
+    "version_source": "plugin.json"
+  },
+  "readme_markers": [
+    "**Status:** Experimental, version {version}."
+  ],
+  "assets": {
+    "icon": {
+      "path": ".claude-plugin/icon.png",
+      "width": 512,
+      "height": 512,
+      "max_bytes": 2097152
+    },
+    "social_preview": {
+      "path": ".github/social-preview.png",
+      "width": 1280,
+      "height": 640,
+      "max_bytes": 1048576
+    }
+  },
+  "protected": {
+    "visibility": "public",
+    "is_template": false,
+    "note": "Visibility, template flag, branch protection, and security settings change only through an explicit Owner decision in the GitHub UI; sync never writes them."
+  },
+  "server_derived": [
+    "stargazers_count",
+    "forks_count",
+    "subscribers_count",
+    "open_issues_count",
+    "pushed_at"
+  ]
+}

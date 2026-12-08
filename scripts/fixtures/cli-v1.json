@@ -1,0 +1,27 @@
+{
+  "name": "test-cli",
+  "version": "1.0.0",
+  "commands": [
+    {
+      "name": "create",
+      "description": "Create a resource",
+      "flags": [
+        { "name": "name", "description": "Resource name", "required": true, "type": "string" },
+        { "name": "verbose", "description": "Verbose output", "required": false, "type": "boolean" }
+      ],
+      "args": [
+        { "name": "type", "description": "Resource type", "required": true, "type": "string" }
+      ]
+    },
+    {
+      "name": "delete",
+      "description": "Delete a resource",
+      "flags": [
+        { "name": "force", "description": "Force deletion", "required": false, "type": "boolean" }
+      ],
+      "args": [
+        { "name": "id", "description": "Resource ID", "required": true, "type": "string" }
+      ]
+    }
+  ]
+}

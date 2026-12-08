@@ -195,6 +195,181 @@
       ],
       "version_source": "Not versioned; the format is read from the current documentation",
       "follow_up": "Recheck the entry format when the agent catalog changes."
+    },
+    {
+      "id": "eta",
+      "name": "Eta",
+      "category": "tool",
+      "relation": "direct",
+      "status": "active",
+      "purpose": "Renders the README template from validated repository metadata and package manifests.",
+      "source": {
+        "url": "https://github.com/bgub/eta",
+        "revision": "f1119dee575a28bc52a181d274cfe0e9e4a5f878",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "MIT"
+      },
+      "integration": [
+        "packages/rill-compiler/src/templates/*"
+      ],
+      "version_source": "packages/rill-compiler/package.json dependencies and its bun.lock",
+      "follow_up": "Upgrade with the compiler package's lockfile, then run bun test, bun run check, and bun run readme:build."
+    },
+    {
+      "id": "readme-md-generator",
+      "name": "readme-md-generator",
+      "category": "tool",
+      "relation": "inspired",
+      "status": "active",
+      "purpose": "Inspired the use of a data-driven EJS-compatible README template; its CLI is not used.",
+      "source": {
+        "url": "https://github.com/kefranabg/readme-md-generator",
+        "revision": "f0370c8efe602bfc1e1334ea556214de4c1b0f04",
+        "retrieved": "2026-12-07",
+        "note": "The project's latest upstream commit is from 2019; Rill adopts only the template/data-source idea and uses Eta."
+      },
+      "license": {
+        "spdx": "MIT"
+      },
+      "integration": [
+        "packages/rill-compiler/src/templates/*"
+      ],
+      "version_source": "Pinned source revision",
+      "follow_up": "Do not depend on or install its CLI; retain its inspiration attribution while the data-driven template approach remains."
+    },
+    {
+      "id": "stripe-openapi",
+      "name": "stripe-openapi",
+      "category": "standard",
+      "relation": "direct",
+      "status": "active",
+      "purpose": "Canonical OpenAPI contract for API/SDK design, versioning, and compatibility; reference for resource/error conventions, typed request/response, explicit version negotiation, additive compatibility, idempotency, deprecation/migration, generated SDK/CLI/docs.",
+      "source": {
+        "url": "https://github.com/stripe/openapi",
+        "revision": "v2603",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "MIT"
+      },
+      "integration": [
+        "skills/rill/references/contracts.md"
+      ],
+      "version_source": "GitHub release tag v2603",
+      "follow_up": "Review upstream releases before moving the pin; ensure OpenAPI schema changes are validated against contracts.md principles; future compiler tooling will integrate here."
+    },
+    {
+      "id": "stripe-cli",
+      "name": "stripe-cli",
+      "category": "tool",
+      "relation": "direct",
+      "status": "active",
+      "purpose": "Reference for CLI UX, command structure, release automation with goreleaser, npm publishing; demonstrates reproducible releases and generated CLI from OpenAPI.",
+      "source": {
+        "url": "https://github.com/stripe/stripe-cli",
+        "revision": "v1.56.0",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "Apache-2.0"
+      },
+      "integration": [
+        "skills/rill/references/contracts.md"
+      ],
+      "version_source": "GitHub release tag v1.56.0",
+      "follow_up": "Review upstream releases before moving the pin; track goreleaser and npm publishing patterns for reproducible releases; future CLI tooling and release workflow will integrate here."
+    },
+    {
+      "id": "oasdiff",
+      "name": "oasdiff",
+      "category": "tool",
+      "relation": "direct",
+      "status": "active",
+      "purpose": "OpenAPI diff/breaking change detector for compatibility checking; validates additive vs breaking changes at OpenAPI boundaries.",
+      "source": {
+        "url": "https://github.com/Tufin/oasdiff",
+        "revision": "v1.42.0",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "Apache-2.0"
+      },
+      "integration": [
+        "skills/rill/references/contracts.md"
+      ],
+      "version_source": "GitHub release tag v1.42.0",
+      "follow_up": "Review upstream releases before moving the pin; integrate into contract compatibility checks when compiler tooling is added."
+    },
+    {
+      "id": "semgrep",
+      "name": "Semgrep Community Edition",
+      "category": "tool",
+      "relation": "direct",
+      "status": "active",
+      "purpose": "Local, pinned static analysis that makes predictable patch-style cheating and gate bypass fail deterministically; runs the targeted rules in scripts/rules/no-cheating.yaml.",
+      "source": {
+        "url": "https://github.com/semgrep/semgrep",
+        "revision": "v1.188.0",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "LGPL-2.1-only",
+        "notice": "Executed as a separate CLI process; not linked into or redistributed with Rill."
+      },
+      "integration": [
+        "scripts/rules/no-cheating.yaml",
+        "scripts/rules.ts",
+        "scripts/rules.test.ts"
+      ],
+      "version_source": "GitHub release tag v1.188.0; installed locally with uv tool",
+      "follow_up": "Pin and distribute with the reusable toolchain (#45/#46); re-run the rule fixtures after any upgrade, and treat a missing scanner as a failed gate."
+    },
+    {
+      "id": "ponytail",
+      "name": "ponytail",
+      "category": "idea",
+      "relation": "inspired",
+      "status": "active",
+      "purpose": "Visual identity reference for the generated portal/manual: modern narrative structure, real visual assets, and evidence-led presentation. Its branding and text are not copied.",
+      "source": {
+        "url": "https://github.com/dietrichgebert/ponytail",
+        "revision": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "MIT",
+        "notice": "Referenced as a design direction only; no source is redistributed."
+      },
+      "integration": [
+        "packages/rill-compiler/src/templates/*",
+        "rill-compiler.json"
+      ],
+      "version_source": "Pinned source revision",
+      "follow_up": "Re-read upstream only when the compiler's README/manual template identity changes materially."
+    },
+    {
+      "id": "rumdl",
+      "name": "rumdl",
+      "category": "tool",
+      "relation": "inspired",
+      "status": "active",
+      "purpose": "Manual-shape reference for the generated README: navigable, complete usage manual with command/configuration examples and installation/integration reference. The linter itself is optional in consumers and not bundled.",
+      "source": {
+        "url": "https://github.com/rvben/rumdl",
+        "revision": "99fa479f2dd91aa1ed5c563066082df4a0bedc18",
+        "retrieved": "2026-12-07"
+      },
+      "license": {
+        "spdx": "MIT",
+        "notice": "Referenced as a document-shape standard only; the tool is not redistributed with Rill."
+      },
+      "integration": [
+        "packages/rill-compiler/src/templates/*"
+      ],
+      "version_source": "Pinned source revision",
+      "follow_up": "Re-read upstream only when the compiler's manual structure changes materially."
     }
   ]
 }

@@ -8,7 +8,7 @@ Run the cheapest check that can catch a defect at the point where the defect can
 | --- | --- | --- | --- |
 | 0. Editor and commit hygiene | Every save and commit | EditorConfig normalization; staged-only format and lint; Conventional Commit message check | Seconds |
 | 1. Fast local | While editing | Formatter check, lint, type check, and unit tests for the affected files, package, or workspace | Seconds to a minute |
-| 2. Affected scope | After a coherent change | Architecture and dead-code checks, documentation validation, and the affected workspace's build and integration tests | Minutes |
+| 2. Affected scope | After a coherent change | Architecture and dead-code checks, deterministic anti-bypass (Semgrep) rules, documentation validation, and the affected workspace's build and integration tests | Minutes |
 | 3. Full repository | Parent integration scope or independent change risk warrants full coverage | Whole-repository format, lint, type check, unit and integration tests, architecture, dead code, documentation, security, and production build; accessibility checks when the change is user-facing | Minutes |
 | 4. UI and browser | Material UI or user-journey change, or an explicit acceptance requirement | Playwright against the production build, covering the main journey and relevant failure/recovery paths | Minutes |
 
@@ -22,6 +22,15 @@ Rules:
 - Tier 3 is not an automatic review gate for every issue or PR. Select it for parent integration candidates when the integrated scope warrants it, and for independent changes whose stated risk warrants full coverage. Repository-required branch checks always apply.
 - Tier 4 is conditional; run it for material UI/user-journey changes or explicit acceptance requirements.
 - Reuse a passing result for the same candidate and relevant scope. Link child results as evidence for their own SHAs; they do not establish that a different parent integration SHA passed. Verify the combined scope and affected interfaces on the parent candidate. Record checks, evidence SHA, and reasons for skips or stale results. A checklist alone cannot establish a pass.
+
+## Anti-bypass rules
+
+Predictable ways to fake a pass belong in deterministic static checks, not in reviewer vigilance alone. Rill Framework runs local [Semgrep Community Edition](../../../scripts/rules/no-cheating.yaml) rules in the normal check (`bun run check`):
+
+- Swallowed errors, fake-success check functions, weakened or skipped tests, unjustified `as any`, inline suppressions without a recorded reason, hardcoded home-directory paths, floating promises, and hand edits to generated files.
+- Each rule is tested with a true positive and a legitimate negative; `bun run check:rules:fixtures` proves the rules fire where they should and stay quiet on protocol constants, fixtures, intentional configuration, and documented exceptions.
+- A scanner that is missing or fails to run fails the gate; an empty result is never treated as a pass.
+- Static rules do not prove correctness. Behavior tests, contract and drift checks, and independent review remain required; rules cover only what a pattern can determine, and an executable check (not a new rule) covers risks Semgrep cannot see.
 
 Examples:
 

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, extname } from "node:path";
 import Ajv2020 from "ajv/dist/2020";
+import { checkVersions } from "./release/manifests";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -8,6 +9,11 @@ export type Result = { ok: boolean; message: string };
 
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const readJson = (p: string) => JSON.parse(read(p)) as unknown;
+
+/** Paths that belong to installed dependencies, not to the repository's own sources. */
+export function isDependencyPath(path: string): boolean {
+  return path.split("/").includes("node_modules");
+}
 
 function listFiles(dir: string, filter: (name: string) => boolean): string[] {
   const out: string[] = [];
@@ -668,10 +674,13 @@ function stripFences(text: string): string {
 /** Find a heading's section body, ignoring headings inside code fences. */
 export function sectionBody(text: string, heading: string): string | null {
   const lines = stripFences(text).split("\n");
-  const start = lines.findIndex((l) => l.trim() === `## ${heading}`);
+  // The heading may sit at any level: the compiler renders consumer-authored
+  // sections and their children at the level the input document declares.
+  const start = lines.findIndex((l) => /^#{2,4}\s/.test(l.trim()) && l.trim().replace(/^#+\s*/, "") === heading);
   if (start === -1) return null;
+  const level = /^(#+)/.exec(lines[start].trim())![1].length;
   const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => /^#{1,2} /.test(l));
+  const end = rest.findIndex((l) => /^#{1,4}\s/.test(l.trim()) && /^(#+)/.exec(l.trim())![1].length <= level);
   return (end === -1 ? rest : rest.slice(0, end)).join("\n");
 }
 
@@ -844,7 +853,9 @@ export function checkHeritage(
     if (
       entry.status === "active" &&
       versionSource.startsWith("package.json") &&
-      !directDependencies.includes(String(entry.name))
+      !directDependencies.some(
+        (dependency) => dependency.toLowerCase() === String(entry.name).toLowerCase(),
+      )
     ) {
       results.push({
         ok: false,
@@ -907,6 +918,11 @@ function main(): void {
   manifestResults.push(...checkManifests(manifests));
   groups.push(["manifests", manifestResults]);
 
+  groups.push([
+    "versions",
+    checkVersions(ROOT).map((r) => ({ ok: r.ok, message: r.message })),
+  ]);
+
   const evalResults: Result[] = [];
   for (const path of listFiles("evals", (n) => n.endsWith(".json") && !n.endsWith(".schema.json"))) {
     const schemaPath = path.replace(/\.json$/, ".schema.json");
@@ -928,7 +944,10 @@ function main(): void {
   groups.push(["skills", checkSkills(skillFiles)]);
 
   const linkFiles = listFiles(".", (n) => n.endsWith(".md"))
-    .filter((p) => !p.startsWith("node_modules"))
+    .filter((p) => !isDependencyPath(p))
+    // Template sources hold render expressions, not prose links; the compiler's
+    // own tests verify rendered output instead.
+    .filter((p) => !p.includes("/templates/"))
     .map((path) => ({ path, text: read(path) }));
   groups.push(["links", checkLinks(linkFiles)]);
 
