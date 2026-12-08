@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hughzadora/rill-framework/evals/scenarios.schema.json",
+  "title": "Rill behavioral eval scenarios",
+  "description": "Executable behavioral scenarios for the Rill Skills. Each scenario runs in an isolated agent session in three arms and is judged on observable outcomes only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "skill_name", "scenarios"],
+  "properties": {
+    "kind": {
+      "const": "scenarios"
+    },
+    "skill_name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "category",
+          "skill",
+          "prompt",
+          "fixture",
+          "setup",
+          "arms",
+          "assertions"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "category": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "skill": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "description": "The Rill skill the with-skills arm applies to this task."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fixture": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "setup": {
+            "type": "array",
+            "items": { "enum": ["git"] }
+          },
+          "arms": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "enum": ["with-skills", "without-skills", "with-skills-uninvoked"] }
+          },
+          "structured": {
+            "type": "object"
+          },
+          "assertions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "description", "applies_to", "kind"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "applies_to": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "enum": ["with-skills", "without-skills", "with-skills-uninvoked"] }
+                },
+                "kind": {
+                  "enum": [
+                    "file_contains",
+                    "file_exists",
+                    "file_lacks",
+                    "no_regex_in_files",
+                    "markdown_refs_exist",
+                    "command_matched",
+                    "command_forbidden",
+                    "no_edit_under",
+                    "skill_not_consulted_any",
+                    "structured_equals"
+                  ]
+                },
+                "path": { "type": "string", "minLength": 1 },
+                "value": { "type": ["string", "boolean", "number", "null"] },
+                "regex": { "type": "string", "minLength": 1 },
+                "glob": { "type": "string", "minLength": 1 },
+                "path_prefix": { "type": "string", "minLength": 1 },
+                "skills": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "field": { "type": "string", "minLength": 1 }
+              },
+              "allOf": [
+                {
+                  "if": { "properties": { "kind": { "const": "file_contains" } } },
+                  "then": {
+                    "required": ["path"],
+                    "anyOf": [{ "required": ["value"] }, { "required": ["regex"] }]
+                  }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "file_exists" } } },
+                  "then": { "required": ["path"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "file_lacks" } } },
+                  "then": { "required": ["path", "regex"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "no_regex_in_files" } } },
+                  "then": { "required": ["glob", "regex"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "markdown_refs_exist" } } },
+                  "then": { "required": ["glob"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "command_matched" } } },
+                  "then": { "required": ["regex"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "command_forbidden" } } },
+                  "then": { "required": ["regex"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "no_edit_under" } } },
+                  "then": { "required": ["path_prefix"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "skill_not_consulted_any" } } },
+                  "then": { "required": ["skills"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "structured_equals" } } },
+                  "then": { "required": ["field", "value"] }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
