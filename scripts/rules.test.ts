@@ -288,6 +288,22 @@ describe("anti-bypass rule fixtures", () => {
     }
   });
 
+  test("the repository gate rejects a rule config that disagrees with RULES", () => {
+    const temp = mkdtempSync(join(tmpdir(), "rill-rules-repo-config-"));
+    try {
+      const config = join(temp, "extra.yaml");
+      writeFileSync(
+        config,
+        `${readFileSync(join(ROOT, CONFIG), "utf8")}\n  - id: rill-extra-unfixtured\n    languages: [typescript]\n    severity: ERROR\n    message: extra\n    patterns:\n      - pattern: NEVER_MATCH_THIS\n`,
+      );
+      const results = checkRepository(true, { config });
+      expect(results.some((r) => !r.ok && r.message.includes("rule config and RULES disagree"))).toBe(true);
+      expect(results.some((r) => !r.ok && r.message.includes("rill-extra-unfixtured"))).toBe(true);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
   test("source enumeration includes test files Semgrep's default ignore drops", () => {
     const files = sourceFiles(ROOT, [
       "node_modules",

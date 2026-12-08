@@ -326,6 +326,23 @@ export function annotatedRules(text: string): Set<string> {
   return new Set(annotatedFindings(text).map((entry) => entry.rule));
 }
 
+/** Fail closed when the config and the RULES list disagree. */
+function ruleConfigMismatch(config: string): Result | null {
+  let configured: string[];
+  try {
+    configured = readRuleIds(config);
+  } catch (error) {
+    return { ok: false, message: `rule config ${config} is unreadable: ${(error as Error).message}` };
+  }
+  const missing = RULES.filter((id) => !configured.includes(id));
+  const extra = configured.filter((id) => !RULES.includes(id));
+  if (missing.length === 0 && extra.length === 0) return null;
+  return {
+    ok: false,
+    message: `rule config and RULES disagree: missing [${missing.join(", ")}], extra [${extra.join(", ")}]`,
+  };
+}
+
 /** Assert the fixtures demonstrate every rule firing on its annotated line and no legitimate negative firing. */
 export function checkFixtures(
   available = semgrepAvailable(),
@@ -341,22 +358,9 @@ export function checkFixtures(
     ];
   }
   const config = options.config ?? CONFIG;
-  let configured: string[];
-  try {
-    configured = readRuleIds(config);
-  } catch (error) {
-    return [{ ok: false, message: `rule config ${config} is unreadable: ${(error as Error).message}` }];
-  }
-  const missing = RULES.filter((id) => !configured.includes(id));
-  const extra = configured.filter((id) => !RULES.includes(id));
-  if (missing.length > 0 || extra.length > 0) {
-    return [
-      {
-        ok: false,
-        message: `rule config and RULES disagree: missing [${missing.join(", ")}], extra [${extra.join(", ")}]`,
-      },
-    ];
-  }
+  const mismatch = ruleConfigMismatch(config);
+  if (mismatch) return [mismatch];
+  const configured = readRuleIds(config);
 
   const positiveFiles = ["scripts/rules/fixtures/positive.ts"];
   const negativeFiles = ["scripts/rules/fixtures/negative.ts"];
@@ -428,6 +432,8 @@ export function checkRepository(
       },
     ];
   }
+  const mismatch = ruleConfigMismatch(options.config ?? CONFIG);
+  if (mismatch) return [mismatch];
   const files = sourceFiles(ROOT, [
     "node_modules",
     ".git",
