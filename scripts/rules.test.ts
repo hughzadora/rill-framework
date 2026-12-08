@@ -1,17 +1,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
+  CONFIG,
+  RULES,
   annotatedFindings,
   annotatedRules,
   checkFixtures,
   checkRepository,
   interpretScan,
+  readRuleIds,
   scan,
   semgrepAvailable,
+  sourceFiles,
 } from "./rules";
 
+const ROOT = resolve(import.meta.dir, "..");
 const TARGET = "scripts/rules/fixtures/negative.ts";
 const POSITIVE = "scripts/rules/fixtures/positive.ts";
 
@@ -134,6 +139,16 @@ describe("Semgrep result interpretation", () => {
     expect(outcome.error).toContain("no results array");
   });
 
+  test("a missing skipped_rules array fails", () => {
+    const outcome = interpretScan(0, body({ skipped_rules: undefined }), "", [TARGET]);
+    expect(outcome.error).toContain("no skipped_rules array");
+  });
+
+  test("a directory target fails instead of accepting any scanned descendant", () => {
+    const outcome = interpretScan(0, body(), "", ["scripts"]);
+    expect(outcome.error).toContain("must be a file");
+  });
+
   test("a result without a rule id fails", () => {
     const outcome = interpretScan(1, body({ results: [finding({ check_id: undefined })] }), "", [TARGET]);
     expect(outcome.error).toContain("no check_id");
@@ -251,5 +266,55 @@ describe("anti-bypass rule fixtures", () => {
   test("a missing scanner is reported as a failure by both entry points", () => {
     expect(checkRepository(false).some((r) => !r.ok && r.message.includes("semgrep is not installed"))).toBe(true);
     expect(checkFixtures(false).some((r) => !r.ok && r.message.includes("semgrep is not installed"))).toBe(true);
+  });
+
+  test("the configured rule ids match the RULES list exactly", () => {
+    expect(new Set(readRuleIds(CONFIG))).toEqual(new Set(RULES));
+  });
+
+  test("an unfixtured rule added to the config fails the fixture gate", () => {
+    const temp = mkdtempSync(join(tmpdir(), "rill-rules-config-"));
+    try {
+      const config = join(temp, "extra.yaml");
+      writeFileSync(
+        config,
+        `${readFileSync(join(ROOT, CONFIG), "utf8")}\n  - id: rill-extra-unfixtured\n    languages: [typescript]\n    severity: ERROR\n    message: extra\n    patterns:\n      - pattern: NEVER_MATCH_THIS\n`,
+      );
+      const results = checkFixtures(true, { config });
+      expect(results.some((r) => !r.ok && r.message.includes("rule config and RULES disagree"))).toBe(true);
+      expect(results.some((r) => !r.ok && r.message.includes("rill-extra-unfixtured"))).toBe(true);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
+  test("source enumeration includes test files Semgrep's default ignore drops", () => {
+    const files = sourceFiles(ROOT, [
+      "node_modules",
+      ".git",
+      "scripts/rules/fixtures",
+      "dist",
+      "coverage",
+      ".turbo",
+    ]);
+    expect(files.some((file) => file.endsWith("packages/rill-compiler/test/compiler.test.ts"))).toBe(true);
+  });
+
+  test("a scanner that scans only one file fails the repository gate", () => {
+    if (process.platform === "win32") return;
+    const temp = mkdtempSync(join(tmpdir(), "rill-rules-fake-"));
+    try {
+      const fake = join(temp, "semgrep");
+      writeFileSync(
+        fake,
+        `#!/bin/sh\nprintf '%s' '{"version":"1.188.0","results":[],"errors":[],"paths":{"scanned":["scripts/rules.ts"]},"skipped_rules":[]}'\n`,
+      );
+      chmodSync(fake, 0o755);
+      const results = checkRepository(true, { command: fake });
+      expect(results.some((r) => !r.ok && r.message.includes("repository scan failed"))).toBe(true);
+      expect(results.some((r) => !r.ok && r.message.includes("was not scanned"))).toBe(true);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });

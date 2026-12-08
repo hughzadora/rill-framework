@@ -17,8 +17,8 @@
  *   bun scripts/rules.ts --check                    # scan this repository
  *   bun scripts/rules.ts --check --fixtures         # assert the rule fixtures only
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { extname, join, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -28,6 +28,7 @@ export const SEMGREP_VERSION = "1.188.0";
 export const RULES = [
   "rill-no-swallowed-error",
   "rill-no-fake-success",
+  "rill-no-fake-success-expression",
   "rill-no-test-weakening",
   "rill-no-type-bypass",
   "rill-no-inline-suppression",
@@ -142,8 +143,8 @@ export function interpretScan(
   if (!isRecord(paths) || !Array.isArray(paths.scanned)) {
     return { findings: [], error: "semgrep JSON has no paths.scanned array" };
   }
-  if (skippedRules !== undefined && !Array.isArray(skippedRules)) {
-    return { findings: [], error: "semgrep JSON skipped_rules is not an array" };
+  if (!Array.isArray(skippedRules)) {
+    return { findings: [], error: "semgrep JSON has no skipped_rules array" };
   }
 
   if (errors.length > 0) {
@@ -154,7 +155,7 @@ export function interpretScan(
         .join("; ")}`,
     };
   }
-  if (Array.isArray(skippedRules) && skippedRules.length > 0) {
+  if (skippedRules.length > 0) {
     return {
       findings: [],
       error: `semgrep skipped ${skippedRules.length} rule(s): ${skippedRules.join(", ")}`,
@@ -231,11 +232,13 @@ export function interpretScan(
     if (!existsSync(targetAbs)) {
       return { findings: [], error: `scan target does not exist: ${target}` };
     }
-    const isFile = statSync(targetAbs).isFile();
-    const covered = isFile
-      ? scannedAbs.includes(targetAbs)
-      : scannedAbs.some((path) => path === targetAbs || path.startsWith(`${targetAbs}${sep}`));
-    if (!covered) {
+    if (!statSync(targetAbs).isFile()) {
+      return {
+        findings: [],
+        error: `scan target must be a file, not a directory: ${target}; enumerate its source files`,
+      };
+    }
+    if (!scannedAbs.includes(targetAbs)) {
       return {
         findings: [],
         error: `scan target was not scanned: ${target} (scanned ${scanned.length} file(s))`,
@@ -275,6 +278,38 @@ export function scan(targets: string[], options: ScanOptions = {}): ScanOutcome 
   return interpretScan(res.status, res.stdout ?? "", res.stderr ?? "", targets, { ...options, cwd });
 }
 
+const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
+
+/**
+ * Enumerate source files under `root`, skipping the given repository-relative
+ * directories. Explicit files are passed to Semgrep so its default ignore
+ * patterns cannot silently drop a test directory from the scan.
+ */
+export function sourceFiles(root: string, exclude: string[] = []): string[] {
+  const excluded = exclude.map((path) => resolve(root, path));
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const abs = join(dir, entry.name);
+      if (excluded.some((path) => abs === path || abs.startsWith(`${path}${sep}`))) continue;
+      if (entry.isDirectory()) {
+        if (entry.name === "node_modules" || entry.name === ".git") continue;
+        walk(abs);
+      } else if (entry.isFile() && SOURCE_EXTENSIONS.has(extname(entry.name))) {
+        files.push(abs);
+      }
+    }
+  };
+  walk(resolve(root));
+  return files.sort();
+}
+
+/** Rule ids declared by a Semgrep config file, in file order. */
+export function readRuleIds(configPath: string): string[] {
+  const text = readFileSync(resolve(ROOT, configPath), "utf8");
+  return [...text.matchAll(/^\s*-\s*id:\s*([A-Za-z0-9_-]+)\s*$/gm)].map((match) => match[1]);
+}
+
 /** Rule ids and the exact lines where a fixture expects them. */
 export function annotatedFindings(text: string): Array<{ rule: string; line: number }> {
   const out: Array<{ rule: string; line: number }> = [];
@@ -305,6 +340,24 @@ export function checkFixtures(
       },
     ];
   }
+  const config = options.config ?? CONFIG;
+  let configured: string[];
+  try {
+    configured = readRuleIds(config);
+  } catch (error) {
+    return [{ ok: false, message: `rule config ${config} is unreadable: ${(error as Error).message}` }];
+  }
+  const missing = RULES.filter((id) => !configured.includes(id));
+  const extra = configured.filter((id) => !RULES.includes(id));
+  if (missing.length > 0 || extra.length > 0) {
+    return [
+      {
+        ok: false,
+        message: `rule config and RULES disagree: missing [${missing.join(", ")}], extra [${extra.join(", ")}]`,
+      },
+    ];
+  }
+
   const positiveFiles = ["scripts/rules/fixtures/positive.ts"];
   const negativeFiles = ["scripts/rules/fixtures/negative.ts"];
 
@@ -353,7 +406,10 @@ export function checkFixtures(
   }
 
   if (results.length === 0) {
-    results.push({ ok: true, message: `${RULES.length} rules: true positives fire, legitimate negatives pass` });
+    results.push({
+      ok: true,
+      message: `${configured.length} rules: true positives fire, legitimate negatives pass`,
+    });
   }
   return results;
 }
@@ -372,10 +428,19 @@ export function checkRepository(
       },
     ];
   }
-  const scanResult = scan(["."], {
-    ...options,
-    exclude: ["scripts/rules/fixtures", "node_modules", ...(options.exclude ?? [])],
-  });
+  const files = sourceFiles(ROOT, [
+    "node_modules",
+    ".git",
+    "scripts/rules/fixtures",
+    "dist",
+    "coverage",
+    ".turbo",
+    ...(options.exclude ?? []),
+  ]);
+  if (files.length === 0) {
+    return [{ ok: false, message: "no source files found to scan" }];
+  }
+  const scanResult = scan(files, { ...options, exclude: [] });
   if (scanResult.error) {
     return [{ ok: false, message: `repository scan failed: ${scanResult.error}` }];
   }

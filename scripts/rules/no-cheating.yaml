@@ -17,7 +17,7 @@ rules:
           - pattern: catch ($E) {}
           - pattern: catch {}
       - pattern-regex: >-
-          catch\s*(?:\(\s*\w+\s*\))?\s*\{\s*(?://[^\n]*\s*)*\}
+          catch\s*(?:\([^)]*\))?\s*\{\s*(?:(?://[^\n]*|/\*.*?\*/)\s*)*\}
 
   - id: rill-no-fake-success
     languages: [typescript, javascript]
@@ -44,6 +44,26 @@ rules:
       - metavariable-regex:
           metavariable: $F
           regex: ^(check|validate|isValid)
+
+  - id: rill-no-fake-success-expression
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A named function expression whose name promises a check returns a
+      literal `true` with no inspection at all, so the check proves nothing.
+      Run the real check or throw.
+    metadata:
+      category: correctness
+      subcategory: [audit]
+      technology: [javascript, typescript]
+      rill:
+        issue: "https://github.com/hughzadora/rill-framework/issues/44"
+        principle: verified-behavior
+    patterns:
+      # The declaration form is covered above; this companion matches the
+      # named function expression Semgrep binds to its outer variable.
+      - pattern-regex: >-
+          =\s*function\s+(?:check|validate|isValid)\w*\s*\([^)]*\)\s*\{\s*return\s+true\s*;?\s*\}
 
   - id: rill-no-test-weakening
     languages: [typescript, javascript]
@@ -102,10 +122,10 @@ rules:
         principle: no-unauthorized-suppression
     patterns:
       - pattern-regex: >-
-          (//\s*(?:eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error))
+          (?://|/\*)\s*(?:eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error)
       # A suppression with a documented reason and reference is intentional.
       - pattern-not-regex: >-
-          (//\s*(?:eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error)[^\n]*?\s--\s*\S{10,})
+          (?://|/\*)\s*(?:eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error)[^\n]*?\s--\s*[A-Za-z0-9][^\n]{9,}
 
   - id: rill-no-project-path-in-reusable-code
     languages: [typescript, javascript]
@@ -122,7 +142,7 @@ rules:
         principle: reproducible-environments
     patterns:
       - pattern-regex: >-
-          (["'])/home/[A-Za-z0-9_.-]+/
+          (["'`])/home/[A-Za-z0-9_.-]+(?:["'`]|/[^"'`\n]*["'`])
 
   - id: rill-no-floating-promise
     languages: [typescript, javascript]

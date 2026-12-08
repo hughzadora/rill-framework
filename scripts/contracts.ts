@@ -23,7 +23,6 @@ export type ContractConfig = {
   openapi?: {
     previous?: string;
     current?: string;
-    breaking_changes_allowed?: boolean;
   };
   cli?: {
     previous_version?: string;
@@ -60,7 +59,7 @@ function absPath(path: string): string {
 
 export type OasdiffOptions = { env?: NodeJS.ProcessEnv; command?: string };
 
-type NamedSpec = { name: string; required?: boolean };
+type NamedSpec = { name: string; required?: boolean; type?: string };
 type CliCommand = { name: string; flags?: NamedSpec[]; args?: NamedSpec[] };
 type SdkContract = { properties: Record<string, unknown>; required?: string[] };
 
@@ -71,13 +70,61 @@ type SdkContract = { properties: Record<string, unknown>; required?: string[] };
  * the older one, and prints each breaking change as a JSON array. A spawn
  * failure (the binary is absent) is an error, never an empty pass.
  */
+function describeOasdiffFinding(finding: Record<string, unknown>): string {
+  const operation = typeof finding.operation === "string" ? finding.operation : "?";
+  const path = typeof finding.path === "string" ? finding.path : "";
+  return `${finding.id} at ${operation} ${path}: ${finding.text}`.trim();
+}
+
+/** Count `added` entries in oasdiff's structured diff. */
+function collectAdditions(node: unknown, path: string, out: string[]): void {
+  if (Array.isArray(node)) {
+    for (const item of node) collectAdditions(item, path, out);
+    return;
+  }
+  if (!isRecord(node)) return;
+  for (const [key, value] of Object.entries(node)) {
+    const next = path ? `${path}.${key}` : key;
+    if (key === "added") {
+      if (Array.isArray(value)) {
+        for (const item of value) out.push(`${next}: ${typeof item === "string" ? item : JSON.stringify(item)}`);
+      } else if (isRecord(value)) {
+        for (const [kind, items] of Object.entries(value)) {
+          if (Array.isArray(items)) {
+            for (const item of items) out.push(`${next}.${kind}: ${typeof item === "string" ? item : JSON.stringify(item)}`);
+          } else {
+            out.push(`${next}.${kind}: ${typeof items === "string" ? items : JSON.stringify(items)}`);
+          }
+        }
+      } else {
+        out.push(`${next}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+      }
+      continue;
+    }
+    collectAdditions(value, next, out);
+  }
+}
+
+/**
+ * Run oasdiff and classify the change between two OpenAPI specs.
+ *
+ * `--fail-on ERR` exits 1 only when a level-3 (ERR) finding exists; level-2
+ * (WARN) findings legitimately exit 0. The exit status is therefore checked
+ * against the findings by severity, not against the raw finding count. A
+ * missing or unknown level fails closed.
+ *
+ * Additive changes come from `diff --format json`, whose structured tree names
+ * the added parameters and properties; the human-readable text diff includes
+ * headers and separators and is not a change count.
+ */
 export function runOasdiff(
   previous: string,
   current: string,
   options: OasdiffOptions = {},
-): { breaking: string[]; additive: string[]; error?: string } {
+): { breaking: string[]; warnings: string[]; additive: string[]; error?: string } {
   const command = options.command ?? "oasdiff";
   const env = { ...process.env, ...options.env };
+  const empty = { breaking: [], warnings: [], additive: [] };
   const result = spawnSync(
     command,
     ["breaking", "--fail-on", "ERR", "--format", "json", previous, current],
@@ -87,8 +134,7 @@ export function runOasdiff(
   // Handle command not found or other spawn errors
   if (result.error || result.status === null) {
     return {
-      breaking: [],
-      additive: [],
+      ...empty,
       error: result.error?.message ?? "oasdiff command not found or failed to spawn",
     };
   }
@@ -96,8 +142,7 @@ export function runOasdiff(
   const stdout = (result.stdout ?? "").trim();
   if (!stdout.startsWith("[")) {
     return {
-      breaking: [],
-      additive: [],
+      ...empty,
       error: `oasdiff breaking produced no JSON array (exit ${result.status}): ${(result.stderr ?? "").trim() || stdout || "empty output"}`,
     };
   }
@@ -106,78 +151,81 @@ export function runOasdiff(
   try {
     findings = JSON.parse(stdout);
   } catch (error) {
-    return {
-      breaking: [],
-      additive: [],
-      error: `oasdiff breaking JSON parse failed: ${(error as Error).message}`,
-    };
+    return { ...empty, error: `oasdiff breaking JSON parse failed: ${(error as Error).message}` };
   }
   if (!Array.isArray(findings)) {
-    return { breaking: [], additive: [], error: "oasdiff breaking JSON is not an array" };
+    return { ...empty, error: "oasdiff breaking JSON is not an array" };
   }
   if (result.status !== 0 && result.status !== 1) {
     return {
-      breaking: [],
-      additive: [],
+      ...empty,
       error: `oasdiff breaking exited ${result.status}: ${(result.stderr ?? "").trim() || "unexpected oasdiff failure"}`,
-    };
-  }
-  if (result.status === 0 && findings.length > 0) {
-    return {
-      breaking: [],
-      additive: [],
-      error: `oasdiff exited 0 but reported ${findings.length} breaking change(s); the exit status and findings contradict each other`,
-    };
-  }
-  if (result.status === 1 && findings.length === 0) {
-    return {
-      breaking: [],
-      additive: [],
-      error: "oasdiff exited 1 but reported no breaking changes; the exit status and findings contradict each other",
     };
   }
 
   const breaking: string[] = [];
+  const warnings: string[] = [];
   for (const [index, finding] of findings.entries()) {
     if (!isRecord(finding) || typeof finding.id !== "string" || finding.id.length === 0 || typeof finding.text !== "string") {
+      return { ...empty, error: `oasdiff breaking finding ${index} has no id and text` };
+    }
+    if (typeof finding.level !== "number" || !Number.isInteger(finding.level) || finding.level < 1 || finding.level > 3) {
       return {
-        breaking: [],
-        additive: [],
-        error: `oasdiff breaking finding ${index} has no id and text`,
+        ...empty,
+        error: `oasdiff breaking finding ${index} has no level between 1 and 3; refusing to guess its severity`,
       };
     }
-    const operation = typeof finding.operation === "string" ? finding.operation : "?";
-    const path = typeof finding.path === "string" ? finding.path : "";
-    breaking.push(`${finding.id} at ${operation} ${path}: ${finding.text}`.trim());
+    if (finding.level >= 3) breaking.push(describeOasdiffFinding(finding));
+    else if (finding.level === 2) warnings.push(describeOasdiffFinding(finding));
   }
 
-  // Additive changes come from the human-readable diff.
-  const additiveResult = spawnSync(command, ["diff", "--format", "text", previous, current], {
+  if (result.status === 0 && breaking.length > 0) {
+    return {
+      ...empty,
+      error: `oasdiff exited 0 but reported ${breaking.length} ERR finding(s); the exit status and findings contradict each other`,
+    };
+  }
+  if (result.status === 1 && breaking.length === 0) {
+    return {
+      ...empty,
+      error: "oasdiff exited 1 but reported no ERR findings; the exit status and findings contradict each other",
+    };
+  }
+
+  // Additive changes come from the structured diff, not the text report.
+  const additiveResult = spawnSync(command, ["diff", "--format", "json", previous, current], {
     encoding: "utf8",
     cwd: ROOT,
     env,
   });
   if (additiveResult.error || additiveResult.status === null) {
     return {
-      breaking: [],
-      additive: [],
+      ...empty,
       error: additiveResult.error?.message ?? "oasdiff diff failed to spawn",
     };
   }
   if (additiveResult.status !== 0) {
     return {
-      breaking: [],
-      additive: [],
+      ...empty,
       error: `oasdiff diff exited ${additiveResult.status}: ${(additiveResult.stderr ?? "").trim() || "unexpected diff failure"}`,
     };
   }
 
   const additiveOutput = (additiveResult.stdout ?? "").trim();
-  const additive = additiveOutput
-    ? additiveOutput.split("\n").filter((line) => line.trim().length > 0)
-    : [];
+  if (additiveOutput === "") return { breaking, warnings, additive: [] };
+  let additiveTree: unknown;
+  try {
+    additiveTree = JSON.parse(additiveOutput);
+  } catch (error) {
+    return { ...empty, error: `oasdiff diff JSON parse failed: ${(error as Error).message}` };
+  }
+  if (additiveTree !== null && !isRecord(additiveTree)) {
+    return { ...empty, error: "oasdiff diff JSON is not an object" };
+  }
+  const additive: string[] = [];
+  if (additiveTree !== null) collectAdditions(additiveTree, "", additive);
 
-  return { breaking, additive };
+  return { breaking, warnings, additive };
 }
 
 /** Check OpenAPI contract compatibility. */
@@ -199,11 +247,18 @@ export function checkOpenApiCompat(
   }
 
   try {
-    const { breaking, additive, error } = runOasdiff(absPath(previousPath), absPath(currentPath), options);
+    const { breaking, warnings, additive, error } = runOasdiff(absPath(previousPath), absPath(currentPath), options);
 
     if (error) {
       results.push({ ok: false, message: `oasdiff error: ${error}` });
       return results;
+    }
+
+    if (warnings.length > 0) {
+      results.push({
+        ok: true,
+        message: `OpenAPI: ${warnings.length} non-blocking warning(s): ${warnings.join("; ")}`,
+      });
     }
 
     if (breaking.length > 0) {
@@ -275,7 +330,15 @@ function readCliContract(
           errors.push(`${label} command "${raw.name}" ${key}[${itemIndex}] required is not a boolean`);
           continue;
         }
-        items.push({ name: item.name, required: item.required as boolean | undefined });
+        if (item.type !== undefined && typeof item.type !== "string") {
+          errors.push(`${label} command "${raw.name}" ${key}[${itemIndex}] type is not a string`);
+          continue;
+        }
+        items.push({
+          name: item.name,
+          required: item.required as boolean | undefined,
+          type: item.type as string | undefined,
+        });
       }
       command[key] = items;
     }
@@ -319,23 +382,69 @@ export function checkCliCompat(
     const currCmd = currCommands.find((command) => command.name === prevCmd.name);
     if (!currCmd) continue;
 
-    const prevFlags = new Set((prevCmd.flags ?? []).filter((flag) => flag.required).map((flag) => flag.name));
-    const currFlags = new Set((currCmd.flags ?? []).filter((flag) => flag.required).map((flag) => flag.name));
-    const removedRequiredFlags = [...prevFlags].filter((name) => !currFlags.has(name));
+    const prevFlags = new Map((prevCmd.flags ?? []).map((flag) => [flag.name, flag.required === true]));
+    const currFlags = new Map((currCmd.flags ?? []).map((flag) => [flag.name, flag.required === true]));
+    const removedRequiredFlags = [...prevFlags.entries()]
+      .filter(([name, required]) => required && !currFlags.has(name))
+      .map(([name]) => name);
     if (removedRequiredFlags.length > 0) {
       results.push({
         ok: false,
         message: `CLI command "${prevCmd.name}": removed required flags: ${removedRequiredFlags.join(", ")}`,
       });
     }
+    // A required flag the command did not have before (or had as optional)
+    // breaks every existing invocation that does not pass it. Relaxing a
+    // required flag to optional is compatible and is not reported.
+    const newlyRequiredFlags = [...currFlags.entries()]
+      .filter(([name, required]) => required && prevFlags.get(name) !== true)
+      .map(([name]) => name);
+    if (newlyRequiredFlags.length > 0) {
+      results.push({
+        ok: false,
+        message: `CLI command "${prevCmd.name}": newly required flags: ${newlyRequiredFlags.join(", ")}`,
+      });
+    }
 
-    const prevArgs = new Set((prevCmd.args ?? []).filter((arg) => arg.required).map((arg) => arg.name));
-    const currArgs = new Set((currCmd.args ?? []).filter((arg) => arg.required).map((arg) => arg.name));
-    const removedRequiredArgs = [...prevArgs].filter((name) => !currArgs.has(name));
+    const prevArgs = new Map((prevCmd.args ?? []).map((arg) => [arg.name, arg.required === true]));
+    const currArgs = new Map((currCmd.args ?? []).map((arg) => [arg.name, arg.required === true]));
+    const removedRequiredArgs = [...prevArgs.entries()]
+      .filter(([name, required]) => required && !currArgs.has(name))
+      .map(([name]) => name);
     if (removedRequiredArgs.length > 0) {
       results.push({
         ok: false,
         message: `CLI command "${prevCmd.name}": removed required args: ${removedRequiredArgs.join(", ")}`,
+      });
+    }
+    const newlyRequiredArgs = [...currArgs.entries()]
+      .filter(([name, required]) => required && prevArgs.get(name) !== true)
+      .map(([name]) => name);
+    if (newlyRequiredArgs.length > 0) {
+      results.push({
+        ok: false,
+        message: `CLI command "${prevCmd.name}": newly required args: ${newlyRequiredArgs.join(", ")}`,
+      });
+    }
+    const changedTypes = (kind: "flags" | "args"): string[] => {
+      const prev = new Map((prevCmd[kind] ?? []).map((spec) => [spec.name, spec.type]));
+      const curr = new Map((currCmd[kind] ?? []).map((spec) => [spec.name, spec.type]));
+      return [...prev.entries()]
+        .filter(([name, type]) => type !== undefined && curr.has(name) && curr.get(name) !== type)
+        .map(([name, type]) => `${name}: ${type} -> ${curr.get(name) ?? "unspecified"}`);
+    };
+    const changedFlagTypes = changedTypes("flags");
+    if (changedFlagTypes.length > 0) {
+      results.push({
+        ok: false,
+        message: `CLI command "${prevCmd.name}": changed flag types: ${changedFlagTypes.join(", ")}`,
+      });
+    }
+    const changedArgTypes = changedTypes("args");
+    if (changedArgTypes.length > 0) {
+      results.push({
+        ok: false,
+        message: `CLI command "${prevCmd.name}": changed arg types: ${changedArgTypes.join(", ")}`,
       });
     }
   }
@@ -371,11 +480,30 @@ function readSdkContract(
       return { errors: [`${label} required contains a non-string`] };
     }
   }
+  for (const [name, schema] of Object.entries(value.properties)) {
+    if (!isRecord(schema)) return { errors: [`${label} property "${name}" is not a JSON object`] };
+    if (schema.type !== undefined && typeof schema.type !== "string") {
+      return { errors: [`${label} property "${name}" type is not a string`] };
+    }
+  }
   return {
     contract: { properties: value.properties, required: value.required as string[] | undefined },
     errors: [],
   };
 }
+
+const schemaType = (schema: unknown): string | undefined => {
+  if (!isRecord(schema)) return undefined;
+  return typeof schema.type === "string" ? schema.type : undefined;
+};
+
+const changedSchemaTypes = (previous: Record<string, unknown>, current: Record<string, unknown>): string[] =>
+  Object.entries(previous)
+    .filter(([name, schema]) => {
+      const type = schemaType(schema);
+      return type !== undefined && Object.hasOwn(current, name) && schemaType(current[name]) !== type;
+    })
+    .map(([name, schema]) => `${name}: ${schemaType(schema)} -> ${schemaType(current[name]) ?? "unspecified"}`);
 
 /** Check SDK schema compatibility. */
 export function checkSdkCompat(
@@ -407,11 +535,20 @@ export function checkSdkCompat(
     results.push({ ok: false, message: `SDK: removed required fields: ${removedRequired.join(", ")}` });
   }
 
+  const newlyRequired = [...currRequired].filter((field) => !prevRequired.has(field));
+  if (newlyRequired.length > 0) {
+    results.push({ ok: false, message: `SDK: newly required properties: ${newlyRequired.join(", ")}` });
+  }
   const prevProps = new Set(Object.keys(prev.properties));
   const currProps = new Set(Object.keys(curr.properties));
   const removedProps = [...prevProps].filter((prop) => !currProps.has(prop));
   if (removedProps.length > 0) {
     results.push({ ok: false, message: `SDK: removed properties: ${removedProps.join(", ")}` });
+  }
+
+  const changedTypes = changedSchemaTypes(prev.properties, curr.properties);
+  if (changedTypes.length > 0) {
+    results.push({ ok: false, message: `SDK: changed property types: ${changedTypes.join(", ")}` });
   }
 
   const addedProps = [...currProps].filter((prop) => !prevProps.has(prop));
@@ -452,7 +589,12 @@ function parseArgs(argv: string[]): Cli {
   return cli;
 }
 
-function report(groups: Array<[string, Result[]]>): number {
+function report(groups: Array<[string, Result[]]>, json = false): number {
+  if (json) {
+    const findings = groups.flatMap(([name, results]) => results.map((r) => ({ gate: name, ...r })));
+    console.log(JSON.stringify({ ok: findings.every((r) => r.ok), findings }, null, 2));
+    return findings.filter((r) => !r.ok).length;
+  }
   let failed = 0;
   for (const [name, results] of groups) {
     for (const r of results) {
@@ -494,12 +636,12 @@ function main(): void {
     process.exit(2);
   }
 
-  const failed = report(groups);
+  const failed = report(groups, cli.json);
   if (failed > 0) {
-    console.error(`\n${failed} contract check(s) failed`);
+    if (!cli.json) console.error(`\n${failed} contract check(s) failed`);
     process.exit(1);
   }
-  console.log("\nall contract checks passed");
+  if (!cli.json) console.log("\nall contract checks passed");
 }
 
 if (import.meta.main) main();

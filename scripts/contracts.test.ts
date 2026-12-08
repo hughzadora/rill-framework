@@ -7,11 +7,29 @@ import { checkCliCompat, checkOpenApiCompat, checkSdkCompat, runOasdiff } from "
 
 /** Whether the oasdiff binary is runnable in this environment. */
 function spawnOasdiffWorks(): boolean {
-  const probe = spawnSync("oasdiff", ["version"], { encoding: "utf8" });
-  return !probe.error && probe.status !== null;
+  // `oasdiff breaking --help`, not `version`: version is not an oasdiff
+  // subcommand, so a runnable binary exits 0 for help and a broken one does not.
+  const probe = spawnSync("oasdiff", ["breaking", "--help"], { encoding: "utf8" });
+  return !probe.error && probe.status === 0;
 }
 
 describe("CLI contract compatibility", () => {
+  let temp = "";
+
+  beforeAll(() => {
+    temp = mkdtempSync(join(tmpdir(), "rill-cli-contract-"));
+  });
+
+  afterAll(() => {
+    rmSync(temp, { recursive: true, force: true });
+  });
+
+  const write = (name: string, value: unknown) => {
+    const path = join(temp, name);
+    writeFileSync(path, JSON.stringify(value));
+    return path;
+  };
+
   test("accepts additive changes: a new command and a new optional flag", () => {
     const results = checkCliCompat(
       "scripts/fixtures/cli-v1.json",
@@ -33,9 +51,93 @@ describe("CLI contract compatibility", () => {
     const results = checkCliCompat("scripts/fixtures/missing.json", "scripts/fixtures/cli-v1.json");
     expect(results.some((r) => !r.ok && r.message.includes("not found"))).toBe(true);
   });
+
+  test("rejects a newly required flag as breaking", () => {
+    const results = checkCliCompat(
+      write("cli-optional-flag.json", {
+        commands: [{ name: "create", flags: [{ name: "name", required: false }] }],
+      }),
+      write("cli-required-flag.json", {
+        commands: [{ name: "create", flags: [{ name: "name", required: true }] }],
+      }),
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("newly required flags"))).toBe(true);
+  });
+
+  test("rejects a brand-new required flag as breaking", () => {
+    const results = checkCliCompat(
+      write("cli-no-flags.json", { commands: [{ name: "create", flags: [] }] }),
+      write("cli-new-required-flag.json", {
+        commands: [{ name: "create", flags: [{ name: "token", required: true }] }],
+      }),
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("newly required flags"))).toBe(true);
+  });
+
+  test("accepts relaxing a required flag to optional", () => {
+    const results = checkCliCompat(
+      write("cli-required-before.json", {
+        commands: [{ name: "create", flags: [{ name: "name", required: true }] }],
+      }),
+      write("cli-optional-after.json", {
+        commands: [{ name: "create", flags: [{ name: "name", required: false }] }],
+      }),
+    );
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("rejects a newly required arg as breaking", () => {
+    const results = checkCliCompat(
+      write("cli-optional-arg.json", {
+        commands: [{ name: "create", args: [{ name: "target" }] }],
+      }),
+      write("cli-required-arg.json", {
+        commands: [{ name: "create", args: [{ name: "target", required: true }] }],
+      }),
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("newly required args"))).toBe(true);
+  });
+
+  test("rejects a brand-new required arg as breaking", () => {
+    const results = checkCliCompat(
+      write("cli-no-args.json", { commands: [{ name: "create", args: [] }] }),
+      write("cli-new-required-arg.json", {
+        commands: [{ name: "create", args: [{ name: "target", required: true }] }],
+      }),
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("newly required args"))).toBe(true);
+  });
+
+  test("rejects a changed flag type as breaking", () => {
+    const results = checkCliCompat(
+      write("cli-string-flag.json", {
+        commands: [{ name: "create", flags: [{ name: "limit", type: "string" }] }],
+      }),
+      write("cli-number-flag.json", {
+        commands: [{ name: "create", flags: [{ name: "limit", type: "number" }] }],
+      }),
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("changed flag types"))).toBe(true);
+  });
 });
 
 describe("SDK contract compatibility", () => {
+  let temp = "";
+
+  beforeAll(() => {
+    temp = mkdtempSync(join(tmpdir(), "rill-sdk-contract-"));
+  });
+
+  afterAll(() => {
+    rmSync(temp, { recursive: true, force: true });
+  });
+
+  const write = (name: string, value: unknown) => {
+    const path = join(temp, name);
+    writeFileSync(path, JSON.stringify(value));
+    return path;
+  };
+
   test("accepts an additive optional property", () => {
     const results = checkSdkCompat(
       "scripts/fixtures/sdk-v1.json",
@@ -60,6 +162,30 @@ describe("SDK contract compatibility", () => {
       "scripts/fixtures/sdk-v1.json",
     );
     expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("rejects a newly required property as breaking", () => {
+    const results = checkSdkCompat(
+      write("sdk-optional.json", { properties: { name: { type: "string" } } }),
+      write("sdk-required.json", { properties: { name: { type: "string" } }, required: ["name"] }),
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("newly required properties"))).toBe(true);
+  });
+
+  test("rejects a brand-new required property as breaking", () => {
+    const results = checkSdkCompat(
+      write("sdk-no-age.json", { properties: { name: { type: "string" } } }),
+      write("sdk-new-age.json", { properties: { name: { type: "string" }, age: { type: "number" } }, required: ["age"] }),
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("newly required properties"))).toBe(true);
+  });
+
+  test("rejects a changed property type as breaking", () => {
+    const results = checkSdkCompat(
+      write("sdk-string.json", { properties: { name: { type: "string" } } }),
+      write("sdk-number.json", { properties: { name: { type: "number" } } }),
+    );
+    expect(results.some((r) => !r.ok && r.message.includes("changed property types"))).toBe(true);
   });
 });
 
@@ -127,15 +253,23 @@ describe("OpenAPI contract compatibility (oasdiff)", () => {
 });
 
 describe("runOasdiff", () => {
+  const posix = process.platform !== "win32";
+
   test("a missing oasdiff binary is an error, never an empty pass", () => {
-    const { breaking, additive, error } = runOasdiff("scripts/fixtures/api-v1.json", "scripts/fixtures/api-v2-additive.json");
-    // Either oasdiff ran (findings populated, no error) or it did not (error set).
-    if (error) {
+    if (!posix) return;
+    const emptyPath = mkdtempSync(join(tmpdir(), "rill-oasdiff-missing-"));
+    try {
+      const { breaking, additive, error } = runOasdiff(
+        "scripts/fixtures/api-v1.json",
+        "scripts/fixtures/api-v2-additive.json",
+        { command: join(emptyPath, "missing-oasdiff") },
+      );
+      expect(error).toBeDefined();
       expect(breaking).toEqual([]);
-    } else {
-      expect(breaking.length).toBe(0);
+      expect(additive).toEqual([]);
+    } finally {
+      rmSync(emptyPath, { recursive: true, force: true });
     }
-    expect(Array.isArray(additive)).toBe(true);
   });
 });
 
@@ -195,10 +329,10 @@ describe("oasdiff exit and output semantics (controlled)", () => {
 
   test("a breaking finding with exit 1 is a finding, not an error", () => {
     if (!posix) return;
-    const outcome = run('[{"id":"api-removed","operation":"GET","path":"/x","text":"removed"}]', 1, "added y", 0);
+    const outcome = run('[{"id":"api-removed","operation":"GET","path":"/x","text":"removed","level":3}]', 1, "{}", 0);
     expect(outcome.error).toBeUndefined();
     expect(outcome.breaking).toEqual(["api-removed at GET /x: removed"]);
-    expect(outcome.additive).toEqual(["added y"]);
+    expect(outcome.additive).toEqual([]);
   });
 
   test("exit 0 with an empty findings array is a clean comparison", () => {
@@ -214,9 +348,29 @@ describe("oasdiff exit and output semantics (controlled)", () => {
     expect(run("[]", 1, "", 0).error).toContain("contradict");
   });
 
-  test("exit 0 with findings contradicts the status", () => {
+  test("exit 0 with a level-2 warning is a clean comparison", () => {
     if (!posix) return;
-    expect(run('[{"id":"x","text":"y"}]', 0, "", 0).error).toContain("contradict");
+    const outcome = run('[{"id":"api-warn","operation":"GET","path":"/x","text":"warn","level":2}]', 0, "{}", 0);
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.breaking).toEqual([]);
+    expect(outcome.warnings).toEqual(["api-warn at GET /x: warn"]);
+  });
+
+  test("exit 0 with a level-3 finding contradicts the status", () => {
+    if (!posix) return;
+    expect(run('[{"id":"x","text":"y","level":3}]', 0, "", 0).error).toContain("contradict");
+  });
+
+  test("a finding without a severity level fails closed", () => {
+    if (!posix) return;
+    expect(run('[{"id":"x","text":"y"}]', 1, "", 0).error).toContain("no level");
+  });
+
+  test("an additive diff actually uses the structured changed field name", () => {
+    if (!posix) return;
+    const outcome = run("[]", 0, '{"paths":{"/pets":{"get":{"parameters":{"added":[{"name":"limit"}]}}}}}', 0);
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.additive.some((entry) => entry.includes("limit"))).toBe(true);
   });
 
   test("a nonzero status other than 1 is a scanner failure", () => {
@@ -236,12 +390,31 @@ describe("oasdiff exit and output semantics (controlled)", () => {
 
   test("a finding without id and text is a failure", () => {
     if (!posix) return;
-    expect(run('[{"id":"x"}]', 1, "", 0).error).toContain("no id and text");
+    expect(run('[{"id":"x","level":3}]', 1, "", 0).error).toContain("no id and text");
   });
 
   test("a failed additive diff fails the whole comparison", () => {
     if (!posix) return;
     expect(run("[]", 0, "", 1).error).toContain("diff exited 1");
+  });
+
+  test("non-blocking warnings are reported without failing the gate", () => {
+    if (!posix) return;
+    const results = checkOpenApiCompat(
+      "scripts/fixtures/api-v1.json",
+      "scripts/fixtures/api-v2-additive.json",
+      false,
+      {
+        env: fakeEnv(temp, {
+          FAKE_BREAKING: '[{"id":"api-warn","text":"warn","level":2}]',
+          FAKE_BREAKING_STATUS: "0",
+          FAKE_DIFF: "{}",
+          FAKE_DIFF_STATUS: "0",
+        }),
+      },
+    );
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(results.some((r) => r.message.includes("non-blocking warning") && r.message.includes("api-warn"))).toBe(true);
   });
 
   test("checkOpenApiCompat propagates a controlled breaking failure", () => {
@@ -252,7 +425,7 @@ describe("oasdiff exit and output semantics (controlled)", () => {
       false,
       {
         env: fakeEnv(temp, {
-          FAKE_BREAKING: '[{"id":"api-removed","text":"removed"}]',
+          FAKE_BREAKING: '[{"id":"api-removed","text":"removed","level":3}]',
           FAKE_BREAKING_STATUS: "1",
           FAKE_DIFF: "",
           FAKE_DIFF_STATUS: "0",
@@ -322,5 +495,21 @@ describe("contract document shape validation", () => {
       "scripts/fixtures/sdk-v1.json",
     );
     expect(results.some((r) => !r.ok && r.message.includes("non-string"))).toBe(true);
+  });
+
+  test("an SDK property that is not a JSON object fails closed", () => {
+    const results = checkSdkCompat(
+      write("sdk-bad-property.json", { properties: { name: "nope" } }),
+      "scripts/fixtures/sdk-v1.json",
+    );
+    expect(results.some((r) => !r.ok && r.message.includes('property "name" is not a JSON object'))).toBe(true);
+  });
+
+  test("an SDK property type that is not a string fails closed", () => {
+    const results = checkSdkCompat(
+      write("sdk-bad-type.json", { properties: { name: { type: 42 } } }),
+      "scripts/fixtures/sdk-v1.json",
+    );
+    expect(results.some((r) => !r.ok && r.message.includes('property "name" type is not a string'))).toBe(true);
   });
 });

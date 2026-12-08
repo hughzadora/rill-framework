@@ -17,6 +17,16 @@ export function load(): unknown {
   }
 }
 
+// A block comment followed by a rethrow is handling, not swallowing.
+export function loadWithBlockComment(): unknown {
+  try {
+    return risky();
+  } catch (error) {
+    /* report and rethrow */
+    throw error;
+  }
+}
+
 // A real check that inspects its argument.
 export function checkPositive(value: number): boolean {
   return value > 0;
@@ -36,9 +46,22 @@ test.skip("flaky integration test pending https://github.com/hughzadora/rill-fra
   expect(1).toBe(1);
 });
 
+// A named function expression that inspects its argument is a real check.
+export const namedPositive = function checkNamed(value: number) {
+  return value > 0;
+};
+
 // A documented, narrow suppression that is intentional.
 // eslint-disable-next-line no-explicit-any -- third-party interop, see ADR-12
 export const thirdParty = 1;
+
+// A multi-word reason beginning with a short word is still a reason.
+// eslint-disable-next-line no-explicit-any -- ok because third-party interop
+export const documentedShortReason = 1;
+
+// A documented block-comment suppression is intentional.
+/* eslint-disable-next-line no-explicit-any -- third-party interop, see ADR-12 */
+export const documentedBlock = 1;
 
 // A portable path assembled from the repository root.
 export const configPath = join(process.env.HOME ?? "/tmp", "project", "config.json");
