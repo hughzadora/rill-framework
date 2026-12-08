@@ -31,7 +31,7 @@
 
 One validated input document describes a consumer project; the package renders its README and docs index from that document plus the consumer's own canonical manifests. The same package builds Web, non-Web, and library projects without model calls, network access, or a Framework checkout.
 
-**Status:** Experimental, version 0.1.0.
+**Status:** Experimental, version 0.2.0.
 
 ## Getting Started
 
