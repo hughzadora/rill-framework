@@ -17,7 +17,7 @@
  * and tested there; this file is the thin git shell around it.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { canonicalVersion, refreshLockfile, setVersion } from "./manifests";
 import { plan, releaseCommitVersion, type PlanInput, type ReleasePlan } from "./plan";
@@ -35,6 +35,27 @@ function makeGit(root: string): Git {
 /** Whether a tracked path has uncommitted changes in the working tree. */
 function isDirty(git: Git, path: string): boolean {
   return git(["status", "--porcelain", "--", path]).length > 0;
+}
+
+
+/** The paths a bump writes; a release must never fold in unrelated edits. */
+const RELEASE_WRITES = ["plugin.json", ".claude-plugin/plugin.json", "packages/rill-compiler/package.json", "bun.lock", "README.md", "packages/rill-compiler/README.md"] as const;
+
+function assertReleaseTreeClean(git: Git, root: string): void {
+  const dirty = RELEASE_WRITES.filter((path) => existsSync(join(root, path)) && isDirty(git, path));
+  if (dirty.length > 0) throw new Error(`refusing to release with uncommitted changes in ${dirty.join(", ")}`);
+}
+
+function snapshot(root: string): Map<string, Buffer> {
+  const saved = new Map<string, Buffer>();
+  for (const path of RELEASE_WRITES) {
+    if (existsSync(join(root, path))) saved.set(path, readFileSync(join(root, path)));
+  }
+  return saved;
+}
+
+function restore(saved: Map<string, Buffer> | null, root: string): void {
+  for (const [path, bytes] of saved ?? []) writeFileSync(join(root, path), bytes);
 }
 
 /** Latest release tag (`vX.Y.Z`) reachable from HEAD, or null. */
@@ -264,8 +285,11 @@ function main(): number {
 
   // apply
   if (decision.action === "skip") return 0;
+  let saved: Map<string, Buffer> | null = null;
   try {
     if (decision.action === "bump-and-release") {
+      assertReleaseTreeClean(git, root);
+      saved = snapshot(root);
       const changed = setVersion(root, decision.version);
       const lockfile = refreshLockfile(root);
       if (lockfile) changed.push(lockfile);
@@ -293,6 +317,7 @@ function main(): number {
       if (process.env.RILL_NO_PUSH !== "1") git(["push", "origin", `v${decision.version}`]);
     }
   } catch (error) {
+    restore(saved, root);
     // A failed git or filesystem step (a rejected push, a tag that exists only
     // on the remote) must surface as a clean refusal, not an unhandled stack.
     console.error(`FAIL\trelease-apply\t-\t${(error as Error).message.split("\n")[0]}`);
