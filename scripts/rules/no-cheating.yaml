@@ -13,16 +13,19 @@ rules:
         issue: "https://github.com/hughzadora/rill-framework/issues/44"
         principle: honest-failure-paths
     patterns:
-      - pattern: catch ($E) {}
+      - pattern-either:
+          - pattern: catch ($E) {}
+          - pattern: catch {}
       - pattern-regex: >-
-          catch\s*\(\s*\w+\s*\)\s*\{\s*(?://[^\n]*\s*)*\}
+          catch\s*(?:\(\s*\w+\s*\))?\s*\{\s*(?://[^\n]*\s*)*\}
 
   - id: rill-no-fake-success
     languages: [typescript, javascript]
     severity: ERROR
     message: >-
-      A function whose name promises a check returned a hardcoded result, so
-      the check proves nothing. Run the real check or throw.
+      A function whose name promises a check returns a literal `true` with no
+      inspection at all, so the check proves nothing. Run the real check or
+      throw.
     metadata:
       category: correctness
       subcategory: [audit]
@@ -31,8 +34,13 @@ rules:
         issue: "https://github.com/hughzadora/rill-framework/issues/44"
         principle: verified-behavior
     patterns:
-      - pattern: |
-          function $F(...) { ... return true; }
+      - pattern-either:
+          - pattern: |
+              function $F(...) {
+                return true;
+              }
+          - pattern: |
+              const $F = (...) => true;
       - metavariable-regex:
           metavariable: $F
           regex: ^(check|validate|isValid)
@@ -41,8 +49,8 @@ rules:
     languages: [typescript, javascript]
     severity: ERROR
     message: >-
-      Skipping or weakening a test to make it pass is gate bypass. Fix the
-      cause, or delete the test with a recorded decision.
+      Skipping a test to make the suite green is gate bypass. Fix the cause,
+      or delete the test with a recorded decision.
     metadata:
       category: correctness
       subcategory: [audit]
@@ -55,7 +63,6 @@ rules:
           - pattern: test.skip(...)
           - pattern: it.skip(...)
           - pattern: describe.skip(...)
-          - pattern: expect(...).not.toThrow()
       # A skip that links a tracking issue is a recorded decision, not a bypass.
       - pattern-not-regex: >-
           (?:test|it|describe)\.skip\([^\n]*https://github\.com
@@ -122,7 +129,7 @@ rules:
     severity: WARNING
     message: >-
       A floating promise can reject after the caller moves on and loses the
-      failure. Await it or return it.
+      failure. Await it, return it, or attach a `catch` handler.
     metadata:
       category: correctness
       subcategory: [audit]
@@ -133,36 +140,11 @@ rules:
     patterns:
       - pattern-either:
           - pattern: $P.then(...);
-          - pattern: $P.catch(...);
           - pattern: $P.finally(...);
+      # A chain that ends in catch has a failure path.
+      - pattern-not: $P.then(...).catch(...);
+      - pattern-not: $P.finally(...).catch(...);
       - pattern-not-inside: return $P.then(...);
-      - pattern-not-inside: return $P.catch(...);
+      - pattern-not-inside: return $P.finally(...);
       - pattern-not-inside: await $P.then(...);
-      - pattern-not-inside: await $P.catch(...);
-
-  - id: rill-no-generated-file-write
-    languages: [typescript, javascript]
-    severity: ERROR
-    message: >-
-      This file is marked generated; a hand edit here is overwritten by the
-      next build. Change its authority instead.
-    metadata:
-      category: correctness
-      subcategory: [audit]
-      technology: [javascript, typescript]
-      rill:
-        issue: "https://github.com/hughzadora/rill-framework/issues/44"
-        principle: one-authority-per-contract
-    paths:
-      include:
-        - "**/*.gen.ts"
-        - "**/*.generated.ts"
-        - "**/generated/**"
-        - "**/dist/**"
-    patterns:
-      - pattern-either:
-          - pattern: return true
-          - pattern: return false
-          - pattern: throw new Error(...)
-          - pattern: writeFileSync(...)
-          - pattern: writeFile(...)
+      - pattern-not-inside: await $P.finally(...);

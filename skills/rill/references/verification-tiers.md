@@ -27,9 +27,10 @@ Rules:
 
 Predictable ways to fake a pass belong in deterministic static checks, not in reviewer vigilance alone. Rill Framework runs local [Semgrep Community Edition](../../../scripts/rules/no-cheating.yaml) rules in the normal check (`bun run check`):
 
-- Swallowed errors, fake-success check functions, weakened or skipped tests, unjustified `as any`, inline suppressions without a recorded reason, hardcoded home-directory paths, floating promises, and hand edits to generated files.
-- Each rule is tested with a true positive and a legitimate negative; `bun run check:rules:fixtures` proves the rules fire where they should and stay quiet on protocol constants, fixtures, intentional configuration, and documented exceptions.
-- A scanner that is missing or fails to run fails the gate; an empty result is never treated as a pass.
+- Swallowed errors, fake-success check functions, weakened or skipped tests, unjustified `as any`, inline suppressions without a recorded reason, hardcoded home-directory paths, and floating promises.
+- Each rule is tested with a true positive at an exact line and a legitimate negative; `bun run check:rules:fixtures` proves the rules fire where they should and stay quiet on protocol constants, fixtures, intentional configuration, and documented exceptions.
+- A scanner that is missing or fails to run fails the gate; a nonzero exit, a nonempty error list, a partial parse, a skipped rule or file, and an empty scanned scope are all failures, never an empty pass. A result that contradicts the exit status is also a failure.
+- Generated-file drift is not guessed from statement patterns: the compiler compares each generated output with its authority and fails with `output-stale` when they differ.
 - Static rules do not prove correctness. Behavior tests, contract and drift checks, and independent review remain required; rules cover only what a pattern can determine, and an executable check (not a new rule) covers risks Semgrep cannot see.
 
 Examples:

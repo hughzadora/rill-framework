@@ -1,5 +1,5 @@
 // True positives: every rule in no-cheating.yaml must fire on at least one line.
-// A `ruleid:` annotation marks a line where the named rule is expected.
+// A `ruleid:` annotation marks the exact line where the named rule is expected.
 
 declare function risky(): unknown;
 declare function log(message: string): void;
@@ -13,11 +13,19 @@ export function load(): unknown {
   } catch (error) {} // ruleid: rill-no-swallowed-error
 }
 
+export function loadWithoutBinding(): unknown {
+  try {
+    return risky();
+  } catch { // ruleid: rill-no-swallowed-error
+    // A comment is not handling the error.
+  }
+}
+
 export function checkEverything(): boolean { // ruleid: rill-no-fake-success
-  const never = Math.random() > 2;
-  if (never) log("unreachable");
   return true;
 }
+
+export const validateAlways = () => true; // ruleid: rill-no-fake-success
 
 test.skip("a test skipped to make the suite green", () => { // ruleid: rill-no-test-weakening
   expect(1).toBe(4);

@@ -324,7 +324,10 @@ export function checkSkills(files: Array<{ path: string; text: string }>): Resul
 export function stripCode(text: string): string {
   const withoutComments = text
     .replace(/\r\n/g, "\n")
-    .replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, " "));
+    // Constructed rather than written as a literal: Semgrep's TypeScript
+    // parser reads a literal `<!--` as an HTML comment and reports a partial
+    // parse, which the rules gate correctly treats as a failed scan.
+    .replace(new RegExp("<!--[\\s\\S]*?-->", "g"), (comment) => comment.replace(/[^\n]/g, " "));
   const lines = withoutComments.split("\n");
   let fence: string | null = null;
   let prevBlank = true;

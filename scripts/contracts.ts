@@ -9,8 +9,8 @@
  *   bun scripts/contracts.ts --check --openapi prev.yaml --openapi curr.yaml  # check OpenAPI diff
  *   bun scripts/contracts.ts --check --cli              # check CLI compatibility
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import Ajv2020 from "ajv/dist/2020";
 
@@ -50,17 +50,19 @@ export function validateAgainstSchema(
   return { valid, errors };
 }
 
-/** Read a YAML or JSON file as an object. */
-function readSpec(path: string): object {
-  const abs = join(ROOT, path);
-  const content = readFileSync(abs, "utf8");
-  if (path.endsWith(".yaml") || path.endsWith(".yml")) {
-    // Simple YAML parsing for basic OpenAPI - use a proper YAML parser in production
-    // For now, we'll use JSON only or require a YAML parser
-    throw new Error("YAML parsing not implemented; use JSON or add yaml dependency");
-  }
-  return JSON.parse(content);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Repository-relative paths resolve from ROOT; absolute paths are used as given. */
+function absPath(path: string): string {
+  return isAbsolute(path) ? path : join(ROOT, path);
 }
+
+export type OasdiffOptions = { env?: NodeJS.ProcessEnv; command?: string };
+
+type NamedSpec = { name: string; required?: boolean };
+type CliCommand = { name: string; flags?: NamedSpec[]; args?: NamedSpec[] };
+type SdkContract = { properties: Record<string, unknown>; required?: string[] };
 
 /**
  * Run oasdiff and classify the change between two OpenAPI specs.
@@ -72,11 +74,14 @@ function readSpec(path: string): object {
 export function runOasdiff(
   previous: string,
   current: string,
+  options: OasdiffOptions = {},
 ): { breaking: string[]; additive: string[]; error?: string } {
+  const command = options.command ?? "oasdiff";
+  const env = { ...process.env, ...options.env };
   const result = spawnSync(
-    "oasdiff",
+    command,
     ["breaking", "--fail-on", "ERR", "--format", "json", previous, current],
-    { encoding: "utf8", cwd: ROOT },
+    { encoding: "utf8", cwd: ROOT, env },
   );
 
   // Handle command not found or other spawn errors
@@ -88,29 +93,86 @@ export function runOasdiff(
     };
   }
 
-  if (result.status !== 0 && !result.stdout?.trim().startsWith("[")) {
-    // Non-zero without a findings array: oasdiff itself failed.
-    return { breaking: [], additive: [], error: (result.stderr ?? "oasdiff failed").trim() };
+  const stdout = (result.stdout ?? "").trim();
+  if (!stdout.startsWith("[")) {
+    return {
+      breaking: [],
+      additive: [],
+      error: `oasdiff breaking produced no JSON array (exit ${result.status}): ${(result.stderr ?? "").trim() || stdout || "empty output"}`,
+    };
   }
 
-  let breaking: string[] = [];
-  const stdout = result.stdout?.trim() ?? "";
-  if (stdout.startsWith("[")) {
-    try {
-      const findings = JSON.parse(stdout) as Array<{ id: string; operation?: string; path?: string; text: string }>;
-      breaking = findings.map((f) => `${f.id} at ${f.operation ?? "?"} ${f.path ?? ""}: ${f.text}`.trim());
-    } catch {
-      breaking = stdout.split("\n").filter((line) => line.trim().length > 0);
+  let findings: unknown;
+  try {
+    findings = JSON.parse(stdout);
+  } catch (error) {
+    return {
+      breaking: [],
+      additive: [],
+      error: `oasdiff breaking JSON parse failed: ${(error as Error).message}`,
+    };
+  }
+  if (!Array.isArray(findings)) {
+    return { breaking: [], additive: [], error: "oasdiff breaking JSON is not an array" };
+  }
+  if (result.status !== 0 && result.status !== 1) {
+    return {
+      breaking: [],
+      additive: [],
+      error: `oasdiff breaking exited ${result.status}: ${(result.stderr ?? "").trim() || "unexpected oasdiff failure"}`,
+    };
+  }
+  if (result.status === 0 && findings.length > 0) {
+    return {
+      breaking: [],
+      additive: [],
+      error: `oasdiff exited 0 but reported ${findings.length} breaking change(s); the exit status and findings contradict each other`,
+    };
+  }
+  if (result.status === 1 && findings.length === 0) {
+    return {
+      breaking: [],
+      additive: [],
+      error: "oasdiff exited 1 but reported no breaking changes; the exit status and findings contradict each other",
+    };
+  }
+
+  const breaking: string[] = [];
+  for (const [index, finding] of findings.entries()) {
+    if (!isRecord(finding) || typeof finding.id !== "string" || finding.id.length === 0 || typeof finding.text !== "string") {
+      return {
+        breaking: [],
+        additive: [],
+        error: `oasdiff breaking finding ${index} has no id and text`,
+      };
     }
+    const operation = typeof finding.operation === "string" ? finding.operation : "?";
+    const path = typeof finding.path === "string" ? finding.path : "";
+    breaking.push(`${finding.id} at ${operation} ${path}: ${finding.text}`.trim());
   }
 
   // Additive changes come from the human-readable diff.
-  const additiveResult = spawnSync("oasdiff", ["diff", "--format", "text", previous, current], {
+  const additiveResult = spawnSync(command, ["diff", "--format", "text", previous, current], {
     encoding: "utf8",
     cwd: ROOT,
+    env,
   });
+  if (additiveResult.error || additiveResult.status === null) {
+    return {
+      breaking: [],
+      additive: [],
+      error: additiveResult.error?.message ?? "oasdiff diff failed to spawn",
+    };
+  }
+  if (additiveResult.status !== 0) {
+    return {
+      breaking: [],
+      additive: [],
+      error: `oasdiff diff exited ${additiveResult.status}: ${(additiveResult.stderr ?? "").trim() || "unexpected diff failure"}`,
+    };
+  }
 
-  const additiveOutput = additiveResult.stdout?.trim() ?? "";
+  const additiveOutput = (additiveResult.stdout ?? "").trim();
   const additive = additiveOutput
     ? additiveOutput.split("\n").filter((line) => line.trim().length > 0)
     : [];
@@ -123,20 +185,21 @@ export function checkOpenApiCompat(
   previousPath: string,
   currentPath: string,
   allowBreaking = false,
+  options: OasdiffOptions = {},
 ): Result[] {
   const results: Result[] = [];
 
-  if (!existsSync(join(ROOT, previousPath))) {
+  if (!existsSync(absPath(previousPath))) {
     results.push({ ok: false, message: `Previous OpenAPI spec not found: ${previousPath}` });
     return results;
   }
-  if (!existsSync(join(ROOT, currentPath))) {
+  if (!existsSync(absPath(currentPath))) {
     results.push({ ok: false, message: `Current OpenAPI spec not found: ${currentPath}` });
     return results;
   }
 
   try {
-    const { breaking, additive, error } = runOasdiff(previousPath, currentPath);
+    const { breaking, additive, error } = runOasdiff(absPath(previousPath), absPath(currentPath), options);
 
     if (error) {
       results.push({ ok: false, message: `oasdiff error: ${error}` });
@@ -174,77 +237,144 @@ export function checkOpenApiCompat(
   return results;
 }
 
+function readCliContract(
+  path: string,
+  label: string,
+): { commands?: CliCommand[]; errors: string[] } {
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    return { errors: [`${label} is not valid JSON: ${(error as Error).message}`] };
+  }
+  if (!isRecord(value)) return { errors: [`${label} is not a JSON object`] };
+  if (!Array.isArray(value.commands)) return { errors: [`${label} has no commands array`] };
+
+  const commands: CliCommand[] = [];
+  const errors: string[] = [];
+  for (const [index, raw] of value.commands.entries()) {
+    if (!isRecord(raw) || typeof raw.name !== "string" || raw.name.length === 0) {
+      errors.push(`${label} command ${index} has no name`);
+      continue;
+    }
+    const command: CliCommand = { name: raw.name };
+    for (const key of ["flags", "args"] as const) {
+      const list = raw[key];
+      if (list === undefined) continue;
+      if (!Array.isArray(list)) {
+        errors.push(`${label} command "${raw.name}" ${key} is not an array`);
+        continue;
+      }
+      const items: NamedSpec[] = [];
+      for (const [itemIndex, item] of list.entries()) {
+        if (!isRecord(item) || typeof item.name !== "string" || item.name.length === 0) {
+          errors.push(`${label} command "${raw.name}" ${key}[${itemIndex}] has no name`);
+          continue;
+        }
+        if (item.required !== undefined && typeof item.required !== "boolean") {
+          errors.push(`${label} command "${raw.name}" ${key}[${itemIndex}] required is not a boolean`);
+          continue;
+        }
+        items.push({ name: item.name, required: item.required as boolean | undefined });
+      }
+      command[key] = items;
+    }
+    commands.push(command);
+  }
+  return errors.length > 0 ? { errors } : { commands, errors };
+}
+
 /** Check CLI command schema compatibility. */
 export function checkCliCompat(
   previousSchemaPath: string,
   currentSchemaPath: string,
 ): Result[] {
+  if (!existsSync(absPath(previousSchemaPath))) {
+    return [{ ok: false, message: `Previous CLI schema not found: ${previousSchemaPath}` }];
+  }
+  if (!existsSync(absPath(currentSchemaPath))) {
+    return [{ ok: false, message: `Current CLI schema not found: ${currentSchemaPath}` }];
+  }
+
+  const previous = readCliContract(absPath(previousSchemaPath), "previous CLI schema");
+  const current = readCliContract(absPath(currentSchemaPath), "current CLI schema");
+  const errors = [...previous.errors, ...current.errors];
+  if (errors.length > 0) {
+    return errors.map((message) => ({ ok: false, message: `CLI: ${message}` }));
+  }
+
   const results: Result[] = [];
+  const prevCommands = previous.commands ?? [];
+  const currCommands = current.commands ?? [];
+  const prevCommandNames = new Set(prevCommands.map((command) => command.name));
+  const currCommandNames = new Set(currCommands.map((command) => command.name));
 
-  if (!existsSync(join(ROOT, previousSchemaPath))) {
-    results.push({ ok: false, message: `Previous CLI schema not found: ${previousSchemaPath}` });
-    return results;
+  const removed = [...prevCommandNames].filter((name) => !currCommandNames.has(name));
+  if (removed.length > 0) {
+    results.push({ ok: false, message: `CLI: removed commands: ${removed.join(", ")}` });
   }
-  if (!existsSync(join(ROOT, currentSchemaPath))) {
-    results.push({ ok: false, message: `Current CLI schema not found: ${currentSchemaPath}` });
-    return results;
+
+  // Check that existing commands haven't removed required flags/args
+  for (const prevCmd of prevCommands) {
+    const currCmd = currCommands.find((command) => command.name === prevCmd.name);
+    if (!currCmd) continue;
+
+    const prevFlags = new Set((prevCmd.flags ?? []).filter((flag) => flag.required).map((flag) => flag.name));
+    const currFlags = new Set((currCmd.flags ?? []).filter((flag) => flag.required).map((flag) => flag.name));
+    const removedRequiredFlags = [...prevFlags].filter((name) => !currFlags.has(name));
+    if (removedRequiredFlags.length > 0) {
+      results.push({
+        ok: false,
+        message: `CLI command "${prevCmd.name}": removed required flags: ${removedRequiredFlags.join(", ")}`,
+      });
+    }
+
+    const prevArgs = new Set((prevCmd.args ?? []).filter((arg) => arg.required).map((arg) => arg.name));
+    const currArgs = new Set((currCmd.args ?? []).filter((arg) => arg.required).map((arg) => arg.name));
+    const removedRequiredArgs = [...prevArgs].filter((name) => !currArgs.has(name));
+    if (removedRequiredArgs.length > 0) {
+      results.push({
+        ok: false,
+        message: `CLI command "${prevCmd.name}": removed required args: ${removedRequiredArgs.join(", ")}`,
+      });
+    }
   }
 
-  try {
-    const previous = JSON.parse(readFileSync(join(ROOT, previousSchemaPath), "utf8"));
-    const current = JSON.parse(readFileSync(join(ROOT, currentSchemaPath), "utf8"));
+  // Report additive changes
+  const addedCommands = [...currCommandNames].filter((name) => !prevCommandNames.has(name));
+  if (addedCommands.length > 0) {
+    results.push({ ok: true, message: `CLI: added commands (additive): ${addedCommands.join(", ")}` });
+  }
 
-    // Check that all previous commands exist in current
-    const prevCommands = previous.commands ?? [];
-    const currCommands = current.commands ?? [];
-    const prevCommandNames = new Set(prevCommands.map((c: any) => c.name));
-    const currCommandNames = new Set(currCommands.map((c: any) => c.name));
-
-    const removed = [...prevCommandNames].filter((name) => !currCommandNames.has(name));
-    if (removed.length > 0) {
-      results.push({ ok: false, message: `CLI: removed commands: ${removed.join(", ")}` });
-    }
-
-    // Check that existing commands haven't removed required flags/args
-    for (const prevCmd of prevCommands) {
-      const currCmd = currCommands.find((c: any) => c.name === prevCmd.name);
-      if (!currCmd) continue;
-
-      const prevFlags = new Set((prevCmd.flags ?? []).filter((f: any) => f.required).map((f: any) => f.name));
-      const currFlags = new Set((currCmd.flags ?? []).filter((f: any) => f.required).map((f: any) => f.name));
-      const removedRequiredFlags = [...prevFlags].filter((name) => !currFlags.has(name));
-      if (removedRequiredFlags.length > 0) {
-        results.push({
-          ok: false,
-          message: `CLI command "${prevCmd.name}": removed required flags: ${removedRequiredFlags.join(", ")}`,
-        });
-      }
-
-      const prevArgs = new Set((prevCmd.args ?? []).filter((a: any) => a.required).map((a: any) => a.name));
-      const currArgs = new Set((currCmd.args ?? []).filter((a: any) => a.required).map((a: any) => a.name));
-      const removedRequiredArgs = [...prevArgs].filter((name) => !currArgs.has(name));
-      if (removedRequiredArgs.length > 0) {
-        results.push({
-          ok: false,
-          message: `CLI command "${prevCmd.name}": removed required args: ${removedRequiredArgs.join(", ")}`,
-        });
-      }
-    }
-
-    // Report additive changes
-    const addedCommands = [...currCommandNames].filter((name) => !prevCommandNames.has(name));
-    if (addedCommands.length > 0) {
-      results.push({ ok: true, message: `CLI: added commands (additive): ${addedCommands.join(", ")}` });
-    }
-
-    if (results.length === 0) {
-      results.push({ ok: true, message: "CLI: no breaking changes detected" });
-    }
-  } catch (error) {
-    results.push({ ok: false, message: `CLI check failed: ${(error as Error).message}` });
+  if (results.length === 0) {
+    results.push({ ok: true, message: "CLI: no breaking changes detected" });
   }
 
   return results;
+}
+
+function readSdkContract(
+  path: string,
+  label: string,
+): { contract?: SdkContract; errors: string[] } {
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    return { errors: [`${label} is not valid JSON: ${(error as Error).message}`] };
+  }
+  if (!isRecord(value)) return { errors: [`${label} is not a JSON object`] };
+  if (!isRecord(value.properties)) return { errors: [`${label} has no properties object`] };
+  if (value.required !== undefined) {
+    if (!Array.isArray(value.required)) return { errors: [`${label} required is not an array`] };
+    if (value.required.some((entry) => typeof entry !== "string")) {
+      return { errors: [`${label} required contains a non-string`] };
+    }
+  }
+  return {
+    contract: { properties: value.properties, required: value.required as string[] | undefined },
+    errors: [],
+  };
 }
 
 /** Check SDK schema compatibility. */
@@ -252,53 +382,45 @@ export function checkSdkCompat(
   previousSchemaPath: string,
   currentSchemaPath: string,
 ): Result[] {
+  if (!existsSync(absPath(previousSchemaPath))) {
+    return [{ ok: false, message: `Previous SDK schema not found: ${previousSchemaPath}` }];
+  }
+  if (!existsSync(absPath(currentSchemaPath))) {
+    return [{ ok: false, message: `Current SDK schema not found: ${currentSchemaPath}` }];
+  }
+
+  const previous = readSdkContract(absPath(previousSchemaPath), "previous SDK schema");
+  const current = readSdkContract(absPath(currentSchemaPath), "current SDK schema");
+  const errors = [...previous.errors, ...current.errors];
+  if (errors.length > 0) {
+    return errors.map((message) => ({ ok: false, message: `SDK: ${message}` }));
+  }
+
+  const prev = previous.contract!;
+  const curr = current.contract!;
   const results: Result[] = [];
 
-  if (!existsSync(join(ROOT, previousSchemaPath))) {
-    results.push({ ok: false, message: `Previous SDK schema not found: ${previousSchemaPath}` });
-    return results;
-  }
-  if (!existsSync(join(ROOT, currentSchemaPath))) {
-    results.push({ ok: false, message: `Current SDK schema not found: ${currentSchemaPath}` });
-    return results;
+  const prevRequired = new Set(prev.required ?? []);
+  const currRequired = new Set(curr.required ?? []);
+  const removedRequired = [...prevRequired].filter((field) => !currRequired.has(field));
+  if (removedRequired.length > 0) {
+    results.push({ ok: false, message: `SDK: removed required fields: ${removedRequired.join(", ")}` });
   }
 
-  try {
-    const previous = JSON.parse(readFileSync(join(ROOT, previousSchemaPath), "utf8"));
-    const current = JSON.parse(readFileSync(join(ROOT, currentSchemaPath), "utf8"));
+  const prevProps = new Set(Object.keys(prev.properties));
+  const currProps = new Set(Object.keys(curr.properties));
+  const removedProps = [...prevProps].filter((prop) => !currProps.has(prop));
+  if (removedProps.length > 0) {
+    results.push({ ok: false, message: `SDK: removed properties: ${removedProps.join(", ")}` });
+  }
 
-    // Check that previous schema's required fields are still present in current
-    if (previous.required && current.required) {
-      const prevRequired = new Set(previous.required);
-      const currRequired = new Set(current.required);
-      const removedRequired = [...prevRequired].filter((field) => !currRequired.has(field));
-      if (removedRequired.length > 0) {
-        results.push({ ok: false, message: `SDK: removed required fields: ${removedRequired.join(", ")}` });
-      }
-    }
+  const addedProps = [...currProps].filter((prop) => !prevProps.has(prop));
+  if (addedProps.length > 0) {
+    results.push({ ok: true, message: `SDK: added properties (additive): ${addedProps.slice(0, 10).join(", ")}${addedProps.length > 10 ? "..." : ""}` });
+  }
 
-    // Check that previous properties still exist in current
-    if (previous.properties && current.properties) {
-      const prevProps = new Set(Object.keys(previous.properties));
-      const currProps = new Set(Object.keys(current.properties));
-      const removedProps = [...prevProps].filter((prop) => !currProps.has(prop));
-      if (removedProps.length > 0) {
-        results.push({ ok: false, message: `SDK: removed properties: ${removedProps.join(", ")}` });
-      }
-    }
-
-    const addedProps = previous.properties && current.properties
-      ? [...Object.keys(current.properties)].filter((prop) => !previous.properties?.[prop])
-      : [];
-    if (addedProps.length > 0) {
-      results.push({ ok: true, message: `SDK: added properties (additive): ${addedProps.slice(0, 10).join(", ")}${addedProps.length > 10 ? "..." : ""}` });
-    }
-
-    if (results.length === 0) {
-      results.push({ ok: true, message: "SDK: no breaking changes detected" });
-    }
-  } catch (error) {
-    results.push({ ok: false, message: `SDK check failed: ${(error as Error).message}` });
+  if (results.length === 0) {
+    results.push({ ok: true, message: "SDK: no breaking changes detected" });
   }
 
   return results;
