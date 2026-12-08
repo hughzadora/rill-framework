@@ -46,6 +46,11 @@ on:
 
 permissions:
   contents: write
+  # An allocated version reaches main through a pull request, because the
+  # repository's ruleset refuses direct pushes to the default branch from any
+  # actor. Opening that pull request needs this scope; without it `gh pr
+  # create` fails and the version bump is written but never delivered.
+  pull-requests: write
 
 concurrency:
   group: release-main

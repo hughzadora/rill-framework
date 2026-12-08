@@ -37,6 +37,49 @@ function isDirty(git: Git, path: string): boolean {
   return git(["status", "--porcelain", "--", path]).length > 0;
 }
 
+/**
+ * Whether a remote release branch already carries this exact version bump.
+ *
+ * A run can push the branch and then fail before opening its pull request. A
+ * retry derives a new commit (timestamps differ), so it cannot fast-forward
+ * onto the orphan branch and must never force-update one. Instead, when the
+ * remote tip is already a commit that set this version, reuse it: every file
+ * the automation writes must match the tree being prepared here.
+ *
+ * If the branch exists with different content, refuse. That is another
+ * release's branch or a hand edit; overwriting it is not safe.
+ */
+function remoteBranchMatchesVersion(
+  git: Git,
+  branch: string,
+  version: string,
+): boolean {
+  // Fetch only for inspection: a branch that does not qualify must stay
+  // untouched, and the local ref is never forced onto it. `git fetch` with an
+  // explicit refspec fails when the remote has no such branch.
+  try {
+    git(["fetch", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  } catch {
+    return false;
+  }
+  const tip = git(["rev-parse", `refs/remotes/origin/${branch}`]);
+  const subject = git(["log", "-1", "--format=%s", tip]);
+  if (releaseCommitVersion(subject) !== version) {
+    throw new Error(`release branch ${branch} is not a v${version} bump; refusing to overwrite it`);
+  }
+  const remoteTree = git(["rev-parse", `${tip}^{tree}`]);
+  const localTree = git(["rev-parse", "HEAD^{tree}"]);
+  if (remoteTree !== localTree) {
+    throw new Error(`release branch ${branch} carries a v${version} bump with different content; refusing to overwrite it`);
+  }
+  // The commit itself must be the only difference from the base we started
+  // from; a branch carrying other work must not be mistaken for this bump.
+  const base = git(["rev-parse", "HEAD^"]);
+  if (git(["rev-parse", `${tip}^`]) !== base) {
+    throw new Error(`release branch ${branch} is not based on the current release base; refusing to overwrite it`);
+  }
+  return true;
+}
 
 /** The paths a bump writes; a release must never fold in unrelated edits. */
 const RELEASE_WRITES = ["plugin.json", ".claude-plugin/plugin.json", "packages/rill-compiler/package.json", "bun.lock", "README.md", "packages/rill-compiler/README.md"] as const;
@@ -329,30 +372,55 @@ function main(): number {
       // actor, so a direct push rejects and leaves the run red with nothing
       // published. The branch is pushed, the pull request is opened, and the
       // tag step belongs to the run that follows the merge.
+      //
+      // The push comes first because it is the durable half: if opening the
+      // pull request then fails (a missing token scope, an API outage), a
+      // retry finds the branch already carrying this exact version bump and
+      // re-opens the pull request instead of re-deriving the bump. The planner
+      // resumes at tagging only once the release commit is in range on the
+      // base branch, which cannot be true while the pull request is unmerged.
       const branch = `release/v${decision.version}`;
+      let reused = false;
       if (!noPush) {
-        git(["push", "-u", "origin", `HEAD:refs/heads/${branch}`]);
-        const prUrl = execFileSync(
-          "gh",
-          [
-            "pr",
-            "create",
-            "--base",
-            "main",
-            "--head",
-            branch,
-            "--title",
-            `chore(release): v${decision.version}`,
-            "--body",
-            RELEASE_PR_BODY,
-          ],
-          { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-        ).trim();
+        reused = remoteBranchMatchesVersion(git, branch, decision.version);
+        if (!reused) git(["push", "-u", "origin", `HEAD:refs/heads/${branch}`]);
+        // An existing PR for the same head means the previous run pushed the
+        // branch but failed before seeing its URL. `gh pr create` would fail
+        // with "already exists", leaving the run red despite a valid branch.
+        let prUrl: string;
+        try {
+          prUrl = execFileSync(
+            "gh",
+            [
+              "pr",
+              "create",
+              "--base",
+              "main",
+              "--head",
+              branch,
+              "--title",
+              `chore(release): v${decision.version}`,
+              "--body",
+              RELEASE_PR_BODY,
+            ],
+            { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+          ).trim();
+        } catch (error) {
+          const existing = execFileSync(
+            "gh",
+            ["pr", "view", branch, "--json", "url", "--jq", ".url"],
+            { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+          ).trim();
+          if (!existing) throw error;
+          prUrl = existing;
+        }
         // A created pull request remains queued in the API briefly before it is
         // visible to the workflow's next `gh` call. The queueing is GitHub's,
         // so the automation reports the URL and lets the merge trigger the
         // tagging run rather than waiting here.
-        console.log(`ok\trelease-apply\t-\tversion commit for v${decision.version} is on ${prUrl}`);
+        console.log(
+          `ok\trelease-apply\t-\tversion commit for v${decision.version} is on ${prUrl}${reused ? " (reopened existing release branch)" : ""}`,
+        );
       }
       return 0;
     }
@@ -369,11 +437,13 @@ function main(): number {
     }
   } catch (error) {
     restore(saved, root);
-    // A failed git or filesystem step (a rejected push, a tag that exists only
-    // on the remote, an unavailable API) must surface as a clean refusal, not
-    // an unhandled stack. The working tree is restored first so a rejected
-    // attempt leaves no local trace.
-    console.error(`FAIL\trelease-apply\t-\t${(error as Error).message.split("\n")[0]}`);
+    // A failed git or gh step must surface the tool's own stderr, not just the
+    // command line: the useful part of a rejected push or a denied API call is
+    // what the tool said, and `execFileSync` carries it on the error object.
+    // The working tree is restored first so a rejected attempt leaves no trace.
+    const detail = (error as { stderr?: Buffer | string }).stderr;
+    const stderr = detail ? String(detail).trim().split("\n").slice(-3).join("; ") : "";
+    console.error(`FAIL\trelease-apply\t-\t${(error as Error).message.split("\n")[0]}${stderr ? `: ${stderr}` : ""}`);
     return 1;
   }
   return 0;
