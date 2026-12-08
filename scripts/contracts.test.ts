@@ -287,6 +287,12 @@ function fakeOasdiff(dir: string): void {
     path,
     [
       "#!/bin/sh",
+      'if [ "$FAKE_SILENT_WITHOUT_CONFIG" = "1" ]; then',
+      '  case " $* " in',
+      '    *" --config "*) ;;',
+      '    *) printf "%s" "[]"; exit 0 ;;',
+      "  esac",
+      "fi",
       'case "$1" in',
       "  breaking)",
       '    printf "%s" "$FAKE_BREAKING"',
@@ -325,13 +331,20 @@ describe("oasdiff exit and output semantics (controlled)", () => {
   });
 
   const posix = process.platform !== "win32";
-  const run = (breaking: string, breakingStatus: number, diff: string, diffStatus: number) =>
+  const run = (
+    breaking: string,
+    breakingStatus: number,
+    diff: string,
+    diffStatus: number,
+    extra: Record<string, string> = {},
+  ) =>
     runOasdiff("scripts/fixtures/api-v1.json", "scripts/fixtures/api-v2-additive.json", {
       env: fakeEnv(temp, {
         FAKE_BREAKING: breaking,
         FAKE_BREAKING_STATUS: String(breakingStatus),
         FAKE_DIFF: diff,
         FAKE_DIFF_STATUS: String(diffStatus),
+        ...extra,
       }),
     });
 
@@ -372,6 +385,17 @@ describe("oasdiff exit and output semantics (controlled)", () => {
   test("a finding without a severity level fails closed", () => {
     if (!posix) return;
     expect(run('[{"id":"x","text":"y"}]', 1, "", 0).error).toContain("no level");
+  });
+
+  test("an ambient oasdiff config cannot silence the breaking scan", () => {
+    if (!posix) return;
+    // The fake reports no breaking changes unless --config is passed, which
+    // models an ambient .oasdiff.yaml or OASDIFF_CONFIG narrowing the scope.
+    const outcome = run('[{"id":"x","text":"removed","level":3}]', 1, "{}", 0, {
+      FAKE_SILENT_WITHOUT_CONFIG: "1",
+    });
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.breaking).toEqual(["x at ? : removed"]);
   });
 
   test("an additive diff actually uses the structured changed field name", () => {

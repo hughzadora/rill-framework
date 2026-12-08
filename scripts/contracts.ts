@@ -59,6 +59,13 @@ function absPath(path: string): string {
 
 export type OasdiffOptions = { env?: NodeJS.ProcessEnv; command?: string };
 
+/**
+ * An intentionally empty oasdiff config. Passing it as `--config` overrides
+ * oasdiff's ambient `.oasdiff.yaml` lookup and the `OASDIFF_CONFIG` variable,
+ * either of which could otherwise narrow or silence the comparison.
+ */
+const EMPTY_OASDIFF_CONFIG = join(ROOT, "scripts", "fixtures", "oasdiff-empty.yaml");
+
 type NamedSpec = { name: string; required?: boolean; type?: string };
 type CliCommand = { name: string; flags?: NamedSpec[]; args?: NamedSpec[] };
 type SdkContract = { properties: Record<string, unknown>; required?: string[] };
@@ -127,7 +134,7 @@ export function runOasdiff(
   const empty = { breaking: [], warnings: [], additive: [] };
   const result = spawnSync(
     command,
-    ["breaking", "--fail-on", "ERR", "--format", "json", previous, current],
+    ["breaking", "--fail-on", "ERR", "--format", "json", "--config", EMPTY_OASDIFF_CONFIG, previous, current],
     { encoding: "utf8", cwd: ROOT, env },
   );
 
@@ -193,7 +200,7 @@ export function runOasdiff(
   }
 
   // Additive changes come from the structured diff, not the text report.
-  const additiveResult = spawnSync(command, ["diff", "--format", "json", previous, current], {
+  const additiveResult = spawnSync(command, ["diff", "--format", "json", "--config", EMPTY_OASDIFF_CONFIG, previous, current], {
     encoding: "utf8",
     cwd: ROOT,
     env,
