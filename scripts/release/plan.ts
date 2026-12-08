@@ -89,6 +89,15 @@ function isNewer(candidate: string, than: string): boolean {
 export function plan(input: PlanInput): ReleasePlan {
   const headVersion = releaseCommitVersion(input.headSubject);
 
+  // A malformed previous tag is not a version this tool can compare or bump
+  // from. Fail closed before any branch can treat it as absent or older.
+  if (input.previousVersion !== null && parseSemVer(input.previousVersion) === null) {
+    return {
+      action: "refuse",
+      reason: `latest release ${input.previousVersion} is not MAJOR.MINOR.PATCH; refusing to allocate over an unrecognised release`,
+    };
+  }
+
   // The head is a release commit this automation already made.
   if (headVersion !== null) {
     if (input.canonicalVersion !== headVersion) {
@@ -98,11 +107,24 @@ export function plan(input: PlanInput): ReleasePlan {
       };
     }
     // A release commit older than the latest tag is a rollback: tagging it
-    // would move the published line backwards. Refuse rather than guess.
-    if (input.previousVersion !== null && !isNewer(headVersion, input.previousVersion)) {
+    // would move the published line backwards. Refuse rather than guess. An
+    // equal version is not a rollback — it is the release this run just made,
+    // or is resuming — so it falls through to the tag/release checks below.
+    if (
+      input.previousVersion !== null &&
+      (() => {
+        // Compare the original decimal strings with BigInt: parseSemVer uses
+        // Number(), which rounds distinct values above 2^53 into equality.
+        const parts = (value: string) => value.split(".").map((part) => BigInt(part));
+        const [headMajor, headMinor, headPatch] = parts(headVersion);
+        const [prevMajor, prevMinor, prevPatch] = parts(input.previousVersion!);
+        const key = (a: bigint, b: bigint, c: bigint) => a * 1000000000000n * 1000000000000n + b * 1000000000000n + c;
+        return key(headMajor, headMinor, headPatch) < key(prevMajor, prevMinor, prevPatch);
+      })()
+    ) {
       return {
         action: "refuse",
-        reason: `release commit at head names ${headVersion}, which is not newer than the latest release ${input.previousVersion}; publishing it would roll the release line back`,
+        reason: `release commit at head names ${headVersion}, which is older than the latest release ${input.previousVersion}; publishing it would roll the release line back`,
       };
     }
     if (!input.tagExists(headVersion)) {

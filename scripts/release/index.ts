@@ -17,7 +17,8 @@
  * and tested there; this file is the thin git shell around it.
  */
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { canonicalVersion, refreshLockfile, setVersion } from "./manifests";
 import { plan, releaseCommitVersion, type PlanInput, type ReleasePlan } from "./plan";
 import type { Commit } from "./version";
@@ -31,6 +32,11 @@ function makeGit(root: string): Git {
     execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
+/** Whether a tracked path has uncommitted changes in the working tree. */
+function isDirty(git: Git, path: string): boolean {
+  return git(["status", "--porcelain", "--", path]).length > 0;
+}
+
 /** Latest release tag (`vX.Y.Z`) reachable from HEAD, or null. */
 function latestReleaseTag(git: Git): string | null {
   const tags = git(["tag", "--list", "v*", "--merged", "HEAD", "--sort=-v:refname"])
@@ -38,6 +44,44 @@ function latestReleaseTag(git: Git): string | null {
     .map((line) => line.trim())
     .filter((line) => /^v\d+\.\d+\.\d+$/.test(line));
   return tags[0]?.slice(1) ?? null;
+}
+
+/**
+ * Regenerate every derived README declared by a `rill-compiler.json` in the
+ * checkout, returning the paths whose renders changed.
+ *
+ * The render is deterministic and offline, so regeneration is a no-op when a
+ * README does not mention the version. The package's own README has its own
+ * compiler input and version source, so a bump must rebuild both it and the
+ * root README or the released tree fails `bun run check`. Only paths the
+ * compiler writes are staged — never unrelated hand edits.
+ */
+function regenerateReadmes(root: string, git: Git): string[] {
+  const cli = join(root, "packages/rill-compiler/bin/rill-compiler.ts");
+  if (!existsSync(cli)) return [];
+  // Only project-level input documents: fixtures under packages/rill-compiler
+  // are test data with their own relative references and must never be built
+  // as part of a Framework release.
+  const configs = git(["ls-files", "rill-compiler.json", "*/rill-compiler.json"])
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line === "rill-compiler.json" || line === "packages/rill-compiler/rill-compiler.json");
+  const changed: string[] = [];
+  for (const config of configs) {
+    const projectRoot = join(root, config, "..");
+    execFileSync("bun", [cli, "build", "--config", join(root, config), "--root", projectRoot], {
+      cwd: projectRoot,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const output = JSON.parse(readFileSync(join(root, config), "utf8")) as {
+      references?: { outputs?: Array<{ path: string }> };
+    };
+    for (const doc of output.references?.outputs ?? []) {
+      const path = join(config, "..", doc.path);
+      if (isDirty(git, path) && !changed.includes(path)) changed.push(path);
+    }
+  }
+  return changed;
 }
 
 /**
@@ -225,6 +269,10 @@ function main(): number {
       const changed = setVersion(root, decision.version);
       const lockfile = refreshLockfile(root);
       if (lockfile) changed.push(lockfile);
+      // Derived documents that carry the version (the README status marker)
+      // are build outputs, so a bump regenerates them into the release commit
+      // rather than leaving `bun run check` red until the next manual rebuild.
+      changed.push(...regenerateReadmes(root, git));
       if (changed.length === 0) {
         console.error(`FAIL\trelease-apply\t-\tallocated ${decision.version} but no manifest changed`);
         return 1;
