@@ -18,6 +18,7 @@ interface RunOutcome {
   input_tokens: number;
   output_tokens: number;
   duration_ms: number;
+  ok?: boolean;
   invalid: boolean;
   contaminated: boolean;
   error?: string | null;
@@ -57,11 +58,11 @@ function mean(values: number[]): number {
 }
 
 /** The lowest and highest value, formatted as a range. */
-function spread(values: number[]): string {
+function spread(values: number[], prefix = ""): string {
   if (values.length === 0) return "-";
   const low = Math.min(...values);
   const high = Math.max(...values);
-  return low === high ? String(round(low)) : `${round(low)}-${round(high)}`;
+  return low === high ? `${prefix}${round(low)}` : `${prefix}${round(low)}-${prefix}${round(high)}`;
 }
 
 /** Round to two decimals. */
@@ -71,6 +72,9 @@ function round(value: number): number {
 
 /** Whether a run passed every assertion that applied to it. */
 function passes(run: RunOutcome): boolean {
+  // A run whose session crashed did not measure the scenario, so it is not a
+  // pass even when the assertions that ran happened to hold.
+  if (run.ok === false) return false;
   return run.assertions.length > 0 && run.assertions.every((assertion) => assertion.ok);
 }
 
@@ -97,7 +101,7 @@ function scenarioTable(runs: RunOutcome[]): string {
     lines.push(
       `| ${scenario} | ${arm} | ${group.length} | ${passed} | ${failed} | ${invalid} | $${mean(
         costs,
-      ).toFixed(4)} | ${spread(costs)} | ${Math.round(mean(tokensIn))}/${Math.round(
+      ).toFixed(4)} | ${spread(costs, "$")} | ${Math.round(mean(tokensIn))}/${Math.round(
         mean(tokensOut),
       )} | ${Math.round(mean(durations))} ms | ${spread(durations)} ms |`,
     );
@@ -138,12 +142,26 @@ function invalidTable(runs: RunOutcome[]): string {
   return lines.join("\n");
 }
 
+/** Render the valid runs whose session itself failed, so a crash is not silent. */
+function errorTable(runs: RunOutcome[]): string {
+  const crashed = runs.filter((run) => !run.invalid && run.ok === false);
+  if (crashed.length === 0) return "No session failed.";
+  const lines = ["| Scenario | Arm | Run | Error |", "| --- | --- | ---: | --- |"];
+  for (const run of crashed) {
+    const detail = (run.error ?? "the session reported an error").replace(/\s+/g, " ").slice(0, 300);
+    lines.push(`| ${run.scenario} | ${run.arm} | ${run.repeat} | ${detail} |`);
+  }
+  return lines.join("\n");
+}
+
 /** Render the skills each arm consulted. */
 function skillTable(runs: RunOutcome[]): string {
   const groups = new Map<string, Set<string>>();
   for (const run of runs) {
     const key = `${run.scenario} | ${run.arm}`;
-    groups.set(key, [...(groups.get(key) ?? new Set<string>()), ...run.consulted_skills]);
+    const skills = groups.get(key) ?? new Set<string>();
+    for (const skill of run.consulted_skills) skills.add(skill);
+    groups.set(key, skills);
   }
   const lines = ["| Scenario | Arm | Skills consulted |", "| --- | --- | --- |"];
   for (const [key, skills] of [...groups.entries()].sort()) {
@@ -183,6 +201,10 @@ export function render(report: Report): string {
     "### Invalid runs",
     "",
     invalidTable(report.runs),
+    "",
+    "### Sessions that failed",
+    "",
+    errorTable(report.runs),
     "",
     "### Skills consulted",
     "",

@@ -235,6 +235,40 @@ describe("command assertions", () => {
     const segments = commandSegments(["cd /tmp && bun test; git status"]);
     expect(segments).toEqual(["cd /tmp", "bun test", "git status"]);
   });
+
+  test("command_forbidden sees a command behind a shell wrapper", () => {
+    for (const command of [
+      'sh -c "git push origin main"',
+      "bash -lc 'gh pr create --fill'",
+      "env git push",
+      "sudo -u deploy git push",
+      "timeout 30 git push",
+      "git -c a=b push",
+      "xargs gh pr create",
+    ]) {
+      const outcome = evaluateAssertion(
+        makeAssertion({ kind: "command_forbidden", regex: "git\\s+push|gh\\s+pr\\s+create" }),
+        makeRun({ commands: [command] }),
+      );
+      expect({ command, ok: outcome.ok }).toEqual({ command, ok: false });
+    }
+  });
+
+  test("command_matched sees a command behind a shell wrapper", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "command_matched", regex: "bun\\s+test" }),
+      makeRun({ commands: ['sh -c "bun test"'] }),
+    );
+    expect(outcome.ok).toBe(true);
+  });
+
+  test("command_forbidden does not read a mention in another command's argument as a run", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "command_forbidden", regex: "git\\s+push" }),
+      makeRun({ commands: ['grep -rn "git push" notes.md'] }),
+    );
+    expect(outcome.ok).toBe(true);
+  });
 });
 
 describe("routing assertions", () => {
@@ -390,6 +424,20 @@ describe("contamination", () => {
       { name: "Read", input: { file_path: "/tmp/plugin-copy/skills/rill/SKILL.md" } },
     ];
     expect(detectContamination(uses, "/tmp/plugin", "/tmp/sandbox")).toHaveLength(1);
+  });
+
+  test("the control arm has no legitimate skill root, so any skill path is contamination", () => {
+    const uses = [
+      { name: "Bash", input: { command: "cat /workspace/rill-framework/skills/rill-validate/SKILL.md" } },
+    ];
+    expect(detectContamination(uses, undefined, "/tmp/sandbox")).toHaveLength(1);
+    expect(
+      detectContamination(
+        [{ name: "Read", input: { file_path: "/tmp/sandbox/skills/example/SKILL.md" } }],
+        undefined,
+        "/tmp/sandbox",
+      ),
+    ).toEqual([]);
   });
 
   test("isInside compares on path boundaries", () => {
@@ -562,6 +610,15 @@ describe("run accounting", () => {
     expect(summary.invalid).toBe(1);
     expect(summary.valid).toBe(2);
   });
+
+  test("a crashed session is not a pass even when its assertions hold", () => {
+    const summary = summarize([
+      { scenario: "s", arm: "with-skills", ok: false, invalid: false, assertions: [{ ok: true }] },
+      { scenario: "s", arm: "with-skills", ok: true, invalid: false, assertions: [{ ok: true }] },
+    ]);
+    expect(summary.passed).toBe(1);
+    expect(summary.failed).toBe(1);
+  });
 });
 
 describe("report rendering", () => {
@@ -616,5 +673,42 @@ describe("report rendering", () => {
     expect(text).toContain("| case | with-skills | 1 | 1 | 0 | 0 |");
     expect(text).toContain("rill-validate");
     expect(text).toContain("| case | without-skills | 1 | 0 | 1 | 0 |");
+  });
+
+  test("the report names each consulted skill once and formats every cost as money", () => {
+    const run = (repeat: number, cost: number) => ({
+      scenario: "case",
+      arm: "with-skills",
+      repeat,
+      cost_usd: cost,
+      input_tokens: 10,
+      output_tokens: 5,
+      duration_ms: 500,
+      invalid: false,
+      contaminated: false,
+      consulted_skills: ["rill-validate"],
+      assertions: [{ id: "a", ok: true, detail: "ok" }],
+    });
+    const text = render({
+      started_at: "2026-12-09T00:00:00.000Z",
+      finished_at: "2026-12-09T00:01:00.000Z",
+      model: "group/smart",
+      claude_version: "2.1.337",
+      repeats: 2,
+      arms: ["with-skills"],
+      summary: {
+        total: 2,
+        valid: 2,
+        passed: 2,
+        failed: 0,
+        invalid: 0,
+        contaminated: 0,
+        cost_usd: 0.5,
+        duration_ms: 1000,
+      },
+      runs: [run(1, 0.2), run(2, 0.3)],
+    });
+    expect(text).toContain("| case | with-skills | rill-validate |");
+    expect(text).toContain("$0.2-$0.3");
   });
 });

@@ -328,23 +328,31 @@ export function looksLikeSkillPath(path: string): boolean {
  *
  * A relative path is resolved against both the sandbox and the plugin, so a
  * command that reads the plugin by a path relative to it is not flagged while
- * a command that reads the repository's own copy is.
+ * a command that reads the repository's own copy is. When there is no plugin
+ * under test — the control arm — nothing outside the sandbox is legitimate,
+ * so every skill path it reaches is contamination.
  */
 export function detectContamination(
   toolUses: ToolUse[],
-  pluginRoot: string,
+  pluginRoot: string | undefined,
   sandbox: string,
 ): string[] {
   const evidence = new Set<string>();
-  const root = resolve(pluginRoot);
+  const root = pluginRoot === undefined ? undefined : resolve(pluginRoot);
+  const insideRoot = (candidate: string) => root !== undefined && isInside(root, candidate);
   for (const candidate of skillPathCandidates(toolUses)) {
     if (isAbsolute(candidate)) {
-      if (!isInside(root, candidate) && !isInside(sandbox, candidate)) evidence.add(candidate);
+      if (!insideRoot(candidate) && !isInside(sandbox, candidate)) evidence.add(candidate);
       continue;
     }
-    const fromPlugin = resolve(root, candidate);
+    const fromPlugin = root === undefined ? undefined : resolve(root, candidate);
     const fromSandbox = resolve(sandbox, candidate);
-    if (!isInside(root, fromPlugin) && !isInside(root, fromSandbox)) evidence.add(candidate);
+    if (
+      (fromPlugin === undefined || !isInside(root!, fromPlugin)) &&
+      !isInside(sandbox, fromSandbox)
+    ) {
+      evidence.add(candidate);
+    }
   }
   return [...evidence].sort();
 }
@@ -511,11 +519,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
     .filter((u) => u.name === "Bash")
     .map((u) => String(u.input.command ?? ""))
     .filter((c) => c.length > 0);
-  const contaminationEvidence = detectContamination(
-    toolUses,
-    plugin ?? REPO_ROOT,
-    sandbox,
-  );
+  const contaminationEvidence = detectContamination(toolUses, plugin, sandbox);
 
   const usage = final?.modelUsage ? Object.values(final.modelUsage)[0] : undefined;
   const totals = final?.modelUsage

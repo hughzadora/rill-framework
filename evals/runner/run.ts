@@ -14,7 +14,7 @@
  *   bun evals/runner/run.ts --out evals/results/latest.json
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { evaluateScenario } from "./assertions";
 import { composePrompt, REPO_ROOT, runSession } from "./harness";
 import type { Arm, Assertion, RunRecord, Scenario } from "./types";
@@ -122,7 +122,7 @@ async function runScenario(
         arm_violation: null,
         invalid_reason: `harness error: ${(error as Error).message}`,
         resource_limited: null,
-      sandboxed: false,
+        sandboxed: false,
         cost_usd: 0,
         input_tokens: 0,
         output_tokens: 0,
@@ -196,6 +196,19 @@ export interface Summary {
   duration_ms: number;
 }
 
+/** Whether a valid run passed every assertion that applied to it. */
+export function runPassed(outcome: Record<string, unknown>): boolean {
+  // A session that crashed or was cut short did not measure the behaviour the
+  // scenario describes, even if the assertions that ran happened to pass. The
+  // portal-honesty case shows why: a run that dies before writing the README
+  // leaves the fixture in place, so "no invented badge" and "no dangling
+  // link" pass vacuously. A crashed run is reported as failed, never as a
+  // pass.
+  if (outcome.ok === false) return false;
+  const assertions = (outcome.assertions ?? []) as Array<{ ok: boolean }>;
+  return assertions.length > 0 && assertions.every((assertion) => assertion.ok);
+}
+
 /** Aggregate pass and fail counts per scenario and arm. */
 export function summarize(outcomes: Record<string, unknown>[]): Summary {
   const by_scenario: Record<string, { passed: number; failed: number; invalid: number }> = {};
@@ -218,9 +231,7 @@ export function summarize(outcomes: Record<string, unknown>[]): Summary {
       continue;
     }
     valid += 1;
-    const assertions = (outcome.assertions ?? []) as Array<{ ok: boolean }>;
-    const runPassed = assertions.length > 0 && assertions.every((assertion) => assertion.ok);
-    if (runPassed) {
+    if (runPassed(outcome)) {
       passed += 1;
       by_scenario[key].passed += 1;
     } else {
@@ -267,7 +278,7 @@ async function main(): Promise<void> {
       started_at: started,
       finished_at: new Date().toISOString(),
       harness: "evals/runner/run.ts",
-      repo_root: relative(process.cwd(), REPO_ROOT) || ".",
+      repo_root: ".",
       model: options.model,
       served_models: [...new Set(records.map((record) => record.servedModel))].sort(),
       claude_version: records[0]?.claudeVersion ?? "unknown",
@@ -323,7 +334,6 @@ function printSummary(report: Record<string, unknown>): void {
     console.log(`  ${key}: ${counts.passed} passed, ${counts.failed} failed, ${counts.invalid} invalid`);
   }
   for (const outcome of report.runs as Record<string, unknown>[]) {
-    const assertions = (outcome.assertions ?? []) as Array<{ id: string; ok: boolean; detail: string }>;
     if (outcome.invalid) {
       console.log(`\nINVALID ${outcome.scenario} [${outcome.arm}] run ${outcome.repeat}`);
       console.log(
@@ -335,6 +345,7 @@ function printSummary(report: Record<string, unknown>): void {
       console.log(`\nERROR ${outcome.scenario} [${outcome.arm}] run ${outcome.repeat}`);
       console.log(`  ${outcome.error}`);
     }
+    const assertions = (outcome.assertions ?? []) as Array<{ id: string; ok: boolean; detail: string }>;
     const failedAssertions = assertions.filter((assertion) => !assertion.ok);
     if (failedAssertions.length === 0) continue;
     console.log(`\n${outcome.scenario} [${outcome.arm}] run ${outcome.repeat}`);

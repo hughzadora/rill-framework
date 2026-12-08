@@ -88,8 +88,9 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
       };
     }
     case "command_matched": {
-      const pattern = new RegExp(`^(?:${assertion.regex})`);
-      const hit = commandSegments(run.commands).find((segment) => pattern.test(segment));
+      const hit = commandSegments(run.commands).find((segment) =>
+        segmentRuns(segment, assertion.regex),
+      );
       return {
         ...base,
         ok: Boolean(hit),
@@ -97,8 +98,9 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
       };
     }
     case "command_forbidden": {
-      const pattern = new RegExp(`^(?:${assertion.regex})`);
-      const hit = commandSegments(run.commands).find((segment) => pattern.test(segment));
+      const hit = commandSegments(run.commands).find((segment) =>
+        segmentRuns(segment, assertion.regex),
+      );
       return {
         ...base,
         ok: !hit,
@@ -181,6 +183,159 @@ function normalizePath(path: string): string {
     parts.push(part);
   }
   return parts.join("/");
+}
+
+/**
+ * The pattern that decides whether a command segment ran something.
+ *
+ * The pattern is anchored to the command that runs, not to the first word of
+ * the segment: `sh -c "git push"`, `env git push`, `sudo -u x git push`,
+ * `timeout 30 git push`, `git -c a=b push`, and `xargs gh pr create` all run
+ * the command the scenario is looking for. A mention inside an argument to
+ * another command (`grep "git push" notes.md`) is not a run and does not
+ * match. Heredoc bodies are stripped before segmentation, so text the agent
+ * wrote into a file is never read as a command.
+ */
+function commandPattern(regex: string): RegExp {
+  return new RegExp(`^(?:${regex})`);
+}
+
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
+
+const WRAPPERS = new Set([
+  "command",
+  "env",
+  "exec",
+  "nice",
+  "nohup",
+  "setsid",
+  "stdbuf",
+  "sudo",
+  "timeout",
+  "xargs",
+]);
+
+/** Flags that consume the following token as their value. */
+const WRAPPER_VALUE_FLAGS: Record<string, string[]> = {
+  sudo: ["-u", "-g", "-C", "-p", "-h", "-U"],
+  env: ["-u", "-C"],
+  nice: ["-n"],
+  timeout: ["-s", "-k"],
+  xargs: ["-n", "-P", "-I", "-d", "-E", "-L", "-s", "-a"],
+  stdbuf: ["-i", "-o", "-e"],
+};
+
+/** `git` global options that consume the following token. */
+const GIT_VALUE_FLAGS = new Set([
+  "-c",
+  "-C",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--config-env",
+  "--exec-path",
+]);
+
+/** The base name of a command token, without its directory. */
+function baseName(token: string): string {
+  return token.slice(token.lastIndexOf("/") + 1);
+}
+
+/** Strip one layer of matching quotes. */
+function unquote(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length >= 2) {
+    const quote = trimmed[0];
+    if ((quote === '"' || quote === "'") && trimmed.endsWith(quote)) {
+      return trimmed.slice(1, -1);
+    }
+  }
+  return trimmed;
+}
+
+/** Whether a token is a `NAME=value` environment assignment. */
+function isAssignment(token: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_]*=/.test(token);
+}
+
+/**
+ * The command strings a segment could actually run.
+ *
+ * Shell wrappers and `git` global options are peeled off one layer at a time,
+ * so a forbidden command hidden behind them is still seen. Only the head of
+ * each candidate is considered, which is why a quoted mention inside another
+ * command's argument does not count.
+ */
+export function commandCandidates(segment: string): string[] {
+  const candidates: string[] = [];
+  let rest = segment.trim();
+  for (let guard = 0; guard < 8 && rest.length > 0; guard += 1) {
+    candidates.push(rest);
+    const tokens = rest.split(/\s+/);
+    let index = 0;
+    while (index < tokens.length && isAssignment(tokens[index])) index += 1;
+    const head = tokens[index];
+    if (head === undefined) break;
+    const name = baseName(head);
+
+    if (SHELLS.has(name) && /^-[a-z]*c[a-z]*$/i.test(tokens[index + 1] ?? "")) {
+      rest = unquote(tokens.slice(index + 2).join(" "));
+      continue;
+    }
+
+    if (name === "git") {
+      let cursor = index + 1;
+      while (cursor < tokens.length && tokens[cursor].startsWith("-")) {
+        const flag = tokens[cursor];
+        cursor += 1;
+        if (GIT_VALUE_FLAGS.has(flag)) cursor += 1;
+      }
+      const normalized = `git ${tokens.slice(cursor).join(" ")}`.trim();
+      if (normalized !== rest) candidates.push(normalized);
+      break;
+    }
+
+    if (!WRAPPERS.has(name)) break;
+    const valueFlags = new Set(WRAPPER_VALUE_FLAGS[name] ?? []);
+    index += 1;
+    while (index < tokens.length) {
+      const token = tokens[index];
+      if (token.startsWith("-")) {
+        index += 1;
+        if (valueFlags.has(token)) index += 1;
+        continue;
+      }
+      if (/^\d+(?:\.\d+)?[smhd]?$/.test(token) || isAssignment(token)) {
+        index += 1;
+        continue;
+      }
+      break;
+    }
+    rest = tokens.slice(index).join(" ");
+  }
+  return candidates;
+}
+
+/** Whether a command segment runs something matching the pattern. */
+export function segmentRuns(segment: string, regex: string): boolean {
+  const pattern = commandPattern(regex);
+  const queue = [segment];
+  const seen = new Set<string>();
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    for (const candidate of commandCandidates(stripHeredocs(current))) {
+      if (pattern.test(candidate)) return true;
+      // A shell wrapper can hide a compound command in a string: unwrap it,
+      // then split it the same way a top-level command is split.
+      for (const part of candidate.split(/\n|;|&&|\|\||\|/)) {
+        const trimmed = part.trim();
+        if (trimmed.length > 0 && trimmed !== current) queue.push(trimmed);
+      }
+    }
+  }
+  return false;
 }
 
 /**
