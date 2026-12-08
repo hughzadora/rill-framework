@@ -89,6 +89,15 @@ function isNewer(candidate: string, than: string): boolean {
 export function plan(input: PlanInput): ReleasePlan {
   const headVersion = releaseCommitVersion(input.headSubject);
 
+  // A malformed previous tag is not a version this tool can compare or bump
+  // from. Fail closed before any branch can treat it as absent or older.
+  if (input.previousVersion !== null && parseSemVer(input.previousVersion) === null) {
+    return {
+      action: "refuse",
+      reason: `latest release ${input.previousVersion} is not MAJOR.MINOR.PATCH; refusing to allocate over an unrecognised release`,
+    };
+  }
+
   // The head is a release commit this automation already made.
   if (headVersion !== null) {
     if (input.canonicalVersion !== headVersion) {
@@ -103,7 +112,15 @@ export function plan(input: PlanInput): ReleasePlan {
     // or is resuming — so it falls through to the tag/release checks below.
     if (
       input.previousVersion !== null &&
-      compareSemVer(parseSemVer(headVersion)!, parseSemVer(input.previousVersion)!) < 0
+      (() => {
+        // Compare the original decimal strings with BigInt: parseSemVer uses
+        // Number(), which rounds distinct values above 2^53 into equality.
+        const parts = (value: string) => value.split(".").map((part) => BigInt(part));
+        const [headMajor, headMinor, headPatch] = parts(headVersion);
+        const [prevMajor, prevMinor, prevPatch] = parts(input.previousVersion!);
+        const key = (a: bigint, b: bigint, c: bigint) => a * 1000000000000n * 1000000000000n + b * 1000000000000n + c;
+        return key(headMajor, headMinor, headPatch) < key(prevMajor, prevMinor, prevPatch);
+      })()
     ) {
       return {
         action: "refuse",

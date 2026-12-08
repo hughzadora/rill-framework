@@ -260,3 +260,31 @@ describe("plan — retry determinism", () => {
     ).toMatchObject({ action: "refuse" });
   });
 });
+
+describe("plan — malformed latest tag", () => {
+  test("a release commit with an unparsable previous tag refuses instead of throwing", () => {
+    const result = plan(
+      input({
+        previousVersion: "0.2.0-rc1",
+        canonicalVersion: "0.2.0",
+        headSubject: "chore(release): v0.2.0",
+      }),
+    );
+    expect(result).toMatchObject({ action: "refuse" });
+  });
+});
+
+describe("plan — precise version comparison", () => {
+  test("a huge head version that rounds into the latest tag is refused", () => {
+    // Number() parses 9007199254740993 and 9007199254740992 to the same value.
+    // A naive `< 0` comparison would let the smaller one be tagged.
+    const result = plan(
+      input({
+        previousVersion: "9007199254740993.0.0",
+        canonicalVersion: "9007199254740992.0.0",
+        headSubject: "chore(release): v9007199254740992.0.0",
+      }),
+    );
+    expect(result).toMatchObject({ action: "refuse" });
+  });
+});
