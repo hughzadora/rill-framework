@@ -180,6 +180,14 @@ describe("SDK contract compatibility", () => {
     expect(results.some((r) => !r.ok && r.message.includes("newly required properties"))).toBe(true);
   });
 
+  test("accepts relaxing a required property to optional", () => {
+    const results = checkSdkCompat(
+      write("sdk-required-before.json", { properties: { name: { type: "string" } }, required: ["name"] }),
+      write("sdk-optional-after.json", { properties: { name: { type: "string" } } }),
+    );
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
   test("rejects a changed property type as breaking", () => {
     const results = checkSdkCompat(
       write("sdk-string.json", { properties: { name: { type: "string" } } }),

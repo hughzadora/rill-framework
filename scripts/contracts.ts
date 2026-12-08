@@ -530,7 +530,13 @@ export function checkSdkCompat(
 
   const prevRequired = new Set(prev.required ?? []);
   const currRequired = new Set(curr.required ?? []);
-  const removedRequired = [...prevRequired].filter((field) => !currRequired.has(field));
+  const currProps = new Set(Object.keys(curr.properties));
+  // A required field that became optional but still exists is a compatible
+  // relaxation; a required field that disappeared is breaking (and is also
+  // reported below as a removed property).
+  const removedRequired = [...prevRequired].filter(
+    (field) => !currRequired.has(field) && !currProps.has(field),
+  );
   if (removedRequired.length > 0) {
     results.push({ ok: false, message: `SDK: removed required fields: ${removedRequired.join(", ")}` });
   }
@@ -540,7 +546,6 @@ export function checkSdkCompat(
     results.push({ ok: false, message: `SDK: newly required properties: ${newlyRequired.join(", ")}` });
   }
   const prevProps = new Set(Object.keys(prev.properties));
-  const currProps = new Set(Object.keys(curr.properties));
   const removedProps = [...prevProps].filter((prop) => !currProps.has(prop));
   if (removedProps.length > 0) {
     results.push({ ok: false, message: `SDK: removed properties: ${removedProps.join(", ")}` });
