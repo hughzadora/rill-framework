@@ -41,6 +41,21 @@ function isDirty(git: Git, path: string): boolean {
 /** The paths a bump writes; a release must never fold in unrelated edits. */
 const RELEASE_WRITES = ["plugin.json", ".claude-plugin/plugin.json", "packages/rill-compiler/package.json", "bun.lock", "README.md", "packages/rill-compiler/README.md"] as const;
 
+/**
+ * The body the release automation uses for its version pull request.
+ *
+ * It says what the PR is and what the merge triggers, so a reviewer reading it
+ * on the repository knows that merging — not approving the PR — is what
+ * publishes this version.
+ */
+const RELEASE_PR_BODY = [
+  "The release automation's version commit.",
+  "",
+  "Merging this pull request lets the release workflow tag the version and publish its assets. No manual steps are required.",
+  "",
+  "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+].join("\n");
+
 function assertReleaseTreeClean(git: Git, root: string): void {
   const dirty = RELEASE_WRITES.filter((path) => existsSync(join(root, path)) && isDirty(git, path));
   if (dirty.length > 0) throw new Error(`refusing to release with uncommitted changes in ${dirty.join(", ")}`);
@@ -159,8 +174,12 @@ function buildInput(
   const { commits, changedPaths } = commitRange(git, previousVersion);
   // A commit whose subject carries the canonical version is the automation's
   // own release commit; only its presence may authorise resuming that version.
-  const canonicalReleaseCommit =
-    commits.find((commit) => releaseCommitVersion(commit.message.split("\n", 1)[0] ?? "") === version)?.sha ?? null;
+  // `git log` lists newest first, so the last match is the oldest commit that
+  // bumped to this version — the one to tag when a pull request merged it.
+  const releaseCommits = commits.filter(
+    (commit) => releaseCommitVersion(commit.message.split("\n", 1)[0] ?? "") === version,
+  );
+  const canonicalReleaseCommit = releaseCommits.at(-1)?.sha ?? null;
   return {
     previousVersion,
     canonicalVersion: version,
@@ -285,9 +304,11 @@ function main(): number {
 
   // apply
   if (decision.action === "skip") return 0;
+  if (decision.action === "refuse") return 1;
   let saved: Map<string, Buffer> | null = null;
+  const noPush = process.env.RILL_NO_PUSH === "1";
   try {
-    if (decision.action === "bump-and-release") {
+    if (decision.action === "bump-and-open-pr") {
       assertReleaseTreeClean(git, root);
       saved = snapshot(root);
       const changed = setVersion(root, decision.version);
@@ -303,23 +324,55 @@ function main(): number {
       }
       git(["add", ...changed]);
       git(["commit", "-m", `chore(release): v${decision.version}`]);
-      if (process.env.RILL_NO_PUSH !== "1") git(["push", "origin", "HEAD:main"]);
+      // The bump reaches main through a pull request, never a direct push: the
+      // repository's own ruleset refuses pushes to the default branch from any
+      // actor, so a direct push rejects and leaves the run red with nothing
+      // published. The branch is pushed, the pull request is opened, and the
+      // tag step belongs to the run that follows the merge.
+      const branch = `release/v${decision.version}`;
+      if (!noPush) {
+        git(["push", "-u", "origin", `HEAD:refs/heads/${branch}`]);
+        const prUrl = execFileSync(
+          "gh",
+          [
+            "pr",
+            "create",
+            "--base",
+            "main",
+            "--head",
+            branch,
+            "--title",
+            `chore(release): v${decision.version}`,
+            "--body",
+            RELEASE_PR_BODY,
+          ],
+          { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+        ).trim();
+        // A created pull request remains queued in the API briefly before it is
+        // visible to the workflow's next `gh` call. The queueing is GitHub's,
+        // so the automation reports the URL and lets the merge trigger the
+        // tagging run rather than waiting here.
+        console.log(`ok\trelease-apply\t-\tversion commit for v${decision.version} is on ${prUrl}`);
+      }
+      return 0;
     }
-    if (decision.action === "bump-and-release" || decision.action === "tag-and-release") {
+    if (decision.action === "tag-and-release") {
       if (tagExists(decision.version)) {
         console.error(`FAIL\trelease-apply\t-\ttag v${decision.version} already exists; refusing to move it`);
         return 1;
       }
-      // A resumed tag goes on the commit the plan named — the release commit,
-      // which may be an ancestor of HEAD — not blindly on HEAD.
-      const target = decision.action === "tag-and-release" ? decision.commit : "HEAD";
-      git(["tag", "-a", `v${decision.version}`, target, "-m", `v${decision.version}`]);
-      if (process.env.RILL_NO_PUSH !== "1") git(["push", "origin", `v${decision.version}`]);
+      // The tag goes on the commit the plan named: the release commit, which
+      // may be an ancestor of HEAD when the bump arrived through a merge whose
+      // range has since moved on.
+      git(["tag", "-a", `v${decision.version}`, decision.commit, "-m", `v${decision.version}`]);
+      if (!noPush) git(["push", "origin", `v${decision.version}`]);
     }
   } catch (error) {
     restore(saved, root);
     // A failed git or filesystem step (a rejected push, a tag that exists only
-    // on the remote) must surface as a clean refusal, not an unhandled stack.
+    // on the remote, an unavailable API) must surface as a clean refusal, not
+    // an unhandled stack. The working tree is restored first so a rejected
+    // attempt leaves no local trace.
     console.error(`FAIL\trelease-apply\t-\t${(error as Error).message.split("\n")[0]}`);
     return 1;
   }

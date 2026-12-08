@@ -59,12 +59,12 @@ describe("plan — bootstrap", () => {
 
 describe("plan — allocation", () => {
   test("routine release bumps PATCH", () => {
-    expect(plan(input({}))).toMatchObject({ action: "bump-and-release", version: "0.1.1" });
+    expect(plan(input({}))).toMatchObject({ action: "bump-and-open-pr", version: "0.1.1" });
   });
 
   test("feature bumps MINOR", () => {
     const result = plan(input({ commits: [c("feat: add")], headSubject: "feat: add" }));
-    expect(result).toMatchObject({ action: "bump-and-release", version: "0.2.0" });
+    expect(result).toMatchObject({ action: "bump-and-open-pr", version: "0.2.0" });
   });
 
   test("skips when no released path changed", () => {
@@ -81,7 +81,7 @@ describe("plan — allocation", () => {
         changedPaths: [...released, "README.md"],
       }),
     );
-    expect(result).toMatchObject({ action: "bump-and-release", version: "0.1.1" });
+    expect(result).toMatchObject({ action: "bump-and-open-pr", version: "0.1.1" });
   });
 });
 
@@ -208,6 +208,53 @@ describe("plan — recovering a half-finished release", () => {
   });
 });
 
+describe("plan — a release delivered by pull request", () => {
+  test("an allocated version is delivered as a pull request, never a direct push", () => {
+    // The repository's own ruleset refuses pushes to the default branch from
+    // any actor, so the version commit must travel through a pull request.
+    const result = plan(input({}));
+    expect(result).toMatchObject({ action: "bump-and-open-pr", version: "0.1.1" });
+    expect("commit" in result).toBe(false);
+  });
+
+  test("the merged version commit is tagged at itself, not at the merge or a later commit", () => {
+    // After the merge, HEAD's subject is the merge commit but the release
+    // commit is an ancestor; the tag belongs on the release commit.
+    const result = plan(
+      input({
+        canonicalVersion: "0.1.1",
+        previousVersion: "0.1.0",
+        headSubject: "Merge pull request #61 from hughzadora/release/v0.1.1",
+        canonicalReleaseCommit: "release-sha",
+        commits: [
+          c("Merge pull request #61"),
+          c("chore(release): v0.1.1"),
+          c("feat: the feature that earned the release"),
+        ],
+      }),
+    );
+    expect(result).toMatchObject({ action: "tag-and-release", version: "0.1.1", commit: "release-sha" });
+  });
+
+  test("a tagged but unpublished merge is published before a newer version is allocated", () => {
+    const result = plan(input({ releaseExists: () => false }));
+    expect(result).toMatchObject({ action: "release-assets-only", version: "0.1.0" });
+  });
+
+  test("a merged release commit that was already tagged and released is skipped", () => {
+    const result = plan(
+      input({
+        canonicalVersion: "0.1.0",
+        previousVersion: "0.1.0",
+        headSubject: "chore(release): v0.1.0",
+        canonicalReleaseCommit: "release-sha",
+        tagExists: () => true,
+      }),
+    );
+    expect(result).toMatchObject({ action: "skip" });
+  });
+});
+
 describe("plan — drift and refusal", () => {
   test("a hand-edited version is refused, not released", () => {
     const result = plan(input({ canonicalVersion: "0.3.0", previousVersion: "0.1.0" }));
@@ -223,7 +270,7 @@ describe("plan — drift and refusal", () => {
 describe("plan — unknown release state", () => {
   test("a local run does not treat an unknown release as missing", () => {
     const result = plan(input({ releaseExists: () => null }));
-    expect(result).toMatchObject({ action: "bump-and-release", version: "0.1.1" });
+    expect(result).toMatchObject({ action: "bump-and-open-pr", version: "0.1.1" });
   });
 
   test("a local run skips a tagged release commit whose state it cannot see", () => {

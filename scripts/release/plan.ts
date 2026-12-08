@@ -44,7 +44,7 @@ import { allocate, compareSemVer, parseSemVer, type Commit } from "./version";
 export type ReleasePlan =
   | { action: "skip"; reason: string }
   | { action: "refuse"; reason: string }
-  | { action: "bump-and-release"; version: string; reason: string }
+  | { action: "bump-and-open-pr"; version: string; reason: string }
   | { action: "tag-and-release"; version: string; commit: string; reason: string }
   | { action: "release-assets-only"; version: string; reason: string };
 
@@ -58,9 +58,12 @@ export type PlanInput = {
   /** The head commit's subject line. */
   headSubject: string;
   /**
-   * The SHA of a commit in range whose subject is `chore(release): v<canonical
-   * version>`, or null. Its presence is what distinguishes a release the
-   * automation started from a hand-edited version.
+   * The SHA of the *oldest* commit in range whose subject is `chore(release):
+   * v<canonical version>`, or null. Its presence is what distinguishes a release
+   * the automation started from a hand-edited version. The oldest matters: a
+   * release delivered through a pull request arrives as a merge commit whose
+   * range may contain later commits, so the bump itself — not the merge that
+   * carried it — is what must be tagged.
    */
   canonicalReleaseCommit: string | null;
   /** Commits since the latest tag (the whole history when bootstrapping). */
@@ -132,7 +135,6 @@ export function plan(input: PlanInput): ReleasePlan {
         action: "tag-and-release",
         version: headVersion,
         commit: input.headCommit,
-        tagCommit: input.headCommit,
         reason: `resume: tag v${headVersion} is missing for the release commit at head`,
       };
     }
@@ -170,7 +172,6 @@ export function plan(input: PlanInput): ReleasePlan {
       action: "tag-and-release",
       version: input.canonicalVersion,
       commit: input.headCommit,
-      tagCommit: input.headCommit,
       reason: `bootstrap: first release tags the committed version ${input.canonicalVersion}; no version commit is needed`,
     };
   }
@@ -202,8 +203,7 @@ export function plan(input: PlanInput): ReleasePlan {
         action: "tag-and-release",
         version: input.canonicalVersion,
         commit: input.canonicalReleaseCommit,
-        tagCommit: input.canonicalReleaseCommit,
-        reason: `resume: the release commit for v${input.canonicalVersion} is on main but its tag is missing`,
+        reason: `resume: the release commit for v${input.canonicalVersion} reached main but its tag is missing`,
       };
     }
     return {
@@ -235,5 +235,5 @@ export function plan(input: PlanInput): ReleasePlan {
       reason: `GitHub Release v${allocation.version} already exists without a tag; refusing to allocate a version that is already published`,
     };
   }
-  return { action: "bump-and-release", version: allocation.version, reason: allocation.reason };
+  return { action: "bump-and-open-pr", version: allocation.version, reason: allocation.reason };
 }

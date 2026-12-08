@@ -1,23 +1,33 @@
 # Release the Framework's single unified version.
 #
 # Runs on a push to `main`, and can be dispatched by hand to finish an
-# interrupted release. It never runs on pull requests, so untrusted PR code
-# never executes here. Normal compilation, tests, and checks run locally; this
-# workflow is the one approved hosted exception, and it publishes.
+# interrupted release. It never runs on pull-request code, so untrusted PR code
+# never executes here; the release automation's own version pull request is the
+# exception, and it contains only manifest and generated-file changes. Normal
+# compilation, tests, and checks run locally; this workflow is the one approved
+# hosted exception, and it publishes.
 #
-# The flow:
-#   1. plan    — read observable state, decide one action (skip / refuse /
-#                bump / tag / publish assets)
-#   2. apply   — bump the manifests from plugin.json, commit, tag, push
-#   3. build   — check out the exact release tag, pack the tarball, verify its
-#                contents and a clean-consumer install
-#   4. publish — create the GitHub Release with assets, checksums, provenance
+# An allocated version is delivered in two runs, because the repository's own
+# ruleset refuses pushes to the default branch from any actor:
+#
+#   run 1 (the push that earns the release)
+#     1. plan    — read observable state, decide one action (skip / refuse /
+#                   open the version PR / tag / publish assets)
+#     2. apply   — write the version manifests and README renders, push a
+#                   release branch, and open the pull request
+#
+#   run 2 (the merge of that pull request)
+#     1. plan    — see the version commit in range and resume at tagging
+#     2. apply   — tag the release commit itself
+#     3. build   — check out the exact release tag, pack the tarball, verify its
+#                  contents and a clean-consumer install
+#     4. publish — create the GitHub Release with assets, checksums, provenance
 #
 # Protections:
 #   - `contents: write` only; every other permission is empty.
 #   - `concurrency` serialises release runs and never cancels one in progress,
 #     so two pushes cannot publish at once.
-#   - A release commit at HEAD resumes the missing step instead of bumping
+#   - A release commit in range resumes the missing step instead of bumping
 #     again (see scripts/release/plan.ts), which breaks the recursive loop.
 #   - The apply step re-plans and refuses if the state moved since planning.
 #   - The build runs on the release tag, not on the pre-bump checkout.
@@ -100,13 +110,18 @@ jobs:
             exit "${PLAN_STATUS}"
           fi
 
-      - name: Apply the plan (bump, commit, tag, push)
-        if: steps.plan.outputs.action == 'bump-and-release' || steps.plan.outputs.action == 'tag-and-release'
+      - name: Apply the plan (open the version pull request, or tag the merged release)
+        if: steps.plan.outputs.action == 'bump-and-open-pr' || steps.plan.outputs.action == 'tag-and-release'
         env:
           RILL_RELEASE_STATE: known
           RILL_RELEASES: ${{ steps.plan.outputs.releases }}
           RILL_EXPECT_ACTION: ${{ steps.plan.outputs.action }}
           RILL_EXPECT_VERSION: ${{ steps.plan.outputs.version }}
+          # The ruleset on the default branch refuses pushes to it from any
+          # actor, so an allocated version never reaches main directly. The
+          # version commit goes on a release branch and a pull request carries
+          # the merge that then triggers this workflow's tagging run.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -114,7 +129,7 @@ jobs:
           bun scripts/release/index.ts apply
 
       - name: Check out the release tag
-        if: steps.plan.outputs.action != 'skip'
+        if: steps.plan.outputs.action == 'tag-and-release' || steps.plan.outputs.action == 'release-assets-only'
         env:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
@@ -126,18 +141,18 @@ jobs:
           test "$(jq -r .version plugin.json)" = "${VERSION}"
 
       - name: Install dependencies from the locked tag
-        if: steps.plan.outputs.action != 'skip'
+        if: steps.plan.outputs.action == 'tag-and-release' || steps.plan.outputs.action == 'release-assets-only'
         run: bun install --frozen-lockfile
 
       - name: Build and verify the release tarball
-        if: steps.plan.outputs.action != 'skip'
+        if: steps.plan.outputs.action == 'tag-and-release' || steps.plan.outputs.action == 'release-assets-only'
         run: |
           set -euo pipefail
           bun scripts/release/package.ts build --out dist
           bun scripts/release/package.ts verify
 
       - name: Publish the GitHub Release
-        if: steps.plan.outputs.action != 'skip'
+        if: steps.plan.outputs.action == 'tag-and-release' || steps.plan.outputs.action == 'release-assets-only'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.plan.outputs.version }}
