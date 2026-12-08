@@ -489,8 +489,13 @@ function readSdkContract(
   }
   for (const [name, schema] of Object.entries(value.properties)) {
     if (!isRecord(schema)) return { errors: [`${label} property "${name}" is not a JSON object`] };
-    if (schema.type !== undefined && typeof schema.type !== "string") {
-      return { errors: [`${label} property "${name}" type is not a string`] };
+    if (schema.type !== undefined) {
+      const union = Array.isArray(schema.type)
+        && schema.type.length > 0
+        && schema.type.every((type) => typeof type === "string");
+      if (typeof schema.type !== "string" && !union) {
+        return { errors: [`${label} property "${name}" type is not a string or string array`] };
+      }
     }
   }
   return {
@@ -501,7 +506,11 @@ function readSdkContract(
 
 const schemaType = (schema: unknown): string | undefined => {
   if (!isRecord(schema)) return undefined;
-  return typeof schema.type === "string" ? schema.type : undefined;
+  if (typeof schema.type === "string") return schema.type;
+  if (Array.isArray(schema.type) && schema.type.length > 0 && schema.type.every((type) => typeof type === "string")) {
+    return [...schema.type].sort().join("|");
+  }
+  return undefined;
 };
 
 const changedSchemaTypes = (previous: Record<string, unknown>, current: Record<string, unknown>): string[] =>

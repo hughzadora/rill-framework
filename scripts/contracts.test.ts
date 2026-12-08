@@ -537,11 +537,20 @@ describe("contract document shape validation", () => {
     expect(results.some((r) => !r.ok && r.message.includes('property "name" is not a JSON object'))).toBe(true);
   });
 
-  test("an SDK property type that is not a string fails closed", () => {
+  test("accepts an unchanged JSON Schema type union", () => {
+    const union = { properties: { name: { type: ["string", "null"] } } };
+    const results = checkSdkCompat(
+      write("sdk-union-before.json", union),
+      write("sdk-union-after.json", union),
+    );
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  test("an SDK property type that is not a string or string array fails closed", () => {
     const results = checkSdkCompat(
       write("sdk-bad-type.json", { properties: { name: { type: 42 } } }),
       "scripts/fixtures/sdk-v1.json",
     );
-    expect(results.some((r) => !r.ok && r.message.includes('property "name" type is not a string'))).toBe(true);
+    expect(results.some((r) => !r.ok && r.message.includes('property "name" type is not a string or string array'))).toBe(true);
   });
 });
