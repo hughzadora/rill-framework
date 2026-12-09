@@ -659,12 +659,19 @@ export function extractLinks(text: string): string[] {
 // --- links ---------------------------------------------------------------
 
 export function slug(heading: string): string {
-  return heading
+  let cleaned = heading
     .trim()
     .toLowerCase()
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  // Reapply tag removal until it reaches a fixed point: removing an outer tag
+  // can expose a nested one, and the result flows back into the next call.
+  let previous: string;
+  do {
+    previous = cleaned;
+    cleaned = cleaned.replace(/<[^>]+>/g, "");
+  } while (cleaned !== previous);
+  return cleaned
     .replace(/[^\p{L}\p{N}\s_-]/gu, "")
     .replace(/\s/g, "-");
 }
