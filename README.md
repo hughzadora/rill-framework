@@ -256,4 +256,4 @@ Both adapted files retain their upstream license notices. The durable record of 
 
 Rill turns an agent into a disciplined engineer: it finds the real problem, settles the design, builds the smallest correct change, proves it on the real artifact, and delivers through native GitHub issues and pull requests. It is a method and a skills bundle, not a runtime, generator, orchestration engine, or project management service.
 
-**Status:** Experimental, version 0.2.0.
+**Status:** Experimental, version 0.2.1.
