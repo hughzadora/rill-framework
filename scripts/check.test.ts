@@ -8,6 +8,7 @@ import {
   checkHeritage,
   checkLinks,
   checkManifests,
+  checkScenarios,
   checkSkills,
   checkSourceMap,
   globExists,
@@ -69,6 +70,149 @@ describe("eval fixtures", () => {
     };
     const results = checkEvals(evalSchema, bad);
     expect(results.some((r) => !r.ok && r.message.includes("duplicate eval ids"))).toBe(true);
+  });
+});
+
+describe("scenario gate", () => {
+  const schema = readJson("evals/scenarios.schema.json") as object;
+  const data = readJson("evals/scenarios.json") as { scenarios: unknown[] };
+  const skills = ["rill-quick-change", "rill-validate", "rill-deliver", "rill-implement"];
+
+  /** An assertion with the fields the schema requires. */
+  function assertion(overrides: Record<string, unknown>): Record<string, unknown> {
+    return { description: "an observable outcome", applies_to: ["with-skills", "without-skills"], ...overrides };
+  }
+
+  /** A minimal scenario the gate accepts, so each test can break one thing. */
+  function scenario(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id: 1,
+      name: "case",
+      category: "quick-change",
+      skill: "rill-quick-change",
+      arms: ["with-skills", "without-skills"],
+      prompt: "Fix the typo.",
+      fixture: { "README.md": "Contat us\n" },
+      setup: [],
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "README.md" }),
+        assertion({ id: "fixed", kind: "file_contains", path: "README.md", value: "Contact us" }),
+        assertion({ id: "gone", kind: "file_lacks", path: "README.md", regex: "Contat us" }),
+      ],
+      ...overrides,
+    };
+  }
+
+  function check(overrides: Record<string, unknown> = {}) {
+    return checkScenarios(
+      schema,
+      { kind: "scenarios", skill_name: "rill-evals", scenarios: [scenario(overrides)] },
+      skills,
+    );
+  }
+
+  function messages(results: Array<{ ok: boolean; message: string }>): string {
+    return results.map((result) => result.message).join(" | ");
+  }
+
+  test("the real scenario file passes", () => {
+    const results = checkScenarios(schema, data, [
+      "rill-quick-change",
+      "rill-validate",
+      "rill-deliver",
+      "rill-implement",
+      "rill-specify",
+      "rill-plan",
+      "rill-tasks",
+      "rill-migration",
+      "rill-documentation",
+      "rill-heritage",
+      "rill",
+      "rill-workflow",
+      "brainstorming",
+      "grilling",
+    ]);
+    expect(messages(results)).toContain("no vacuous assertions");
+  });
+
+  test("a well-formed scenario passes", () => {
+    expect(check()[0].ok).toBe(true);
+  });
+
+  test("an assertion that targets a file the fixture never creates is rejected", () => {
+    const results = check({
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "missing.md" }),
+        assertion({ id: "gone", kind: "file_lacks", path: "README.md", regex: "Contat", applies_to: ["without-skills"] }),
+      ],
+    });
+    expect(messages(results)).toContain("which the fixture does not create");
+  });
+
+  test("a glob that matches no fixture file is rejected", () => {
+    const results = check({
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "README.md" }),
+        assertion({ id: "none", kind: "no_regex_in_files", glob: "*.ts", regex: "skip", applies_to: ["without-skills"] }),
+      ],
+    });
+    expect(messages(results)).toContain("matches no fixture file");
+  });
+
+  test("a file_lacks pattern the fixture never contained is rejected", () => {
+    const results = check({
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "README.md" }),
+        assertion({ id: "gone", kind: "file_lacks", path: "README.md", regex: "nowhere", applies_to: ["without-skills"] }),
+      ],
+    });
+    expect(messages(results)).toContain("never contains");
+  });
+
+  test("an unknown skill name is rejected", () => {
+    expect(messages(check({ skill: "rill-imaginary" }))).toContain("unknown skill");
+  });
+
+  test("a scenario that forbids the skill it applies is rejected", () => {
+    const results = check({
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "README.md" }),
+        assertion({
+          id: "no",
+          kind: "skill_not_consulted_any",
+          skills: ["rill-quick-change"],
+          applies_to: ["without-skills"],
+        }),
+      ],
+    });
+    expect(messages(results)).toContain("forbids the skill the scenario applies");
+  });
+
+  test("an arm with no assertion is rejected", () => {
+    const results = check({
+      arms: ["with-skills", "without-skills", "with-skills-uninvoked"],
+      assertions: [assertion({ id: "kept", kind: "file_exists", path: "README.md" })],
+    });
+    expect(messages(results)).toContain("with no assertion that applies to it");
+  });
+
+  test("a scenario with no control-arm assertion is rejected", () => {
+    const results = check({
+      arms: ["with-skills", "without-skills"],
+      assertions: [assertion({ id: "kept", kind: "file_exists", path: "README.md", applies_to: ["with-skills"] })],
+    });
+    expect(messages(results)).toContain("no assertion that applies to the control arm");
+  });
+
+  test("an assertion that applies to an arm the scenario does not run is rejected", () => {
+    const results = check({
+      arms: ["with-skills", "without-skills"],
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "README.md" }),
+        assertion({ id: "extra", kind: "file_exists", path: "README.md", applies_to: ["with-skills-uninvoked"] }),
+      ],
+    });
+    expect(messages(results)).toContain("which the scenario does not run");
   });
 });
 
@@ -690,7 +834,12 @@ describe("heritage register", () => {
 
   test("accept the real register", () => {
     const data = readJson("skills/rill-heritage/references/register.json");
-    const results = checkHeritage(heritageSchema, data, exists, ["ajv", "eta"]);
+    const results = checkHeritage(heritageSchema, data, exists, [
+      "ajv",
+      "eta",
+      "@stryker-mutator/core",
+      "fast-check",
+    ]);
     expect(results.every((r) => r.ok)).toBe(true);
   });
 

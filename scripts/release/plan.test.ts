@@ -24,11 +24,24 @@ function input(overrides: Partial<PlanInput>): PlanInput {
 describe("releaseCommitVersion", () => {
   test("recognises the automation's release commit", () => {
     expect(releaseCommitVersion("chore(release): v0.1.1")).toBe("0.1.1");
+    // Multi-digit components and exact boundaries: a version is not a prefix of
+    // a longer one, and the subject is the whole line, not a fragment of it.
+    expect(releaseCommitVersion("chore(release): v0.1.10")).toBe("0.1.10");
+    expect(releaseCommitVersion("chore(release): v12.34.567")).toBe("12.34.567");
   });
 
   test("ignores ordinary commits", () => {
     expect(releaseCommitVersion("chore(release): prepare notes")).toBeNull();
     expect(releaseCommitVersion("feat: add")).toBeNull();
+  });
+
+  test("does not match the release subject inside a longer line", () => {
+    // A merge commit that mentions the release, or a subject with trailing
+    // text, is not the automation's own release commit — even when the
+    // release text ends the line.
+    expect(releaseCommitVersion("Merge chore(release): v0.1.1 into main")).toBeNull();
+    expect(releaseCommitVersion("Merge chore(release): v0.1.1")).toBeNull();
+    expect(releaseCommitVersion("chore(release): v0.1.1 (#61)")).toBeNull();
   });
 });
 
@@ -331,6 +344,29 @@ describe("plan — precise version comparison", () => {
         canonicalVersion: "9007199254740992.0.0",
         headSubject: "chore(release): v9007199254740992.0.0",
       }),
+    );
+    expect(result).toMatchObject({ action: "refuse" });
+  });
+
+  test("a release commit at head with no previous release does not compare against null", () => {
+    // The bootstrap path has no latest tag. A rollback check that ignores the
+    // null guard would compare against a null version and crash.
+    const result = plan(
+      input({
+        previousVersion: null,
+        canonicalVersion: "0.1.0",
+        headSubject: "chore(release): v0.1.0",
+        tagExists: () => false,
+        releaseExists: () => null,
+      }),
+    );
+    expect(result).toMatchObject({ action: "tag-and-release", version: "0.1.0" });
+  });
+
+  test("a hand-edited version that is malformed is refused before any comparison", () => {
+    // isNewer must not crash on a canonicalVersion that is not MAJOR.MINOR.PATCH.
+    const result = plan(
+      input({ canonicalVersion: "0.1.x", previousVersion: "0.1.0" }),
     );
     expect(result).toMatchObject({ action: "refuse" });
   });

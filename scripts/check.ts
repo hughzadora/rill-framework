@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, extname } from "node:path";
 import Ajv2020 from "ajv/dist/2020";
+import { matchesGlob } from "../evals/runner/assertions";
+import { ASSERTION_KINDS } from "../evals/runner/types";
 import { checkVersions } from "./release/manifests";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -251,6 +253,193 @@ export function checkEvals(
     results.push({ ok: true, message: `${evals.length} eval fixtures valid, ids unique` });
   }
   return results;
+}
+
+/**
+ * Validate the behavioral scenarios.
+ *
+ * Beyond the schema, this rejects assertions that could never discriminate:
+ * a path the fixture does not create, a glob that matches nothing, or a skill
+ * name the repository does not ship. A vacuous assertion passes without
+ * measuring anything, so it is a defect, not a convenience.
+ */
+export function checkScenarios(
+  schema: object,
+  data: unknown,
+  skillNames: string[],
+): Result[] {
+  const results: Result[] = [];
+  const { valid, errors } = validateAgainstSchema(schema, data);
+  if (!valid) {
+    results.push({ ok: false, message: `eval scenarios fail schema: ${errors.join("; ")}` });
+    return results;
+  }
+  const scenarios = (data as { scenarios: ScenarioShape[] }).scenarios;
+
+  const schemaKinds = schemaAssertionKinds(schema);
+  const runnerKinds = [...ASSERTION_KINDS].sort();
+  if (schemaKinds.sort().join(",") !== runnerKinds.join(",")) {
+    results.push({
+      ok: false,
+      message: `eval scenario schema kinds disagree with the runner: schema ${schemaKinds.join(", ")}; runner ${runnerKinds.join(", ")}`,
+    });
+  }
+
+  const seenIds = new Set<number>();
+  const seenNames = new Set<string>();
+  for (const scenario of scenarios) {
+    if (seenIds.has(scenario.id)) {
+      results.push({ ok: false, message: `duplicate scenario id: ${scenario.id}` });
+    }
+    seenIds.add(scenario.id);
+    if (seenNames.has(scenario.name)) {
+      results.push({ ok: false, message: `duplicate scenario name: ${scenario.name}` });
+    }
+    seenNames.add(scenario.name);
+
+    const fixturePaths = Object.keys(scenario.fixture);
+    if (!skillNames.includes(scenario.skill)) {
+      results.push({
+        ok: false,
+        message: `scenario ${scenario.name} names unknown skill ${scenario.skill}`,
+      });
+    }
+    const seenAssertionIds = new Set<string>();
+    for (const assertion of scenario.assertions) {
+      if (seenAssertionIds.has(assertion.id)) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} has duplicate assertion id: ${assertion.id}`,
+        });
+      }
+      seenAssertionIds.add(assertion.id);
+      if (!(ASSERTION_KINDS as readonly string[]).includes(assertion.kind)) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} uses unknown kind ${assertion.kind}`,
+        });
+      }
+      if (assertion.applies_to.length === 0) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} applies to no arm`,
+        });
+      }
+      for (const arm of assertion.applies_to) {
+        if (!scenario.arms.includes(arm)) {
+          results.push({
+            ok: false,
+            message: `scenario ${scenario.name} assertion ${assertion.id} applies to arm ${arm}, which the scenario does not run`,
+          });
+        }
+      }
+      const referenced = [
+        ...("skill" in assertion && assertion.skill ? [assertion.skill] : []),
+        ...("skills" in assertion && assertion.skills ? assertion.skills : []),
+      ];
+      for (const skill of referenced) {
+        if (!skillNames.includes(skill)) {
+          results.push({
+            ok: false,
+            message: `scenario ${scenario.name} assertion ${assertion.id} references unknown skill ${skill}`,
+          });
+        }
+      }
+      if ("path" in assertion && assertion.path && !fixturePaths.includes(assertion.path)) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} targets ${assertion.path}, which the fixture does not create`,
+        });
+      }
+      if ("glob" in assertion && assertion.glob && !fixturePaths.some((path) => matchesGlob(path, assertion.glob!))) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} glob ${assertion.glob} matches no fixture file`,
+        });
+      }
+      if ("path_prefix" in assertion && assertion.path_prefix) {
+        const prefix = assertion.path_prefix.replace(/\/+$/, "");
+        if (!fixturePaths.some((path) => path === prefix || path.startsWith(`${prefix}/`))) {
+          results.push({
+            ok: false,
+            message: `scenario ${scenario.name} assertion ${assertion.id} path prefix ${assertion.path_prefix} matches no fixture file`,
+          });
+        }
+      }
+      if (assertion.kind === "file_lacks" && assertion.path && assertion.regex) {
+        const original = scenario.fixture[assertion.path];
+        if (original !== undefined && !new RegExp(assertion.regex).test(original)) {
+          results.push({
+            ok: false,
+            message: `scenario ${scenario.name} assertion ${assertion.id} expects ${assertion.path} to lose ${assertion.regex}, which the fixture never contains`,
+          });
+        }
+      }
+      if (assertion.kind === "skill_not_consulted_any" && assertion.skills?.includes(scenario.skill)) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} forbids the skill the scenario applies`,
+        });
+      }
+    }
+    for (const arm of scenario.arms) {
+      if (!scenario.assertions.some((assertion) => assertion.applies_to.includes(arm))) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} runs arm ${arm} with no assertion that applies to it`,
+        });
+      }
+    }
+    if (!scenario.assertions.some((assertion) => assertion.applies_to.includes("without-skills"))) {
+      results.push({
+        ok: false,
+        message: `scenario ${scenario.name} has no assertion that applies to the control arm`,
+      });
+    }
+  }
+
+  if (results.length === 0) {
+    results.push({
+      ok: true,
+      message: `${scenarios.length} eval scenarios valid, no vacuous assertions`,
+    });
+  }
+  return results;
+}
+
+/** The assertion kinds the scenario schema declares. */
+function schemaAssertionKinds(schema: object): string[] {
+  const s = schema as {
+    properties?: {
+      scenarios?: {
+        items?: {
+          properties?: {
+            assertions?: { items?: { properties?: { kind?: { enum?: string[] } } } };
+          };
+        };
+      };
+    };
+  };
+  return s.properties?.scenarios?.items?.properties?.assertions?.items?.properties?.kind?.enum ?? [];
+}
+
+/** The shape this repository reads out of a scenario file. */
+interface ScenarioShape {
+  id: number;
+  name: string;
+  arms: string[];
+  skill: string;
+  fixture: Record<string, string>;
+  assertions: Array<{
+    id: string;
+    kind: string;
+    applies_to: string[];
+    skill?: string;
+    skills?: string[];
+    path?: string;
+    glob?: string;
+    path_prefix?: string;
+  }>;
 }
 
 // --- skills --------------------------------------------------------------
@@ -927,7 +1116,12 @@ function main(): void {
   ]);
 
   const evalResults: Result[] = [];
+  const skillNames = listFiles("skills", (n) => n === "SKILL.md").map((path) =>
+    path.slice("skills/".length, path.length - "/SKILL.md".length),
+  );
   for (const path of listFiles("evals", (n) => n.endsWith(".json") && !n.endsWith(".schema.json"))) {
+    // Generated reports are evidence, not a checked contract.
+    if (path.startsWith("evals/results/") || path.startsWith("evals/mutation/")) continue;
     const schemaPath = path.replace(/\.json$/, ".schema.json");
     if (!existsSync(join(ROOT, schemaPath))) {
       evalResults.push({ ok: false, message: `${path} has no sibling ${schemaPath}` });
@@ -939,6 +1133,8 @@ function main(): void {
     else if ("error" in data) evalResults.push(data.error);
     else if (Array.isArray(schema.value) || Array.isArray(data.value)) {
       evalResults.push({ ok: false, message: `${path} or its schema is not a JSON object` });
+    } else if ((data.value as { kind?: string }).kind === "scenarios") {
+      evalResults.push(...checkScenarios(schema.value as object, data.value, skillNames));
     } else evalResults.push(...checkEvals(schema.value as object, data.value));
   }
   groups.push(["evals", evalResults]);
