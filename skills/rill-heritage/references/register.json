@@ -394,6 +394,31 @@
       ],
       "version_source": "package.json devDependencies and bun.lock",
       "follow_up": "Rerun bunx stryker run after changing scripts/release/plan.ts or scripts/release/version.ts and compare the mutation score; upgrade with the lockfile, then re-run the baseline."
+    },
+    {
+      "id": "fast-check",
+      "name": "fast-check",
+      "category": "tool",
+      "relation": "direct",
+      "status": "active",
+      "purpose": "Risk-targeted property tests for the release version machine and the compiler, with shrinking counterexamples proving each property detects an injected defect.",
+      "source": {
+        "url": "https://github.com/dubzzz/fast-check",
+        "revision": "4.11.0",
+        "retrieved": "2026-12-09"
+      },
+      "license": {
+        "spdx": "MIT"
+      },
+      "integration": [
+        "package.json",
+        "bun.lock",
+        "evals/properties/properties.test.ts",
+        "evals/properties/defects.test.ts",
+        "evals/properties/predicates.ts"
+      ],
+      "version_source": "package.json devDependencies and bun.lock",
+      "follow_up": "Rerun bun test evals/properties/ after changing the release allocator, SemVer helpers, or compiler rendering; upgrade with the lockfile and re-run the seeded defect proofs."
     }
   ]
 }

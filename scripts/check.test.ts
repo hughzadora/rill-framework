@@ -838,6 +838,7 @@ describe("heritage register", () => {
       "ajv",
       "eta",
       "@stryker-mutator/core",
+      "fast-check",
     ]);
     expect(results.every((r) => r.ok)).toBe(true);
   });
