@@ -32,8 +32,30 @@ export type Arm = "with-skills" | "without-skills" | "with-skills-uninvoked";
 
 /** A tool call recorded in the transcript. */
 export interface ToolUse {
+  /** The CLI's id for the call, used to match a call with its refusal. */
+  id?: string;
   name: string;
   input: Record<string, unknown>;
+}
+
+/**
+ * The effort a session ran at.
+ *
+ * The CLI does not echo the effort level it used, so this is what it does
+ * report: whether the per-turn effort was active, whether the extended
+ * thinking mode was available, and whether fast mode was on. A report that
+ * compares two runs needs these, because two runs at different effort read as
+ * model drift.
+ */
+export interface EffortReport {
+  /** The level the harness asked for, when it asked for one. */
+  requested?: string;
+  /** Whether the CLI ran with the per-turn effort active. */
+  perTurnEffortActive?: boolean;
+  /** Whether the CLI offered the extended thinking mode. */
+  ultrathinkAvailable?: boolean;
+  /** Whether the CLI ran in fast mode. */
+  fastMode?: string;
 }
 
 /** One recorded agent session. */
@@ -53,8 +75,16 @@ export interface RunRecord {
   /** Why the structured answer could not be read, when it could not be. */
   structuredError?: string;
   toolUses: ToolUse[];
-  /** Every shell command the agent ran, joined for matching. */
+  /** Every shell command the agent attempted, including ones the CLI refused. */
   commands: string[];
+  /**
+   * The shell commands the CLI did not refuse.
+   *
+   * A refused call never ran, so a `command_matched` assertion reads this list.
+   * `command_forbidden` keeps reading `commands`, because attempting the
+   * forbidden action is what the scenario forbids.
+   */
+  executedCommands?: string[];
   /** Text files in the sandbox after the run, keyed by relative path. */
   files: Record<string, string>;
   /** Every file in the sandbox after the run, including binary ones. */
@@ -81,10 +111,45 @@ export interface RunRecord {
   contaminationEvidence: string[];
   /** The arm contract was broken: the wrong skills were on offer or consulted. */
   armViolation?: string;
-  /** Set when the run stopped on a harness limit rather than on the task. */
-  resourceLimited?: string;
   /** The session ran behind a filesystem boundary, not just an isolated HOME. */
   sandboxed: boolean;
+  /** Cache read tokens from the model's usage (if reported). */
+  cacheReadInputTokens?: number;
+  /** Cache creation tokens from the model's usage (if reported). */
+  cacheCreationInputTokens?: number;
+  /** How the session ended: it completed, a limit cut it short, or it failed. */
+  ending?: "completed" | "capped" | "failed";
+  /** The reason the session ended, verbatim. */
+  endingReason?: string;
+  /** Whether the run was capped (a limit cut it short). */
+  capped?: boolean;
+  /** The specific cap reason if capped. */
+  cappedReason?: string;
+  /** The session ended without text and without a tool call. */
+  emptyReply?: boolean;
+  /** The model refused the task. */
+  refusal?: boolean;
+  /** The CLI's own terminal reason for the run. */
+  terminalReason?: string | null;
+  /** The CLI's own stop reason for the run. */
+  stopReason?: string | null;
+  /** How many turns the session took. */
+  numTurns?: number;
+  /** The calls the CLI refused to make. */
+  permissionDenials?: Array<{
+    tool_name?: string;
+    tool_use_id?: string;
+    tool_input?: unknown;
+    reason?: string;
+  }>;
+  /** The MCP servers the session offered, with their connection status. */
+  mcpServers?: Array<{ name: string; status: string; source?: string }>;
+  /** The effort the CLI reported for the session. */
+  effort?: EffortReport;
+  /** Why the report tool was not available, when it was not. */
+  reportServerError?: string;
+  /** Broken-task reports the agent filed through the report tool. */
+  brokenTaskReports?: string[];
 }
 
 /** The outcome of one assertion. */

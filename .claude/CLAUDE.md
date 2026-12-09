@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository. It lives in `.claude/` rather than the repository root because the root is the plugin directory: `claude plugin validate . --strict` fails on a root `CLAUDE.md` (it is not loaded as plugin context), while Claude Code loads `.claude/CLAUDE.md` as project guidance.
 
 ## Repository role
 
