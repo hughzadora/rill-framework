@@ -4,7 +4,7 @@
 <div align="center">
   <h1>Rill Framework</h1>
   <p><strong>A spec-driven engineering method and a set of host-native skills for building and evolving software with agents.</strong></p>
-  <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.2.1-blue" alt="Version 0.2.1 from the declared version source" /></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow (manual dispatch available) status" /></a></p>
+  <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.3.0-blue" alt="Version 0.3.0 from the declared version source" /></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow (manual dispatch available) status" /></a></p>
   <p><a href="https://github.com/hughzadora/rill-framework/issues">Report a bug or request a feature</a></p>
 </div>
 <details>
@@ -257,4 +257,4 @@ Both adapted files retain their upstream license notices. The durable record of 
 
 Rill turns an agent into a disciplined engineer: it finds the real problem, settles the design, builds the smallest correct change, proves it on the real artifact, and delivers through native GitHub issues and pull requests. It is a method and a skills bundle, not a runtime, generator, orchestration engine, or project management service.
 
-**Status:** Experimental, version 0.2.1.
+**Status:** Experimental, version 0.3.0.
