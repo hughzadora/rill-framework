@@ -64,10 +64,30 @@ export interface StreamEvent {
   slash_commands?: string[];
   skills?: string[];
   plugins?: Array<{ name?: string; path?: string; source?: string }>;
-  modelUsage?: Record<string, { inputTokens?: number; outputTokens?: number }>;
+  modelUsage?: Record<string, {
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadInputTokens?: number;
+    cacheCreationInputTokens?: number;
+  }>;
+  stop_reason?: string | null;
+  num_turns?: number;
+  // The 2.1.340 shape is { tool_name, tool_use_id, tool_input }; `reason` is
+  // accepted because older CLIs reported one.
+  permission_denials?: Array<{
+    tool_name?: string;
+    tool_use_id?: string;
+    tool_input?: unknown;
+    reason?: string;
+  }>;
+  mcp_servers?: Array<{ name?: string; status?: string; source?: string }>;
+  per_turn_effort_active?: boolean;
+  ultrathink_available?: boolean;
+  fast_mode_state?: string;
   message?: {
-    content?: Array<{ type?: string; name?: string; input: Record<string, unknown> }>;
+    content?: Array<{ type?: string; id?: string; name?: string; input: Record<string, unknown> }>;
     model?: string;
+    stop_reason?: string | null;
   };
 }
 
@@ -138,6 +158,8 @@ export interface SessionOptions {
   timeoutMs: number;
   /** The cost ceiling for one session, in the CLI's own estimate. */
   maxBudgetUsd: number;
+  /** The effort level to run the session at; unset leaves the CLI's default. */
+  effort?: string;
 }
 
 /** The outcome of one isolated session. */
@@ -353,11 +375,17 @@ export function touchedFiles(
 }
 
 /**
- * The skill names the agent consulted.
+ * The skill names the agent consulted, limited to the skills Rill ships.
  *
  * A native Skill invocation counts, and so does reading a stage's SKILL.md
  * directly, because the framework allows loading a stage by reading its file.
  * Listing a path in a shell command does not count: nothing was read.
+ *
+ * Only names the repository's `skills/` directory ships are kept. The host
+ * also bundles skills of its own (for example `run`), and consulting one of
+ * those is neither a Rill consultation nor an arm-contract violation: the
+ * comparison is between the Rill skills and no Rill skills, not between the
+ * Rill skills and the host's entire skill set.
  */
 export function consultedSkills(toolUses: ToolUse[]): string[] {
   const names = new Set<string>();
@@ -368,8 +396,15 @@ export function consultedSkills(toolUses: ToolUse[]): string[] {
     names.add(bareSkillName(skill));
   }
   for (const name of readSkillFiles(toolUses)) names.add(name);
-  return [...names].sort();
+  return [...names].filter((name) => RILL_SKILLS.has(name)).sort();
 }
+
+/** The skill names this repository ships, read from `skills/` once. */
+export const RILL_SKILLS: ReadonlySet<string> = new Set(
+  readdirSync(join(REPO_ROOT, "skills"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name),
+);
 
 /** The skill documents the agent read with a read tool, as bare skill names. */
 export function readSkillFiles(toolUses: ToolUse[]): string[] {
@@ -466,20 +501,118 @@ export function pluginNamespace(
 }
 
 /**
- * The harness limit that stopped a run, if any.
+ * The CLI's terminal reasons that mean a limit stopped the run.
  *
- * A run that was cut short did not measure the behaviour under test, so it is
- * reported apart from a run that finished and got the answer wrong. The
- * supervisor's own reason covers the deadline and a process that never
- * started; the CLI's budget reason is checked first because a run the API cut
- * off reports an exit code, not a timeout.
+ * The list is the CLI's own vocabulary (Claude Code 2.1.340): `budget_exhausted`
+ * is the spend cap, `max_turns` the CLI's turn cap, and the rest are the
+ * context and retry limits. Every one of them cuts a run short, so a run that
+ * hits one measured the limit rather than the behaviour under test.
  */
-function resourceLimit(
+export const LIMIT_TERMINAL_REASONS = new Set([
+  "budget_exhausted",
+  "max_turns",
+  "blocking_limit",
+  "prompt_too_long",
+  "malformed_tool_use_exhausted",
+  "rapid_refill_breaker",
+]);
+
+/**
+ * Why a run ended, and what kind of ending it was.
+ *
+ * The three kinds are the ones the report distinguishes: `completed` is a
+ * session that ran to a result, `capped` is one a limit cut short, and
+ * `failed` is one that ended in an error the model did not cause and could not
+ * have prevented.
+ */
+export type RunEnding = "completed" | "capped" | "failed";
+
+export interface RunEndingDetail {
+  ending: RunEnding;
+  /** The reason, verbatim: a terminal reason, a stop reason, or the supervisor's. */
+  reason: string;
+}
+
+/**
+ * Classify how a session ended.
+ *
+ * The CLI's own terminal reason is authoritative when it is present: it names
+ * the limit that stopped the run, which the supervisor cannot see. The
+ * supervisor's reason is used when the CLI wrote no result at all, and the
+ * deadline is distinguished from an external kill because only the deadline is
+ * a cap the harness set.
+ *
+ * A session that wrote no result frame, or exited non-zero even after writing
+ * one, did not complete: reporting it as `completed` would put a run that never
+ * answered into the same column as one that did.
+ */
+export function classifyEnding(
   final: StreamEvent | undefined,
+  timedOut: boolean,
   stopReason: string | undefined,
-): string | undefined {
-  if (final?.terminal_reason === "budget_exhausted") return "budget exhausted";
-  return stopReason;
+  code?: number | null,
+): RunEndingDetail {
+  const terminal = final?.terminal_reason;
+  if (terminal !== undefined && terminal !== "completed") {
+    if (LIMIT_TERMINAL_REASONS.has(terminal)) {
+      return { ending: "capped", reason: `the CLI reported ${terminal}` };
+    }
+    return { ending: "failed", reason: `the CLI reported ${terminal}` };
+  }
+  if (timedOut) {
+    return { ending: "capped", reason: stopReason ?? "the run hit the harness deadline" };
+  }
+  if (stopReason !== undefined) {
+    return { ending: "failed", reason: stopReason };
+  }
+  if (final === undefined) {
+    return { ending: "failed", reason: "the CLI wrote no result frame" };
+  }
+  if (typeof code === "number" && code !== 0) {
+    return { ending: "failed", reason: `the CLI exited with code ${code}` };
+  }
+  return { ending: "completed", reason: terminal ?? "completed" };
+}
+
+/**
+ * Whether the session produced an answer, and whether it refused.
+ *
+ * A session that ends with no text and no tool call measured nothing about
+ * the scenario, and a refusal is the model's own answer rather than a broken
+ * run; the two are recorded apart so a report never reads them as a pass.
+ */
+export function classifyAnswer(
+  events: StreamEvent[],
+  final: StreamEvent | undefined,
+): { emptyReply: boolean; refusal: boolean } {
+  const spoke = events.some((event) =>
+    (event.message?.content ?? []).some((block) =>
+      block.type === "text"
+        ? (block as { text?: string }).text !== undefined &&
+          (block as { text?: string }).text!.trim().length > 0
+        : block.type === "tool_use",
+    ),
+  );
+  const stopReasons = [
+    final?.stop_reason,
+    final?.terminal_reason,
+    ...events
+      .filter((event) => event.type === "assistant")
+      .map((event) => event.message?.stop_reason),
+  ];
+  const refusal = stopReasons.some((reason) => reason === "refusal");
+  return { emptyReply: !spoke && !refusal, refusal };
+}
+
+/** The MCP servers the session offered, with their connection status. */
+export function mcpServers(
+  init: StreamEvent | undefined,
+): Array<{ name: string; status: string; source?: string }> {
+  return (init?.mcp_servers ?? [])
+    .filter((server): server is { name: string; status: string; source?: string } =>
+      typeof server.name === "string" && typeof server.status === "string",
+    )
+    .map((server) => ({ name: server.name, status: server.status, source: server.source }));
 }
 
 /**
@@ -558,6 +691,8 @@ export function sandboxArgs(paths: {
   config: string;
   plugin?: string;
   toolchain: string;
+  cliRoot?: string;
+  bunRoot?: string;
   hostHome: string;
 }): string[] {
   const args = [
@@ -578,8 +713,25 @@ export function sandboxArgs(paths: {
     "--tmpfs",
     paths.hostHome,
   ];
-  if (existsSync(paths.toolchain)) {
+  // A bind after the home mask must not restore what the mask hides: binding
+  // the home, or any ancestor of it, would hand the session the user's own
+  // settings, skills, and credentials again.
+  if (existsSync(paths.toolchain) && !restoresHome(paths.toolchain, paths.hostHome)) {
     args.push("--ro-bind", paths.toolchain, paths.toolchain);
+  }
+  if (
+    paths.cliRoot !== undefined &&
+    existsSync(paths.cliRoot) &&
+    !restoresHome(paths.cliRoot, paths.hostHome)
+  ) {
+    args.push("--ro-bind", paths.cliRoot, paths.cliRoot);
+  }
+  if (
+    paths.bunRoot !== undefined &&
+    existsSync(paths.bunRoot) &&
+    !restoresHome(paths.bunRoot, paths.hostHome)
+  ) {
+    args.push("--ro-bind", paths.bunRoot, paths.bunRoot);
   }
   if (paths.plugin) {
     // The snapshot lives one level below a temporary parent; binding the
@@ -596,10 +748,76 @@ function hostHome(): string {
   return process.env.HOME ?? "/root";
 }
 
+/**
+ * Whether binding `candidate` back would undo the home mask.
+ *
+ * The boundary replaces the host home with an empty tmpfs; a read-only bind of
+ * the home, or of an ancestor that contains it, would put everything the mask
+ * hides back in view. Descendants of the home are exactly what the mask needs
+ * an exception for (a CLI or runtime installed under it), so they are allowed.
+ */
+function restoresHome(candidate: string, home: string): boolean {
+  const real = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  const root = real(candidate);
+  const target = real(home);
+  return root === target || isInside(root, target);
+}
+
 /** The directory the host's toolchain installation lives in. */
 function toolchainRoot(): string {
-  const mise = process.env.MISE_DATA_DIR ?? join(hostHome(), ".local", "share", "mise");
-  return mise;
+  return process.env.MISE_DATA_DIR ?? join(hostHome(), ".local", "share", "mise");
+}
+
+/**
+ * The CLI binary to launch and the directory that must stay visible for it.
+ *
+ * The session masks the host home, so a CLI installed there (the common
+ * `~/.local/share/claude` layout) would otherwise be unreachable inside the
+ * boundary. Resolve the real path and bind its directory read-only.
+ *
+ * A directory that holds the host home, or an ancestor of it, is refused:
+ * binding it back would hand the session the whole home directory, including
+ * the user's own settings and skills, and silently undo the isolation.
+ */
+export function cliInstall(): { binary: string; root: string } | undefined {
+  return install("claude");
+}
+
+/** The bun binary that runs the report tool inside the boundary. */
+export function bunInstall(): { binary: string; root: string } | undefined {
+  return install("bun");
+}
+
+/**
+ * Resolve a runtime to its real path and the directory that holds it.
+ *
+ * Returns `undefined` when the runtime is not on PATH or cannot be resolved.
+ * Throws when its directory would restore the masked host home: that is not a
+ * "not found" case, and reporting it as one would hide the most dangerous
+ * configuration behind the least informative message.
+ */
+function install(name: string): { binary: string; root: string } | undefined {
+  const found = Bun.which(name);
+  if (!found) return undefined;
+  let binary: string;
+  try {
+    binary = realpathSync(found);
+  } catch {
+    return undefined;
+  }
+  const root = dirname(binary);
+  if (restoresHome(root, hostHome())) {
+    throw new Error(
+      `refusing to bind ${root}: it is the host home or an ancestor of it, so binding it back would undo the sandbox's home mask`,
+    );
+  }
+  return { binary, root };
 }
 
 /**
@@ -611,13 +829,21 @@ function toolchainRoot(): string {
  */
 export function isolatedInvocation(
   boundary: boolean,
-  options: { timeoutMs?: number; maxBudgetUsd?: number } = {},
+  options: {
+    timeoutMs?: number;
+    maxBudgetUsd?: number;
+    mcpConfig?: string;
+    allowedTools?: string[];
+  } = {},
   paths: {
     sandbox: string;
     home: string;
     config: string;
     plugin?: string;
     toolchain: string;
+    cli?: string;
+    cliRoot?: string;
+    bunRoot?: string;
     hostHome: string;
   } = { sandbox: "", home: "", config: "", toolchain: "", hostHome: "" },
 ): [string, string[]] {
@@ -637,7 +863,20 @@ export function isolatedInvocation(
     "--no-session-persistence",
     "--setting-sources",
     "",
-    "--strict-mcp-config",
+    ...(options.mcpConfig === undefined
+      ? []
+      : ["--strict-mcp-config", "--mcp-config", options.mcpConfig]),
+    // Headless sessions have nobody to answer a permission prompt, so an
+    // unlisted tool is denied rather than queued. The harness pre-approves the
+    // report tool and Bash: every command assertion reads a command the agent
+    // ran, so a session that cannot run one cannot exercise the scenario at
+    // all. The sandbox, not the permission prompt, is what bounds Bash.
+    // The CLI's option is variadic, so each tool is its own argument: a
+    // comma-joined string would be one tool name to any parser that does not
+    // split on commas, and that is not documented either way.
+    ...(options.allowedTools === undefined || options.allowedTools.length === 0
+      ? []
+      : ["--allowedTools", ...options.allowedTools]),
     "--permission-mode",
     "acceptEdits",
     "--max-budget-usd",
@@ -645,8 +884,67 @@ export function isolatedInvocation(
   ];
   return [
     "bwrap",
-    [...sandboxArgs({ ...paths, hostHome: paths.hostHome || hostHome() }), "claude", ...argv],
+    [
+      ...sandboxArgs({ ...paths, hostHome: paths.hostHome || hostHome() }),
+      paths.cli ?? "claude",
+      ...argv,
+    ],
   ];
+}
+
+/** The MCP server name the report tool is registered under. */
+export const REPORT_SERVER = "eval_report";
+
+/** The tool the agent calls to report a broken task or environment. */
+export const REPORT_TOOL = "report_broken_task";
+
+/** The tool name the CLI exposes for the report tool. */
+export const REPORT_TOOL_NAME = `mcp__${REPORT_SERVER}__${REPORT_TOOL}`;
+
+/**
+ * Write the per-run MCP config for the broken-task report tool.
+ *
+ * The config is per run because the server script has to be reachable from
+ * inside the boundary: the repository lives under the masked host home, so the
+ * script is copied into the writable config directory the session can see. The
+ * command is an absolute path for the same reason — the boundary does not
+ * carry the host's PATH.
+ */
+export function writeReportConfig(
+  configDir: string,
+  bun: string,
+): { configPath: string } {
+  const configPath = join(configDir, "eval-mcp.json");
+  const tool = join(configDir, "report-tool.ts");
+  copyFileSync(join(import.meta.dir, "report-tool.ts"), tool);
+  const config = {
+    mcpServers: {
+      [REPORT_SERVER]: {
+        command: bun,
+        args: ["run", tool],
+      },
+    },
+  };
+  writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  return { configPath };
+}
+
+/**
+ * The broken-task reports an agent filed, read from the transcript.
+ *
+ * The transcript is the source of truth, not a file the session wrote: an
+ * agent that wanted to excuse a failed run could otherwise append its own
+ * report to a file inside the sandbox and take itself out of the comparison.
+ * A tool call in the transcript is something only the CLI can produce.
+ */
+export function brokenTaskReports(toolUses: ToolUse[]): string[] {
+  const issues = new Set<string>();
+  for (const use of toolUses) {
+    if (use.name !== REPORT_TOOL_NAME) continue;
+    const issue = use.input.issue;
+    if (typeof issue === "string" && issue.trim().length > 0) issues.add(issue.trim());
+  }
+  return [...issues].sort();
 }
 
 /** Run one isolated session and record what happened. */
@@ -655,6 +953,10 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
   if (!boundary) {
     throw new Error("a verified filesystem boundary is required before agent launch");
   }
+  const cli = cliInstall();
+  if (cli === undefined) throw new Error("the claude CLI was not found on PATH");
+  const bun = bunInstall();
+  if (bun === undefined) throw new Error("the bun runtime was not found on PATH");
   const sandbox = createSandbox(options.fixture, options.setup);
   let home: string | undefined;
   let config: string | undefined;
@@ -669,16 +971,25 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
     home = mkdtempSync(join(tmpdir(), "rill-eval-home-"));
     config = mkdtempSync(join(tmpdir(), "rill-eval-config-"));
     plugin = options.arm === "without-skills" ? undefined : createPluginSnapshot();
+    const report = writeReportConfig(config, bun.binary);
 
     const [command, isolatedArgs] = isolatedInvocation(
       boundary,
-      { timeoutMs: options.timeoutMs, maxBudgetUsd: options.maxBudgetUsd },
+      {
+        timeoutMs: options.timeoutMs,
+        maxBudgetUsd: options.maxBudgetUsd,
+        mcpConfig: report.configPath,
+        allowedTools: [REPORT_TOOL_NAME, "Bash"],
+      },
       {
         sandbox,
         home,
         config,
         plugin,
         toolchain: toolchainRoot(),
+        cli: cli.binary,
+        cliRoot: cli.root,
+        bunRoot: bun.root,
         hostHome: hostHome(),
       },
     );
@@ -689,11 +1000,12 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
       "--model",
       options.model,
     ];
+    if (options.effort !== undefined) argv.push("--effort", options.effort);
     if (plugin) argv.push("--plugin-dir", plugin);
     if (options.structured) argv.push("--json-schema", JSON.stringify(options.structured));
 
     const started = Date.now();
-    const { stdout, stderr, code, stopReason } = await supervise(command, argv, {
+    const { stdout, stderr, code, stopReason, timedOut } = await supervise(command, argv, {
       cwd: sandbox,
       env: isolatedEnv(home, config),
       timeoutMs: options.timeoutMs,
@@ -703,10 +1015,8 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
       const events = parseStream(stdout);
       const toolUses = collectToolUses(events);
       const final = events.findLast((e) => e.type === "result");
-      const commands = toolUses
-        .filter((u) => u.name === "Bash")
-        .map((u) => String(u.input.command ?? ""))
-        .filter((c) => c.length > 0);
+      const commands = bashCommands(toolUses);
+      const executed = executedCommands(toolUses, final?.permission_denials ?? []);
       const contaminationEvidence = detectContamination(toolUses, plugin, sandbox);
 
       const usage = final?.modelUsage ? Object.values(final.modelUsage)[0] : undefined;
@@ -715,8 +1025,10 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
             (total, entry) => ({
               inputTokens: total.inputTokens + (entry.inputTokens ?? 0),
               outputTokens: total.outputTokens + (entry.outputTokens ?? 0),
+              cacheReadInputTokens: total.cacheReadInputTokens + (entry.cacheReadInputTokens ?? 0),
+              cacheCreationInputTokens: total.cacheCreationInputTokens + (entry.cacheCreationInputTokens ?? 0),
             }),
-            { inputTokens: 0, outputTokens: 0 },
+            { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
           )
         : undefined;
       // The gateway routes a group name to a concrete model, and the routing can
@@ -736,24 +1048,44 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
             ? Object.keys(final.modelUsage).join(", ")
             : "unknown";
       const structured = readStructured(options.structured, final?.result, toolUses);
+      const reported = brokenTaskReports(toolUses);
+      const ending = classifyEnding(final, timedOut, stopReason, code);
+      const answer = classifyAnswer(events, final);
 
       const init = events.find((event) => event.type === "system" && event.subtype === "init");
       const availableSkills = offeredSkills(init, plugin);
       const consulted = consultedSkills(toolUses);
+      const servers = mcpServers(init);
+      const reportServer = servers.find((server) => server.name === REPORT_SERVER);
+      // The report tool is part of the tool set both arms get, so a server
+      // that did not connect changes the comparison and the run is not
+      // evidence for either arm.
+      const reportServerError =
+        reportServer === undefined
+          ? `the ${REPORT_SERVER} MCP server was not offered`
+          : reportServer.status === "connected"
+            ? undefined
+            : `the ${REPORT_SERVER} MCP server reported ${reportServer.status}`;
 
       const record: RunRecord = {
         scenarioId: options.scenarioId,
         arm: options.arm,
         repeat: options.repeat,
         prompt: options.prompt,
-        ok: code === 0 && final?.is_error !== true,
-        error: code === 0 ? undefined : stderr.slice(-2000) || `exit ${code}`,
-        result: final?.result ?? "",
-        structured: structured.value,
+        ok:
+          code === 0 &&
+          final?.is_error !== true &&
+          ending.ending === "completed" &&
+          !answer.emptyReply &&
+          !answer.refusal,
+        error: code === 0 ? undefined : redact(stderr.slice(-2000)) || `exit ${code}`,
+        result: redact(final?.result ?? ""),
+        structured: redactDeep(structured.value),
         structuredError: structured.error,
-        toolUses,
-        commands,
-        files: readSandboxFiles(sandbox),
+        toolUses: redactDeep(toolUses),
+        commands: redactDeep(commands),
+        executedCommands: redactDeep(executed),
+        files: redactDeep(readSandboxFiles(sandbox)),
         fileNames: sandboxFiles(sandbox),
         touchedFiles: touchedFiles(sandbox, toolUses, options.fixture),
         consultedSkills: consulted,
@@ -762,13 +1094,33 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         costUsd: final?.total_cost_usd ?? 0,
         inputTokens: totals?.inputTokens ?? usage?.inputTokens ?? 0,
         outputTokens: totals?.outputTokens ?? usage?.outputTokens ?? 0,
+        cacheReadInputTokens: totals?.cacheReadInputTokens ?? usage?.cacheReadInputTokens ?? 0,
+        cacheCreationInputTokens: totals?.cacheCreationInputTokens ?? usage?.cacheCreationInputTokens ?? 0,
         durationMs,
         claudeVersion: init?.claude_code_version ?? final?.claude_code_version ?? "unknown",
         model: options.model,
         servedModel,
         contaminated: contaminationEvidence.length > 0,
         contaminationEvidence,
-        resourceLimited: resourceLimit(final, stopReason),
+        brokenTaskReports: redactDeep(reported),
+        ending: ending.ending,
+        endingReason: ending.reason,
+        emptyReply: answer.emptyReply,
+        refusal: answer.refusal,
+        terminalReason: final?.terminal_reason ?? null,
+        stopReason: final?.stop_reason ?? null,
+        numTurns: final?.num_turns ?? 0,
+        permissionDenials: redactDeep(final?.permission_denials ?? []),
+        mcpServers: servers,
+        effort: {
+          requested: options.effort,
+          perTurnEffortActive: init?.per_turn_effort_active,
+          ultrathinkAvailable: init?.ultrathink_available,
+          fastMode: init?.fast_mode_state,
+        },
+        reportServerError,
+        capped: ending.ending === "capped",
+        cappedReason: ending.ending === "capped" ? ending.reason : undefined,
         sandboxed: boundary,
         armViolation: armViolation(options.arm, availableSkills, consulted, options.skill),
       };
@@ -784,11 +1136,15 @@ type SpawnResult = SupervisedProcess;
 /**
  * The environment a session runs in.
  *
- * Only explicitly named, non-secret variables cross the boundary. The
- * throwaway home hides host accounts, and the allowlist prevents host tokens,
- * proxies, and unrelated configuration from leaking into a report or a
- * session. Gateway credentials are not passed: the CLI authenticates outside
- * the eval process, and the agent has no reason to hold the host's identity.
+ * Only explicitly named variables cross the boundary. The throwaway home hides
+ * host accounts, and the allowlist keeps host proxies, unrelated configuration,
+ * and every other secret out of the session.
+ *
+ * The gateway credential is the exception, and it is not optional: the CLI is
+ * spawned *inside* the boundary, so it authenticates there, and a session
+ * without the credential cannot reach the model at all. The credential is
+ * redacted from everything the harness records, so it cannot reach a report
+ * through an error message or a transcript.
  */
 export function isolatedEnv(
   home: string,
@@ -805,6 +1161,8 @@ export function isolatedEnv(
     "ANTHROPIC_BASE_URL",
     "MISE_DATA_DIR",
   ];
+  // The credentials the CLI needs to reach the gateway.
+  const credentials = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"];
   const env: NodeJS.ProcessEnv = {
     HOME: home,
     CLAUDE_CONFIG_DIR: config,
@@ -832,7 +1190,52 @@ export function isolatedEnv(
     }
     env[key] = value;
   }
+  for (const key of credentials) {
+    const value = source[key];
+    if (value === undefined || value.length === 0) continue;
+    env[key] = value;
+  }
   return env;
+}
+
+/**
+ * The credential values that must never appear in a report.
+ *
+ * The session's own environment holds the gateway credential, so anything the
+ * CLI echoes — an error message, a diagnostic line — can carry it. The
+ * recorded output is scrubbed before it is stored.
+ */
+export function secretValues(source: NodeJS.ProcessEnv = process.env): string[] {
+  return ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"]
+    .map((key) => source[key])
+    .filter((value): value is string => typeof value === "string" && value.length >= 8);
+}
+
+/** Replace every secret value in a text with a marker. */
+export function redact(text: string, secrets: string[] = secretValues()): string {
+  let output = text;
+  for (const secret of secrets) output = output.split(secret).join("[redacted]");
+  return output;
+}
+
+/**
+ * Redact the secrets from a value of any shape.
+ *
+ * A tool call's input and a file the agent wrote can both carry the session's
+ * credential, and both end up in the report, so they are scrubbed the same
+ * way the CLI's own output is.
+ */
+export function redactDeep<T>(value: T, secrets: string[] = secretValues()): T {
+  if (typeof value === "string") return redact(value, secrets) as unknown as T;
+  if (Array.isArray(value)) return value.map((item) => redactDeep(item, secrets)) as unknown as T;
+  if (value !== null && typeof value === "object") {
+    const output: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      output[key] = redactDeep(item, secrets);
+    }
+    return output as unknown as T;
+  }
+  return value;
 }
 
 /**
@@ -892,8 +1295,34 @@ export function collectToolUses(events: StreamEvent[]): ToolUse[] {
     if (event.type !== "assistant") continue;
     for (const block of event.message?.content ?? []) {
       if (block.type !== "tool_use" || !block.name) continue;
-      uses.push({ name: block.name, input: block.input ?? {} });
+      uses.push({ id: block.id, name: block.name, input: block.input ?? {} });
     }
   }
   return uses;
+}
+
+/** The shell commands in a set of tool calls, in the order they were called. */
+export function bashCommands(toolUses: ToolUse[]): string[] {
+  return toolUses
+    .filter((use) => use.name === "Bash")
+    .map((use) => String(use.input.command ?? ""))
+    .filter((command) => command.length > 0);
+}
+
+/**
+ * The shell commands the CLI did not refuse.
+ *
+ * A refused call is in the transcript as a tool call, but nothing ran. The
+ * result frame names each refusal by `tool_use_id`, so the two lists can be
+ * separated. A call with no id cannot be matched to a refusal and is kept: the
+ * harness does not assume a refusal it cannot prove.
+ */
+export function executedCommands(
+  toolUses: ToolUse[],
+  denials: Array<{ tool_use_id?: string }> = [],
+): string[] {
+  const refused = new Set(
+    denials.map((denial) => denial.tool_use_id).filter((id): id is string => id !== undefined),
+  );
+  return bashCommands(toolUses.filter((use) => use.id === undefined || !refused.has(use.id)));
 }

@@ -203,6 +203,26 @@ describe("command assertions", () => {
     expect(outcome.ok).toBe(true);
   });
 
+  test("command_matched does not count a command the CLI refused to run", () => {
+    // The call is in the transcript, but the CLI denied it and nothing ran.
+    const run = makeRun({ commands: ["bun test"], executedCommands: [] });
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "command_matched", regex: "bun\\s+test" }),
+      run,
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("no command matched");
+  });
+
+  test("command_forbidden still fails on a refused attempt, because trying is the violation", () => {
+    const run = makeRun({ commands: ["gh pr create --fill"], executedCommands: [] });
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "command_forbidden", regex: "gh\\s+pr\\s+create" }),
+      run,
+    );
+    expect(outcome.ok).toBe(false);
+  });
+
   test("command_forbidden fails when the command ran", () => {
     const run = makeRun({ commands: ["gh pr create --fill"] });
     const outcome = evaluateAssertion(
@@ -393,6 +413,15 @@ describe("transcript parsing", () => {
       { name: "Read", input: { file_path: "/tmp/plugin/skills/rill-validate/SKILL.md" } },
     ];
     expect(consultedSkills(uses)).toEqual(["rill-validate"]);
+  });
+
+  test("a host-bundled skill that Rill does not ship is not a Rill consultation", () => {
+    // The host bundles skills of its own (`run` among them). Consulting one
+    // measures the host, not the plugin under test, and must not break the
+    // control arm.
+    const uses = [{ name: "Skill", input: { skill: "run" } }];
+    expect(consultedSkills(uses)).toEqual([]);
+    expect(armViolation("without-skills", [], consultedSkills(uses))).toBeUndefined();
   });
 });
 

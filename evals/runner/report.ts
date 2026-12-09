@@ -9,6 +9,8 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { classifyOutcome, summarize, type OutcomeClass } from "./run";
+import type { EffortReport } from "./types";
 
 interface RunOutcome {
   scenario: string;
@@ -17,14 +19,28 @@ interface RunOutcome {
   cost_usd: number;
   input_tokens: number;
   output_tokens: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
   duration_ms: number;
   ok?: boolean;
   invalid: boolean;
   contaminated: boolean;
+  capped?: boolean;
+  capped_reason?: string | null;
+  reported?: boolean;
+  broken_task_reports?: string[];
+  ending?: string | null;
+  ending_reason?: string | null;
+  empty_reply?: boolean;
+  refusal?: boolean;
+  terminal_reason?: string | null;
+  stop_reason?: string | null;
+  num_turns?: number;
+  permission_denials?: Array<{ tool_name?: string; reason?: string }>;
+  effort?: EffortReport | null;
   error?: string | null;
   arm_violation?: string | null;
   invalid_reason?: string | null;
-  resource_limited?: string | null;
   consulted_skills: string[];
   sandboxed?: boolean;
   assertions: Array<{ id: string; ok: boolean; detail: string }>;
@@ -45,6 +61,8 @@ interface Report {
     failed: number;
     invalid: number;
     contaminated: number;
+    capped?: number;
+    reported?: number;
     cost_usd: number;
     duration_ms: number;
   };
@@ -70,12 +88,9 @@ function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** Whether a run passed every assertion that applied to it. */
-function passes(run: RunOutcome): boolean {
-  // A run whose session crashed did not measure the scenario, so it is not a
-  // pass even when the assertions that ran happened to hold.
-  if (run.ok === false) return false;
-  return run.assertions.length > 0 && run.assertions.every((assertion) => assertion.ok);
+/** The classification of a run, shared with the runner's summary. */
+function kind(run: RunOutcome): OutcomeClass {
+  return classifyOutcome(run as unknown as Record<string, unknown>);
 }
 
 /** Render the per-scenario and per-arm table. */
@@ -86,24 +101,28 @@ function scenarioTable(runs: RunOutcome[]): string {
     groups.set(key, [...(groups.get(key) ?? []), run]);
   }
   const lines = [
-    "| Scenario | Arm | Runs | Passed | Failed | Invalid | Cost mean | Cost spread | Tokens in/out mean | Duration mean | Duration spread |",
-    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| Scenario | Arm | Runs | Passed | Failed | Invalid | Capped | Reported | Cost mean | Cost spread | Tokens in/out mean | Cache R/W mean | Duration mean | Duration spread |",
+    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   ];
   for (const [key, group] of [...groups.entries()].sort()) {
     const [scenario, arm] = key.split(" | ");
-    const passed = group.filter((run) => !run.invalid && passes(run)).length;
-    const failed = group.filter((run) => !run.invalid && !passes(run)).length;
-    const invalid = group.filter((run) => run.invalid).length;
+    const passed = group.filter((run) => kind(run) === "passed").length;
+    const failed = group.filter((run) => kind(run) === "failed").length;
+    const invalid = group.filter((run) => kind(run) === "invalid").length;
+    const capped = group.filter((run) => kind(run) === "capped").length;
+    const reported = group.filter((run) => kind(run) === "reported").length;
     const costs = group.map((run) => run.cost_usd);
     const durations = group.map((run) => run.duration_ms);
     const tokensIn = group.map((run) => run.input_tokens);
     const tokensOut = group.map((run) => run.output_tokens);
+    const cacheRead = group.map((run) => run.cache_read_input_tokens ?? 0);
+    const cacheCreation = group.map((run) => run.cache_creation_input_tokens ?? 0);
     lines.push(
-      `| ${scenario} | ${arm} | ${group.length} | ${passed} | ${failed} | ${invalid} | $${mean(
+      `| ${scenario} | ${arm} | ${group.length} | ${passed} | ${failed} | ${invalid} | ${capped} | ${reported} | $${mean(
         costs,
       ).toFixed(4)} | ${spread(costs, "$")} | ${Math.round(mean(tokensIn))}/${Math.round(
         mean(tokensOut),
-      )} | ${Math.round(mean(durations))} ms | ${spread(durations)} ms |`,
+      )} | ${Math.round(mean(cacheRead))}/${Math.round(mean(cacheCreation))} | ${Math.round(mean(durations))} ms | ${spread(durations)} ms |`,
     );
   }
   return lines.join("\n");
@@ -113,14 +132,17 @@ function scenarioTable(runs: RunOutcome[]): string {
 function failureTable(runs: RunOutcome[]): string {
   const counts = new Map<string, number>();
   for (const run of runs) {
-    if (run.invalid) continue;
+    // A reported run did not pass either; its failed assertions are still
+    // real, and hiding them would leave only the agent's own account.
+    const cls = kind(run);
+    if (cls !== "failed" && cls !== "reported") continue;
     for (const assertion of run.assertions) {
       if (assertion.ok) continue;
       const key = `${run.scenario} | ${run.arm} | ${assertion.id}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   }
-  if (counts.size === 0) return "No assertion failed in a valid run.";
+  if (counts.size === 0) return "No assertion failed in a run that did not pass.";
   const lines = ["| Scenario | Arm | Assertion | Failed runs |", "| --- | --- | --- | ---: |"];
   for (const [key, count] of [...counts.entries()].sort()) {
     const [scenario, arm, id] = key.split(" | ");
@@ -131,7 +153,7 @@ function failureTable(runs: RunOutcome[]): string {
 
 /** Render the runs that did not measure what they claimed to. */
 function invalidTable(runs: RunOutcome[]): string {
-  const invalid = runs.filter((run) => run.invalid);
+  const invalid = runs.filter((run) => kind(run) === "invalid");
   if (invalid.length === 0) return "No run was invalid.";
   const lines = ["| Scenario | Arm | Run | Reason |", "| --- | --- | ---: | --- |"];
   for (const run of invalid) {
@@ -142,14 +164,24 @@ function invalidTable(runs: RunOutcome[]): string {
   return lines.join("\n");
 }
 
-/** Render the valid runs whose session itself failed, so a crash is not silent. */
+/** Render the runs that ran and did not answer, so a crash is not silent. */
 function errorTable(runs: RunOutcome[]): string {
-  const crashed = runs.filter((run) => !run.invalid && run.ok === false);
+  const crashed = runs.filter((run) => kind(run) === "failed" && run.ok === false);
   if (crashed.length === 0) return "No session failed.";
-  const lines = ["| Scenario | Arm | Run | Error |", "| --- | --- | ---: | --- |"];
+  const lines = ["| Scenario | Arm | Run | Ending | Detail |", "| --- | --- | ---: | --- | --- |"];
   for (const run of crashed) {
-    const detail = (run.error ?? "the session reported an error").replace(/\s+/g, " ").slice(0, 300);
-    lines.push(`| ${run.scenario} | ${run.arm} | ${run.repeat} | ${detail} |`);
+    const detail =
+      run.error ??
+      (run.empty_reply
+        ? "the session ended without an answer"
+        : run.refusal
+          ? "the model refused the task"
+          : run.ending_reason ?? "the session reported an error");
+    lines.push(
+      `| ${run.scenario} | ${run.arm} | ${run.repeat} | ${run.ending ?? "failed"} | ${detail
+        .replace(/\s+/g, " ")
+        .slice(0, 300)} |`,
+    );
   }
   return lines.join("\n");
 }
@@ -171,9 +203,72 @@ function skillTable(runs: RunOutcome[]): string {
   return lines.join("\n");
 }
 
+/** Render the capped runs. */
+function cappedTable(runs: RunOutcome[]): string {
+  const capped = runs.filter((run) => kind(run) === "capped");
+  if (capped.length === 0) return "No run was capped.";
+  const lines = ["| Scenario | Arm | Run | Reason |", "| --- | --- | ---: | --- |"];
+  for (const run of capped) {
+    lines.push(
+      `| ${run.scenario} | ${run.arm} | ${run.repeat} | ${run.ending_reason ?? run.capped_reason ?? "a limit stopped the run"} |`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Render every run where the agent reported a broken task or environment. */
+function reportedTable(runs: RunOutcome[]): string {
+  // A report annotates a run; it is not a verdict. A passing run that filed one
+  // still passes, so this table lists every report with the run's class.
+  const reported = runs.filter((run) => (run.broken_task_reports ?? []).length > 0);
+  if (reported.length === 0) return "No run reported a broken task.";
+  const lines = ["| Scenario | Arm | Run | Class | Report |", "| --- | --- | ---: | --- | --- |"];
+  for (const run of reported) {
+    const issue = (run.broken_task_reports ?? []).join("; ").replace(/\s+/g, " ").slice(0, 300);
+    lines.push(`| ${run.scenario} | ${run.arm} | ${run.repeat} | ${kind(run)} | ${issue} |`);
+  }
+  return lines.join("\n");
+}
+
+/** Render the effort each run was at, so two runs can be compared. */
+function effortTable(runs: RunOutcome[]): string {
+  const lines = [
+    "| Scenario | Arm | Run | Requested | Per-turn effort | Ultrathink | Fast mode |",
+    "| --- | --- | ---: | --- | --- | --- | --- |",
+  ];
+  for (const run of runs) {
+    const effort = run.effort;
+    lines.push(
+      `| ${run.scenario} | ${run.arm} | ${run.repeat} | ${effort?.requested ?? "-"} | ${
+        effort?.perTurnEffortActive ?? "-"
+      } | ${effort?.ultrathinkAvailable ?? "-"} | ${effort?.fastMode ?? "-"} |`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Render how each run ended, so a limit is never read as a wrong answer. */
+function endingTable(runs: RunOutcome[]): string {
+  const lines = [
+    "| Scenario | Arm | Run | Ending | Reason | Terminal reason | Turns |",
+    "| --- | --- | ---: | --- | --- | --- | ---: |",
+  ];
+  for (const run of runs) {
+    lines.push(
+      `| ${run.scenario} | ${run.arm} | ${run.repeat} | ${kind(run)} | ${(
+        run.ending_reason ?? "-"
+      ).replace(/\|/g, "/")} | ${run.terminal_reason ?? "-"} | ${run.num_turns ?? 0} |`,
+    );
+  }
+  return lines.join("\n");
+}
+
 /** Render the report. */
 export function render(report: Report): string {
-  const { summary } = report;
+  // Recompute from the runs instead of trusting the stored headline: an older
+  // report was counted by an older classifier, and a reader comparing the
+  // headline with the tables must not see two answers to the same question.
+  const summary = summarize(report.runs as unknown as Record<string, unknown>[]);
   const served = report.served_models ?? [];
   return [
     `- Model: \`${report.model}\`${
@@ -182,7 +277,7 @@ export function render(report: Report): string {
     `- Claude Code CLI: ${report.claude_version}`,
     `- Started: ${report.started_at} · Finished: ${report.finished_at}`,
     `- Repeats per scenario and arm: ${report.repeats} · Arms: ${report.arms.join(", ")}`,
-    `- Runs: ${summary.total} total · ${summary.valid} valid · ${summary.passed} passed · ${summary.failed} failed · ${summary.invalid} invalid · ${summary.contaminated} contaminated`,
+    `- Runs: ${summary.total} total · ${summary.valid} valid · ${summary.passed} passed · ${summary.failed} failed · ${summary.invalid} invalid · ${summary.contaminated} contaminated · ${summary.capped ?? 0} capped · ${summary.reported ?? 0} reported broken`,
     `- Filesystem boundary: ${
       report.runs.length > 0 && report.runs.every((run) => run.sandboxed === true)
         ? "bubblewrap on every run"
@@ -193,6 +288,14 @@ export function render(report: Report): string {
     "### Pass rate by scenario and arm",
     "",
     scenarioTable(report.runs),
+    "",
+    "### Capped runs",
+    "",
+    cappedTable(report.runs),
+    "",
+    "### Reported broken tasks",
+    "",
+    reportedTable(report.runs),
     "",
     "### Failing assertions",
     "",
@@ -205,6 +308,14 @@ export function render(report: Report): string {
     "### Sessions that failed",
     "",
     errorTable(report.runs),
+    "",
+    "### How each run ended",
+    "",
+    endingTable(report.runs),
+    "",
+    "### Effort",
+    "",
+    effortTable(report.runs),
     "",
     "### Skills consulted",
     "",

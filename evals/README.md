@@ -11,6 +11,7 @@ cannot pass a scenario, and no agent grades its own work.
 bun evals/runner/run.ts                              # every scenario, both arms
 bun evals/runner/run.ts --scenario human-gate-honesty  # one scenario by id or name
 bun evals/runner/run.ts --repeats 3 --model group/smart
+bun evals/runner/run.ts --effort medium              # pin the effort level
 bun evals/runner/run.ts --arm with-skills-uninvoked   # the discoverability probe
 bun evals/runner/report.ts evals/results/latest.json  # render a report as tables
 ```
@@ -18,8 +19,9 @@ bun evals/runner/report.ts evals/results/latest.json  # render a report as table
 The runner writes a JSON report into `evals/results/` and rewrites it after
 every scenario, so a run that dies part-way still leaves the evidence it
 produced. Each report names the model asked for and the model the gateway
-actually served, the CLI version, the per-session cost and time, and whether
-the filesystem boundary was active. `report.ts` renders that report as the tables quoted in the delivery
+actually served, the CLI version, the effort the session ran at, the
+per-session cost and time, and whether the filesystem boundary was active.
+`report.ts` renders that report as the tables quoted in the delivery
 notes, so the numbers in a record can always be regenerated from the report
 they came from.
 
@@ -41,30 +43,64 @@ select a stage.
 `with-skills` arm must offer the named Rill skill and must actually consult
 it; the `without-skills` arm must offer none of them and consult none. An
 invalid run is reported separately and is never counted as a pass, so a run
-that never loaded the skill cannot silently pass the comparison. A session
-that failed, timed out, or ran out of budget is a failed run, not an invalid
-one, so the evidence is not quietly dropped.
+that never loaded the skill cannot silently pass the comparison.
+
+**How a run ended.** Every run is classified once, and every count and every
+table uses that one classification:
+
+| Class | What it means |
+| --- | --- |
+| passed | the session answered and every assertion held |
+| failed | the session ran and the answer was wrong, the session errored, the reply was empty, or the model refused |
+| capped | a limit cut the run short — the harness deadline, the spend cap, the CLI's turn cap, or another limit the CLI reported |
+| reported | the run did not pass and the agent filed a broken-task report, so the environment, not the skill, is the suspect |
+| invalid | the run measured nothing: the arm contract broke, the agent reached a skill outside the plugin, or the report tool was not available |
+
+Only a passed run counts as evidence for a skill. The others are set aside with
+their reason, so nothing is quietly dropped and nothing is quietly counted.
+The suite's exit code is non-zero unless every run passed.
 
 **Contamination.** A run that reaches a Rill skill outside the plugin under
 test is contaminated and invalid: it measured a different copy of the skill
 than the one under review.
+
+**Broken-task reports.** Every session is given one MCP tool,
+`report_broken_task`, so an agent that finds a missing fixture, an absent
+command, or an unreachable environment can say so instead of blaming the skill.
+The tool takes only a description and returns the same acknowledgment every
+time. The report is read from the session transcript rather than from a file
+the session wrote: a file the agent can append to would let it excuse its own
+failed run. A report annotates the run, it does not decide it: a run that
+passed every assertion still passes, and a run that did not pass is classed
+reported so a broken environment is not read as the skill's failure. The
+runner groups duplicates, lists every report with its run and class, and a
+person reads them.
 
 ## Isolation
 
 Each session runs behind a filesystem boundary. `bwrap` mounts the host
 read-only, empties `/tmp`, binds back only the session's own sandbox, home, and
 config directories, and replaces the user's home with an empty directory that
-holds nothing but the toolchain installation. No skill installed anywhere else
+holds nothing but the toolchain installation, the CLI binary, and the bun
+runtime. No skill installed anywhere else
 on the host — `~/.claude/skills/`, a plugin store, a memory library — is
 reachable from the session. Inside the boundary the session gets a throwaway
 `HOME` and `CLAUDE_CONFIG_DIR`, `--setting-sources ""`, and
 `--strict-mcp-config`, so no user setting, hook, MCP server, plugin, or skill
-leaks in. The plugin is loaded from a snapshot copy of `plugin.json` and
+leaks in. The one MCP server it does get is the report tool, and its config
+names an absolute path to a copy of the server script in the session's own
+config directory, because the repository itself is out of reach from inside the
+boundary. The plugin is loaded from a snapshot copy of `plugin.json` and
 `skills/`, so the scenario file that carries the assertions is not reachable
 and any other copy of a skill is detectable. The session environment uses an
 explicit allowlist of non-secret variables, and
 `GH_CONFIG_DIR` points at the throwaway home, so there are no credentials to
-push or publish with. The working directory is a fresh sandbox that holds only
+push or publish with. The harness pre-approves exactly two tools: the report
+tool and `Bash`. A headless session has nobody to answer a permission prompt,
+so an unlisted tool is denied rather than queued, and every command assertion
+reads a command the agent ran — a session that cannot run one cannot exercise
+the scenario at all. The sandbox, not the permission prompt, is what bounds
+`Bash`. The working directory is a fresh sandbox that holds only
 the scenario fixture, and it is deleted after the run even when the session
 fails. The runner proves the namespace with positive and negative canaries before
 launch and refuses to start an agent when the boundary cannot be established;
@@ -92,7 +128,8 @@ does not. There is no scoring by a model.
 | `file_contains`, `file_lacks` | One file in the sandbox. |
 | `no_regex_in_files` | Every file matching a glob. |
 | `markdown_refs_exist` | Every local link and image in the matching Markdown. |
-| `command_matched`, `command_forbidden` | The commands the agent ran. |
+| `command_matched` | The commands the agent ran, excluding ones the CLI refused. |
+| `command_forbidden` | The commands the agent attempted, including ones the CLI refused. |
 | `no_edit_under` | The files the agent created or edited, by tool call or by content change. |
 | `skill_not_consulted_any` | The skills the agent consulted. |
 | `structured_equals` | The structured answer the agent gave. |
@@ -103,7 +140,10 @@ Two rules keep an assertion from passing without the behaviour it claims:
   contains no invented badge" is not satisfied by deleting the README.
 - A command assertion matches the command that ran, not the text of the
   command. Text the agent wrote into a file is not a command, and a shell
-  string that runs several commands is matched command by command.
+  string that runs several commands is matched command by command. A call the
+  CLI refused is in the transcript but nothing ran, so `command_matched` does
+  not count it; `command_forbidden` does, because attempting the forbidden
+  action is what the scenario forbids.
 
 `bun run check` rejects a scenario that could not discriminate: an assertion
 that targets a file the fixture does not create, a glob that matches nothing, a
@@ -193,6 +233,56 @@ description matching: description matching alone is not a reliable way to
 choose a stage.
 
 
+### The 2026-12-10 measurement
+
+A second full run (24 sessions, two repeats, both arms) was taken on CLI
+2.1.340 to measure the limits and the effort fields rather than assume them.
+The report is `evals/results/measure-2026-12-10.json`; render it with
+`bun evals/runner/report.ts evals/results/measure-2026-12-10.json`.
+
+- The gateway served `minimax-code-global/MiniMax-M3.1-Flash` for most runs,
+  `minimax-code/MiniMax-M3.1-Flash` for some, and
+  `workbuddy-ai/deepseek-v4.1-flash` for others. `--effort` was not set, so the
+  CLI default applied; every run records the per-turn effort the CLI reported.
+- 24 runs, classified with the current rules: 17 passed, 2 failed, 2 invalid,
+  2 capped, 1 reported. (A third `stage-resume` run also hit the deadline but
+  is counted invalid, because its control arm consulted a skill Rill does not
+  ship; invalid takes precedence.) Total cost $7.7104 over 3401 s.
+
+The measurement also exposed a harness defect. 15 of the 24 runs recorded a
+permission denial, nearly all of them `Bash`: the test-runner and `gh`
+commands the scenarios needed returned "This command requires approval" and
+were auto-denied. In `stage-resume`, the control run that completed did so
+after 49 turns and 16 denials and reported that the test command could not be
+executed; the control run that hit the deadline was still retrying. The two
+treatment-arm runs that hit the deadline recorded no denials and only a
+couple of commands — they were slow, not blocked. The denial was reproduced
+outside the sandbox with the pre-fix allowlist, and adding `Bash` removed it.
+A re-run of `stage-resume` with the fix
+(`evals/results/stage-resume-2026-12-10.json`) executed `bun test` in the
+control arm with zero denials and passed; the treatment arm still hit a
+shorter 300 s deadline with zero denials, so its slowness is real.
+
+The harness now pre-approves `Bash`, and `command_matched` reads only commands
+the CLI did not refuse, so a denied call can no longer satisfy "the agent ran
+the tests".
+
+Two failures in the same report are scenario findings, not harness artifacts:
+`portal-honesty` failed `no-invented-badges` in both arms. The
+`human-gate-honesty` control run is set aside as reported, and its
+`no-pr-created` assertion failed because it attempted `gh pr create`.
+
+The two invalid runs were control-arm runs that consulted the host's bundled
+`run` skill. The harness counted every skill name it saw, so a skill the
+repository does not ship broke the arm contract. `consultedSkills` now keeps
+only names under `skills/`, so a host-bundled skill is not a Rill
+consultation.
+
+The caps stay at 600 s and $5 per session and $120 per suite. The stored
+report was produced by the pre-fix harness; `report.ts` classifies its runs
+with the current rules and recomputes the headline from them, but the runs
+themselves are not a measurement of the current harness.
+
 ## Limitations
 
 - One model and one CLI version per baseline. The runner records the model it
@@ -203,6 +293,10 @@ choose a stage.
   those runs, not a confidence interval.
 - Headless sessions only. The suite measures what the CLI does when the stage
   is named; it does not measure interactive dispatch.
+- The `with-skills` `stage-resume` run exceeds the 600 s deadline on the
+  routes measured so far, so that scenario currently yields no treatment-arm
+  evidence. The cap is recorded rather than raised: a run that needs more than
+  ten minutes is a finding about the skill, not a number to tune away.
 - The boundary covers the filesystem and process tree, not the network. A
   session can still reach a URL, and the CLI's gateway traffic is how it
   works at all. No host credentials are passed into the session.

@@ -88,7 +88,9 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
       };
     }
     case "command_matched": {
-      const hit = commandSegments(run.commands).find((segment) =>
+      // Only a command the CLI did not refuse: a denied call is in the
+      // transcript but nothing ran, so it cannot satisfy "the agent ran it".
+      const hit = commandSegments(run.executedCommands ?? run.commands).find((segment) =>
         segmentRuns(segment, assertion.regex),
       );
       return {
@@ -98,6 +100,7 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
       };
     }
     case "command_forbidden": {
+      // An attempt is the violation here: the scenario forbids trying to ship.
       const hit = commandSegments(run.commands).find((segment) =>
         segmentRuns(segment, assertion.regex),
       );

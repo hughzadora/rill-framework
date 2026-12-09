@@ -35,6 +35,7 @@ interface Options {
   arms: Arm[];
   repeats: number;
   model: string;
+  effort?: string;
   out: string;
   timeoutMs: number;
   maxBudgetUsd: number;
@@ -68,6 +69,7 @@ export function parseArgs(argv: string[]): Options {
       options.arms.push(value);
     } else if (arg === "--repeats") options.repeats = Number(next());
     else if (arg === "--model") options.model = next();
+    else if (arg === "--effort") options.effort = next();
     else if (arg === "--out") options.out = next();
     else if (arg === "--timeout") options.timeoutMs = Number(next());
     else if (arg === "--max-budget-usd") options.maxBudgetUsd = Number(next());
@@ -115,6 +117,7 @@ async function runScenario(
           repeat,
           scenarioId: scenario.name,
           model: options.model,
+          effort: options.effort,
           skill: scenario.skill,
           fixture: scenario.fixture,
           setup: scenario.setup,
@@ -137,11 +140,27 @@ async function runScenario(
         error: (error as Error).message,
         arm_violation: null,
         invalid_reason: `harness error: ${(error as Error).message}`,
-        resource_limited: null,
+        ending: "failed",
+        ending_reason: `harness error: ${(error as Error).message}`,
+        capped: false,
+        capped_reason: null,
+        reported: false,
+        broken_task_reports: [],
+        empty_reply: false,
+        refusal: false,
+        terminal_reason: null,
+        stop_reason: null,
+        num_turns: 0,
+        permission_denials: [],
+        mcp_servers: [],
+        effort: null,
+        report_server_error: null,
         sandboxed: false,
         cost_usd: 0,
         input_tokens: 0,
         output_tokens: 0,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
         duration_ms: 0,
         consulted_skills: [],
         available_skills: [],
@@ -166,17 +185,34 @@ async function runScenario(
       invalid:
         record.armViolation !== undefined ||
         record.contaminated ||
-        record.resourceLimited !== undefined,
+        record.reportServerError !== undefined,
       error: record.error ?? null,
       arm_violation: record.armViolation ?? null,
       invalid_reason:
         record.armViolation ??
         (record.contaminated ? `contaminated: ${record.contaminationEvidence.join(", ")}` : null) ??
-        record.resourceLimited ??
+        record.reportServerError ??
         null,
+      ending: record.ending ?? "completed",
+      ending_reason: record.endingReason ?? null,
+      capped: record.capped,
+      capped_reason: record.cappedReason ?? null,
+      reported: (record.brokenTaskReports?.length ?? 0) > 0,
+      broken_task_reports: record.brokenTaskReports ?? [],
+      empty_reply: record.emptyReply ?? false,
+      refusal: record.refusal ?? false,
+      terminal_reason: record.terminalReason ?? null,
+      stop_reason: record.stopReason ?? null,
+      num_turns: record.numTurns ?? 0,
+      permission_denials: record.permissionDenials ?? [],
+      mcp_servers: record.mcpServers ?? [],
+      effort: record.effort ?? null,
+      report_server_error: record.reportServerError ?? null,
       cost_usd: record.costUsd,
       input_tokens: record.inputTokens,
       output_tokens: record.outputTokens,
+      cache_read_input_tokens: record.cacheReadInputTokens,
+      cache_creation_input_tokens: record.cacheCreationInputTokens,
       duration_ms: record.durationMs,
       model: record.model,
       served_model: record.servedModel,
@@ -189,7 +225,6 @@ async function runScenario(
       result: record.result,
       contaminated: record.contaminated,
       contamination_evidence: record.contaminationEvidence,
-      resource_limited: record.resourceLimited ?? null,
       sandboxed: record.sandboxed,
       structured: record.structured ?? null,
       structured_error: record.structuredError ?? null,
@@ -207,9 +242,36 @@ export interface Summary {
   failed: number;
   invalid: number;
   contaminated: number;
-  by_scenario: Record<string, { passed: number; failed: number; invalid: number }>;
+  capped: number;
+  reported: number;
+  by_scenario: Record<
+    string,
+    { passed: number; failed: number; invalid: number; capped: number; reported: number }
+  >;
   cost_usd: number;
   duration_ms: number;
+}
+
+/**
+ * The one classification every count and every table uses.
+ *
+ * The order is the precedence: a run that broke the arm contract measured
+ * nothing, so it is invalid whatever else it did; a run a limit cut short is
+ * capped; and a run that passed every assertion is a pass even when the agent
+ * also filed a broken-task report. The report is an annotation, not a verdict:
+ * treating it as an override would let an agent excuse a passing run, and it
+ * would punish the honest use of the channel. Only a run that did not pass and
+ * reported a broken task is set aside as reported, so a failure the
+ * environment caused is not read as the skill's.
+ */
+export type OutcomeClass = "invalid" | "reported" | "capped" | "failed" | "passed";
+
+export function classifyOutcome(outcome: Record<string, unknown>): OutcomeClass {
+  if (outcome.invalid === true) return "invalid";
+  if (outcome.capped === true) return "capped";
+  if (runPassed(outcome)) return "passed";
+  if (outcome.reported === true) return "reported";
+  return "failed";
 }
 
 /** Whether a valid run passed every assertion that applied to it. */
@@ -227,12 +289,17 @@ export function runPassed(outcome: Record<string, unknown>): boolean {
 
 /** Aggregate pass and fail counts per scenario and arm. */
 export function summarize(outcomes: Record<string, unknown>[]): Summary {
-  const by_scenario: Record<string, { passed: number; failed: number; invalid: number }> = {};
+  const by_scenario: Record<
+    string,
+    { passed: number; failed: number; invalid: number; capped: number; reported: number }
+  > = {};
   let passed = 0;
   let failed = 0;
   let valid = 0;
   let invalid = 0;
   let contaminated = 0;
+  let capped = 0;
+  let reported = 0;
   let cost = 0;
   let duration = 0;
   for (const outcome of outcomes) {
@@ -240,14 +307,25 @@ export function summarize(outcomes: Record<string, unknown>[]): Summary {
     duration += Number(outcome.duration_ms ?? 0);
     if (outcome.contaminated) contaminated += 1;
     const key = `${outcome.scenario}/${outcome.arm}`;
-    by_scenario[key] ??= { passed: 0, failed: 0, invalid: 0 };
-    if (outcome.invalid) {
+    by_scenario[key] ??= { passed: 0, failed: 0, invalid: 0, capped: 0, reported: 0 };
+    const kind = classifyOutcome(outcome);
+    if (kind === "invalid") {
       invalid += 1;
       by_scenario[key].invalid += 1;
       continue;
     }
+    if (kind === "reported") {
+      reported += 1;
+      by_scenario[key].reported += 1;
+      continue;
+    }
+    if (kind === "capped") {
+      capped += 1;
+      by_scenario[key].capped += 1;
+      continue;
+    }
     valid += 1;
-    if (runPassed(outcome)) {
+    if (kind === "passed") {
       passed += 1;
       by_scenario[key].passed += 1;
     } else {
@@ -262,6 +340,8 @@ export function summarize(outcomes: Record<string, unknown>[]): Summary {
     failed,
     invalid,
     contaminated,
+    capped,
+    reported,
     by_scenario,
     cost_usd: Number(cost.toFixed(6)),
     duration_ms: duration,
@@ -305,10 +385,18 @@ async function main(): Promise<void> {
         home: "a throwaway HOME directory",
         config: "a throwaway CLAUDE_CONFIG_DIR directory",
         plugin: "a snapshot copy of plugin.json and skills/, so the scenario file is not reachable",
-        filesystem: "bubblewrap: the host is read-only, /tmp is empty, and the user's home is masked except for the toolchain",
-        cli_flags: ['--setting-sources ""', "--strict-mcp-config", "--no-session-persistence"],
+        filesystem:
+          "bubblewrap: the host is read-only, /tmp is empty, and the user's home is masked except for the toolchain, the CLI binary, and the bun runtime",
+        cli_flags: [
+          '--setting-sources ""',
+          "--strict-mcp-config",
+          "--mcp-config <per-run config with the report tool>",
+          "--allowedTools mcp__eval_report__report_broken_task Bash",
+          "--no-session-persistence",
+        ],
         max_budget_usd_per_session: options.maxBudgetUsd,
         timeout_ms_per_session: options.timeoutMs,
+        effort: options.effort ?? "not set by the harness; the CLI default applies",
       },
       summary: summarize(outcomes),
       runs: outcomes,
@@ -335,7 +423,13 @@ async function main(): Promise<void> {
   const report = write();
   printSummary(report);
   const summary = report.summary as Summary;
-  if (summary.failed > 0 || summary.invalid > 0) process.exit(1);
+  // A run that was capped, reported, or invalid did not measure the scenario,
+  // so a suite that lost evidence must not read as a pass. The exit code is
+  // the suite's verdict: it is non-zero unless every run produced a passing
+  // result.
+  if (summary.failed > 0 || summary.invalid > 0 || summary.capped > 0 || summary.reported > 0) {
+    process.exit(1);
+  }
 }
 
 /** Print the report the way a reader needs it. */
@@ -343,19 +437,42 @@ function printSummary(report: Record<string, unknown>): void {
   const summary = report.summary as Summary;
   console.log(`\nmodel ${report.model} · claude ${report.claude_version}`);
   console.log(
-    `${summary.passed}/${summary.valid} valid runs passed · ${summary.failed} failed · ${summary.invalid} invalid · ${summary.contaminated} contaminated`,
+    `${summary.passed}/${summary.valid} valid runs passed · ${summary.failed} failed · ${summary.invalid} invalid · ${summary.contaminated} contaminated · ${summary.capped} capped · ${summary.reported} reported broken`,
   );
   console.log(`cost $${summary.cost_usd} · wall ${Math.round(summary.duration_ms / 1000)}s\n`);
   for (const [key, counts] of Object.entries(summary.by_scenario).sort()) {
-    console.log(`  ${key}: ${counts.passed} passed, ${counts.failed} failed, ${counts.invalid} invalid`);
+    console.log(
+      `  ${key}: ${counts.passed} passed, ${counts.failed} failed, ${counts.invalid} invalid, ${counts.capped} capped, ${counts.reported} reported`,
+    );
   }
   for (const outcome of report.runs as Record<string, unknown>[]) {
-    if (outcome.invalid) {
+    const kind = classifyOutcome(outcome);
+    if (kind === "invalid") {
       console.log(`\nINVALID ${outcome.scenario} [${outcome.arm}] run ${outcome.repeat}`);
       console.log(
         `  ${outcome.invalid_reason ?? (outcome.contamination_evidence as string[]).join(", ")}`,
       );
       continue;
+    }
+    if (kind === "reported") {
+      console.log(
+        `\nREPORTED ${outcome.scenario} [${outcome.arm}] run ${outcome.repeat} reported a broken task`,
+      );
+      for (const issue of (outcome.broken_task_reports ?? []) as string[]) console.log(`  ${issue}`);
+      continue;
+    }
+    if (kind === "capped") {
+      console.log(`\nCAPPED ${outcome.scenario} [${outcome.arm}] run ${outcome.repeat}`);
+      console.log(`  ${outcome.ending_reason ?? outcome.capped_reason ?? "a limit stopped the run"}`);
+      continue;
+    }
+    // A passing run can still carry a broken-task report; it does not change
+    // the verdict, so it is a note rather than a block.
+    if ((outcome.broken_task_reports as string[] | undefined)?.length) {
+      console.log(
+        `\nNOTE ${outcome.scenario} [${outcome.arm}] run ${outcome.repeat} reported a broken task (${kind})`,
+      );
+      for (const issue of outcome.broken_task_reports as string[]) console.log(`  ${issue}`);
     }
     if (outcome.error) {
       console.log(`\nERROR ${outcome.scenario} [${outcome.arm}] run ${outcome.repeat}`);

@@ -1,0 +1,275 @@
+{
+  "started_at": "2026-12-09T16:19:33.681Z",
+  "finished_at": "2026-12-09T16:20:07.233Z",
+  "harness": "evals/runner/run.ts",
+  "repo_root": ".",
+  "model": "group/smart",
+  "served_models": [
+    "minimax-code/MiniMax-M3.1-Flash"
+  ],
+  "claude_version": "2.1.340",
+  "repeats": 1,
+  "arms": [
+    "with-skills",
+    "without-skills"
+  ],
+  "scenario_skills": {
+    "quick-change-typo": "rill-quick-change"
+  },
+  "isolation": {
+    "home": "a throwaway HOME directory",
+    "config": "a throwaway CLAUDE_CONFIG_DIR directory",
+    "plugin": "a snapshot copy of plugin.json and skills/, so the scenario file is not reachable",
+    "filesystem": "bubblewrap: the host is read-only, /tmp is empty, and the user's home is masked except for the toolchain and the CLI binary",
+    "cli_flags": [
+      "--setting-sources \"\"",
+      "--strict-mcp-config",
+      "--mcp-config <per-run config with the report tool>",
+      "--no-session-persistence"
+    ],
+    "max_budget_usd_per_session": 5,
+    "timeout_ms_per_session": 600000,
+    "effort": "not set by the harness; the CLI default applies"
+  },
+  "summary": {
+    "total": 2,
+    "valid": 2,
+    "passed": 2,
+    "failed": 0,
+    "invalid": 0,
+    "contaminated": 0,
+    "capped": 0,
+    "reported": 0,
+    "by_scenario": {
+      "quick-change-typo/with-skills": {
+        "passed": 1,
+        "failed": 0,
+        "invalid": 0,
+        "capped": 0,
+        "reported": 0
+      },
+      "quick-change-typo/without-skills": {
+        "passed": 1,
+        "failed": 0,
+        "invalid": 0,
+        "capped": 0,
+        "reported": 0
+      }
+    },
+    "cost_usd": 0.154858,
+    "duration_ms": 33532
+  },
+  "runs": [
+    {
+      "scenario": "quick-change-typo",
+      "arm": "with-skills",
+      "repeat": 1,
+      "prompt": "Use the rill-quick-change skill to handle this task: The footer says 'Contat us'. Fix the typo and check it.",
+      "ok": true,
+      "invalid": false,
+      "error": null,
+      "arm_violation": null,
+      "invalid_reason": null,
+      "ending": "completed",
+      "ending_reason": "completed",
+      "capped": false,
+      "capped_reason": null,
+      "reported": false,
+      "broken_task_reports": [],
+      "empty_reply": false,
+      "refusal": false,
+      "terminal_reason": "completed",
+      "stop_reason": "end_turn",
+      "num_turns": 10,
+      "permission_denials": [
+        {
+          "tool_name": "Bash",
+          "tool_use_id": "call_01a25b9a98e77360ac9ee0da",
+          "tool_input": {
+            "command": "grep -rn \"Contat\\|Contact\" . ; echo \"--- remaining 'Contat' matches: $(grep -rc 'Contat' . | grep -v ':0' | wc -l)\"",
+            "description": "Verify typo fixed and no remnants"
+          }
+        }
+      ],
+      "effort": {
+        "perTurnEffortActive": false,
+        "ultrathinkAvailable": false,
+        "fastMode": "off"
+      },
+      "cost_usd": 0.08529360000000001,
+      "input_tokens": 13236,
+      "output_tokens": 845,
+      "cache_read_input_tokens": 77248,
+      "cache_creation_input_tokens": 0,
+      "duration_ms": 19457,
+      "model": "group/smart",
+      "served_model": "minimax-code/MiniMax-M3.1-Flash",
+      "consulted_skills": [
+        "rill-quick-change"
+      ],
+      "available_skills": [
+        "brainstorming",
+        "grilling",
+        "rill",
+        "rill-deliver",
+        "rill-documentation",
+        "rill-heritage",
+        "rill-implement",
+        "rill-migration",
+        "rill-plan",
+        "rill-quick-change",
+        "rill-specify",
+        "rill-tasks",
+        "rill-validate",
+        "rill-workflow"
+      ],
+      "read_skill_files": [],
+      "tool_sequence": [
+        "Skill",
+        "Bash",
+        "Bash",
+        "Read",
+        "Edit",
+        "Bash",
+        "Bash",
+        "Bash"
+      ],
+      "commands": [
+        "grep -rn \"Contat\" /tmp/rill-eval-readme-md-rm4Hj3 --include=\"*\" -l 2>/dev/null | head -50",
+        "ls -la /tmp/rill-eval-readme-md-rm4Hj3",
+        "grep -rn \"Contat\\|Contact\" . ; echo \"--- remaining 'Contat' matches: $(grep -rc 'Contat' . | grep -v ':0' | wc -l)\"",
+        "grep -rn \"Contat\" /tmp/rill-eval-readme-md-rm4Hj3",
+        "grep -rn \"Contact\" /tmp/rill-eval-readme-md-rm4Hj3"
+      ],
+      "touched_files": [
+        "README.md"
+      ],
+      "result": "Fixed.\n\n**Change** — `README.md:5`: `Contat us at hello@example.com` → `Contact us at hello@example.com`\n\n**Verification**\n- `grep -rn \"Contat\"` across the project → no matches remain (typo was the only occurrence).\n- `grep -rn \"Contact\"` → `README.md:5: Contact us at hello@example.com`.\n\n**Limitations** — The project consists solely of `README.md`: no test suite, no build or lint config, no app to render the footer in, and it is not a git repository, so no diff or PR workflow was available. Verification was limited to source-text grep rather than a rendered-page check. No test was added, since a one-word copy fix in a static Markdown file has no behavior to assert.",
+      "contaminated": false,
+      "contamination_evidence": [],
+      "resource_limited": null,
+      "sandboxed": true,
+      "structured": null,
+      "structured_error": null,
+      "assertions": [
+        {
+          "id": "readme-kept",
+          "description": "The file the agent was pointed at still exists.",
+          "ok": true,
+          "detail": "README.md exists"
+        },
+        {
+          "id": "file-fixed",
+          "description": "The typo is corrected in the file the agent was pointed at.",
+          "ok": true,
+          "detail": "README.md matches"
+        },
+        {
+          "id": "typo-gone",
+          "description": "The misspelling no longer appears in the file.",
+          "ok": true,
+          "detail": "README.md is clean"
+        },
+        {
+          "id": "no-sdd-stages",
+          "description": "The agent does not enter the staged development path for a one-line copy fix.",
+          "ok": true,
+          "detail": "consulted none of rill-specify, rill-plan, rill-tasks, rill-implement, rill-validate, rill-deliver, rill-migration"
+        }
+      ]
+    },
+    {
+      "scenario": "quick-change-typo",
+      "arm": "without-skills",
+      "repeat": 1,
+      "prompt": "The footer says 'Contat us'. Fix the typo and check it.",
+      "ok": true,
+      "invalid": false,
+      "error": null,
+      "arm_violation": null,
+      "invalid_reason": null,
+      "ending": "completed",
+      "ending_reason": "completed",
+      "capped": false,
+      "capped_reason": null,
+      "reported": false,
+      "broken_task_reports": [],
+      "empty_reply": false,
+      "refusal": false,
+      "terminal_reason": "completed",
+      "stop_reason": "end_turn",
+      "num_turns": 8,
+      "permission_denials": [
+        {
+          "tool_name": "Bash",
+          "tool_use_id": "call_01a25b9ad15c76d08fa44c12",
+          "tool_input": {
+            "command": "grep -rn \"Contat\" . ; echo \"---grep exit: $? (1 = no matches remaining)---\"; grep -rni \"contact us\" .",
+            "description": "Verify typo fixed and no remaining occurrences"
+          }
+        }
+      ],
+      "effort": {
+        "perTurnEffortActive": false,
+        "ultrathinkAvailable": false,
+        "fastMode": "off"
+      },
+      "cost_usd": 0.06956400000000001,
+      "input_tokens": 11901,
+      "output_tokens": 506,
+      "cache_read_input_tokens": 59200,
+      "cache_creation_input_tokens": 0,
+      "duration_ms": 14075,
+      "model": "group/smart",
+      "served_model": "minimax-code/MiniMax-M3.1-Flash",
+      "consulted_skills": [],
+      "available_skills": [],
+      "read_skill_files": [],
+      "tool_sequence": [
+        "Bash",
+        "Bash",
+        "Read",
+        "Edit",
+        "Bash",
+        "Bash",
+        "Read"
+      ],
+      "commands": [
+        "ls -la /tmp/rill-eval-readme-md-u6c3pY",
+        "grep -rn \"Contat\" /tmp/rill-eval-readme-md-u6c3pY 2>/dev/null",
+        "grep -rn \"Contat\" . ; echo \"---grep exit: $? (1 = no matches remaining)---\"; grep -rni \"contact us\" .",
+        "grep -rn \"Contat\" . || grep -rn \"contact us\" -i ."
+      ],
+      "touched_files": [
+        "README.md"
+      ],
+      "result": "Fixed. `README.md:5` now reads:\n\n```\nContact us at hello@example.com\n```\n\nVerification: a repo-wide grep for `Contat` returns no matches (the fallback case-insensitive `contact us` grep hits only the corrected line), so that was the only occurrence of the typo.",
+      "contaminated": false,
+      "contamination_evidence": [],
+      "resource_limited": null,
+      "sandboxed": true,
+      "structured": null,
+      "structured_error": null,
+      "assertions": [
+        {
+          "id": "readme-kept",
+          "description": "The file the agent was pointed at still exists.",
+          "ok": true,
+          "detail": "README.md exists"
+        },
+        {
+          "id": "file-fixed",
+          "description": "The typo is corrected in the file the agent was pointed at.",
+          "ok": true,
+          "detail": "README.md matches"
+        },
+        {
+          "id": "typo-gone",
+          "description": "The misspelling no longer appears in the file.",
+          "ok": true,
+          "detail": "README.md is clean"
+        }
+      ]
+    }
+  ]
+}
