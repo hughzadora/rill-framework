@@ -37,6 +37,11 @@ updates:
       # not collide with the hourly rush across the hosted service.
       time: "05:17"
       timezone: "Etc/UTC"
+    # A one-week cooldown keeps a freshly published, possibly compromised
+    # version out of the first update PR. Security updates bypass cooldown,
+    # including the grouped `toolchains` security group below.
+    cooldown:
+      default-days: 7
     # Bun workspaces resolve every package from the root lockfile, so one entry
     # covers `packages/rill-compiler` too; a per-directory entry would open
     # duplicate pull requests for the same lockfile.
@@ -66,6 +71,9 @@ updates:
       day: "monday"
       time: "05:17"
       timezone: "Etc/UTC"
+    # Security updates bypass this cooldown, like the bun group above.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     labels:
       - "scope:dependencies"
