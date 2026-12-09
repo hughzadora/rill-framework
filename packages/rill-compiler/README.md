@@ -4,7 +4,7 @@
 <div align="center">
   <h1>rill-compiler</h1>
   <p><strong>Contract-driven project compiler: validated inputs in, deterministic README and docs index out.</strong></p>
-  <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.3.0-blue" alt="Version 0.3.0 from the declared version source" /></a> <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow (manual dispatch available) status" /></a> <a href="https://github.com/hughzadora/rill-framework/releases/tag/v0.3.0"><img src="https://img.shields.io/github/v/release/hughzadora/rill-framework?label=GitHub+release" alt="GitHub Release for declared version 0.3.0; the image shows the latest release; not an npm publication claim" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/platform-Claude_Code_%7C_OMP_%7C_Codex_catalog-blue" alt="Declared platforms: Claude Code, OMP, Codex catalog" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/OS-macOS_%7C_Linux_%7C_Windows-blue" alt="Operating systems: macOS, Linux, Windows" /></a></p>
+  <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.4.0-blue" alt="Version 0.4.0 from the declared version source" /></a> <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow (manual dispatch available) status" /></a> <a href="https://github.com/hughzadora/rill-framework/releases/tag/v0.4.0"><img src="https://img.shields.io/github/v/release/hughzadora/rill-framework?label=GitHub+release" alt="GitHub Release for declared version 0.4.0; the image shows the latest release; not an npm publication claim" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/platform-Claude_Code_%7C_OMP_%7C_Codex_catalog-blue" alt="Declared platforms: Claude Code, OMP, Codex catalog" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/OS-macOS_%7C_Linux_%7C_Windows-blue" alt="Operating systems: macOS, Linux, Windows" /></a></p>
   <p><a href="https://github.com/hughzadora/rill-framework/issues">Report a bug or request a feature</a></p>
 </div>
 <details>
@@ -32,7 +32,7 @@
 
 One validated input document describes a consumer project; the package renders its README and docs index from that document plus the consumer's own canonical manifests. The same package builds Web, non-Web, and library projects without model calls, network access, or a Framework checkout.
 
-**Status:** Experimental, version 0.3.0.
+**Status:** Experimental, version 0.4.0.
 
 ## Getting Started
 
