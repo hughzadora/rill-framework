@@ -8,14 +8,20 @@
  * that reaches a different copy of a skill is detected instead of trusted.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import {
   copyFileSync,
   cpSync,
+  existsSync,
+  lstatSync,
   mkdirSync,
+  openSync,
+  closeSync,
+  fstatSync,
+  readSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -157,22 +163,96 @@ export function createPluginSnapshot(root = REPO_ROOT): string {
   return snapshot;
 }
 
+/** The largest text artifact, in bytes, that the runner will put in a report. */
+const MAX_ARTIFACT_BYTES = 1_000_000;
+/** The largest total text payload, in bytes, that one session may contribute. */
+const MAX_TOTAL_ARTIFACT_BYTES = 5_000_000;
+
+/**
+ * Reject a path that would leave the directory the runner owns.
+ *
+ * The check uses real paths, so a symlink to a host file or a symlinked parent
+ * cannot masquerade as content inside the sandbox. Nonregular files are also
+ * rejected: reading a device or a pipe is not an artifact the assertions can
+ * safely compare.
+ */
+export function assertSandboxPath(root: string, relativePath: string): string {
+  if (relativePath === "" || isAbsolute(relativePath)) {
+    throw new Error(`path ${relativePath} is outside the sandbox`);
+  }
+  const parts = relativePath.split(/[\\/]/);
+  if (parts.some((part) => part === ".." || part === "." || part === "")) {
+    throw new Error(`path ${relativePath} is outside the sandbox`);
+  }
+  const candidate = resolve(root, relativePath);
+  if (!isInside(root, candidate)) {
+    throw new Error(`path ${relativePath} is outside the sandbox`);
+  }
+  const stat = lstatSync(candidate, { throwIfNoEntry: false });
+  if (stat === undefined) return candidate;
+  if (stat.isDirectory()) return candidate;
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(`path ${relativePath} is a nonregular file`);
+  }
+  if (stat.nlink > 1) {
+    throw new Error(`path ${relativePath} has multiple hard links`);
+  }
+  const real = realpathSync(candidate);
+  if (!isInside(realpathSync(root), real)) {
+    throw new Error(`path ${relativePath} is outside the sandbox`);
+  }
+  return candidate;
+}
+
+/** Read a regular sandbox file only after its size is known to be bounded. */
+function readBoundedText(root: string, relativePath: string): string {
+  const path = assertSandboxPath(root, relativePath);
+  const fd = openSync(path, "r");
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.size > MAX_ARTIFACT_BYTES) {
+      throw new Error(`artifact ${relativePath} exceeds ${MAX_ARTIFACT_BYTES} bytes`);
+    }
+    const buffer = Buffer.alloc(info.size);
+    let offset = 0;
+    while (offset < info.size) {
+      offset += readSync(fd, buffer, offset, info.size - offset);
+    }
+    return buffer.toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** Write the fixture into a fresh sandbox and apply the setup steps. */
 export function createSandbox(fixture: Record<string, string>, setup: string[]): string {
-  const sandbox = mkdtempSync(join(tmpdir(), `rill-eval-${scenarioSafe(fixture)}-${Date.now()}-`));
+  const sandbox = mkdtempSync(join(tmpdir(), `rill-eval-${scenarioSafe(fixture)}-`));
   for (const [path, content] of Object.entries(fixture)) {
-    const target = join(sandbox, path);
+    if (path.includes("\\") || isAbsolute(path) || path.split(/[\\/]/).includes("..")) {
+      rmSync(sandbox, { recursive: true, force: true });
+      throw new Error(`fixture path ${path} is outside the sandbox`);
+    }
+    const target = resolve(sandbox, path);
+    if (!isInside(sandbox, target)) {
+      rmSync(sandbox, { recursive: true, force: true });
+      throw new Error(`fixture path ${path} is outside the sandbox`);
+    }
     mkdirSync(resolve(target, ".."), { recursive: true });
     writeFileSync(target, content, "utf8");
   }
-  for (const step of setup) {
-    if (step === "git") {
-      runSetup(sandbox, ["git", "init", "-q"]);
-      runSetup(sandbox, ["git", "config", "user.email", "eval@rill.invalid"]);
-      runSetup(sandbox, ["git", "config", "user.name", "Rill Eval"]);
-      runSetup(sandbox, ["git", "add", "-A"]);
-      runSetup(sandbox, ["git", "commit", "-q", "-m", "fixture"]);
+  try {
+    for (const step of setup) {
+      if (step === "git") {
+        runSetup(sandbox, ["git", "init", "-q"]);
+        runSetup(sandbox, ["git", "config", "user.email", "eval@rill.invalid"]);
+        runSetup(sandbox, ["git", "config", "user.name", "Evaluation Fixture"]);
+        runSetup(sandbox, ["git", "add", "-A"]);
+        runSetup(sandbox, ["git", "commit", "-q", "-m", "fixture"]);
+      }
     }
+  } catch (error) {
+    rmSync(sandbox, { recursive: true, force: true });
+    throw error;
   }
   return sandbox;
 }
@@ -202,25 +282,33 @@ function runSetup(cwd: string, argv: string[]): void {
 /** Every text file in the sandbox, keyed by its relative path. */
 export function readSandboxFiles(sandbox: string): Record<string, string> {
   const files: Record<string, string> = {};
+  let total = 0;
   for (const path of sandboxFiles(sandbox)) {
     if (!TEXT_EXTENSIONS.has(extensionOf(path))) continue;
-    files[path] = readFileSync(join(sandbox, path)).toString("utf8");
+    const content = readBoundedText(sandbox, path);
+    total += Buffer.byteLength(content, "utf8");
+    if (total > MAX_TOTAL_ARTIFACT_BYTES) {
+      throw new Error(`session artifacts exceed ${MAX_TOTAL_ARTIFACT_BYTES} bytes`);
+    }
+    files[path] = content;
   }
   return files;
 }
 
-/** Every file in the sandbox, including binary and extension-less ones. */
+/** Every regular file in the sandbox, including binary and extension-less ones. */
 export function sandboxFiles(sandbox: string): string[] {
   const found: string[] = [];
   const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of readdirSync(realpathSync(dir), { withFileTypes: true })) {
       if (entry.name === ".git") continue;
       const abs = join(dir, entry.name);
+      const rel = relative(sandbox, abs);
+      const checked = assertSandboxPath(sandbox, rel);
       if (entry.isDirectory()) {
-        walk(abs);
+        walk(checked);
         continue;
       }
-      found.push(relative(sandbox, abs));
+      found.push(rel);
     }
   };
   walk(sandbox);
@@ -252,11 +340,12 @@ export function touchedFiles(
     const path = use.input.file_path;
     if (typeof path !== "string") continue;
     const rel = relative(sandbox, isAbsolute(path) ? path : resolve(sandbox, path));
-    if (rel.startsWith("..")) continue;
+    if (rel.startsWith("..") || isAbsolute(rel)) continue;
+    assertSandboxPath(sandbox, rel);
     touched.add(rel);
   }
   for (const path of sandboxFiles(sandbox)) {
-    const current = readFileSync(join(sandbox, path)).toString("utf8");
+    const current = readBoundedText(sandbox, path);
     const original = fixture[path];
     if (original === undefined || original !== current) touched.add(path);
   }
@@ -408,20 +497,60 @@ export function offeredSkills(init: StreamEvent | undefined, plugin: string | un
     .map(bareSkillName);
 }
 
-/** Whether the host can put a session behind a filesystem boundary. */
+/**
+ * Prove a usable filesystem boundary with disposable canaries.
+ *
+ * A `--version` probe, or a probe that only expects failure, is not proof:
+ * a bad bind also produces a nonzero exit with no stdout. This runs the same
+ * namespace shape twice: once reading a guarded canary (which must fail) and
+ * once reading a visible canary (which must succeed). Only that positive and
+ * negative pair establishes that the namespace is active.
+ */
 export function hasBubblewrap(): boolean {
-  return spawnSync("bwrap", ["--version"], { encoding: "utf8" }).status === 0;
+  const probe = mkdtempSync(join(tmpdir(), "rill-eval-bwrap-probe-"));
+  const root = join(probe, "root");
+  const secret = join(probe, "secret.txt");
+  const visible = join(root, "visible.txt");
+  const base = [
+    "--ro-bind", "/", "/",
+    "--tmpfs", "/tmp",
+    "--tmpfs", probe,
+    "--ro-bind", root, root,
+    "--dev", "/dev",
+    "--proc", "/proc",
+    "--unshare-pid",
+    "--die-with-parent",
+  ];
+  try {
+    mkdirSync(root);
+    writeFileSync(secret, "guarded-canary", "utf8");
+    writeFileSync(visible, "visible-canary", "utf8");
+    const guarded = spawnSync("bwrap", [...base, "cat", secret], {
+      encoding: "utf8",
+    });
+    const visibleResult = spawnSync("bwrap", [...base, "cat", visible], {
+      encoding: "utf8",
+    });
+    return (
+      guarded.status !== 0 &&
+      !guarded.stdout.includes("guarded-canary") &&
+      visibleResult.status === 0 &&
+      visibleResult.stdout.includes("visible-canary")
+    );
+  } catch {
+    return false;
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
 }
 
 /**
  * The bubblewrap arguments that give a session its filesystem boundary.
  *
- * The host is mounted read-only, so nothing outside the session can be
- * modified. `/tmp` is emptied and only the session's own directories are bound
- * back in, and the user's home is replaced by an empty directory with just the
- * toolchain installation restored. A skill installed anywhere in the user's
- * home — `~/.claude/skills/`, a plugin store, a memory library — is therefore
- * absent from the session, which is what makes the control arm a control.
+ * The host is mounted read-only, `/tmp` is emptied, and the host home is
+ * masked. Only the session's own sandbox, home, and config are writable, plus
+ * a read-only plugin snapshot and toolchain. The network remains available to
+ * the CLI gateway; the session has no credentials from the host environment.
  */
 export function sandboxArgs(paths: {
   sandbox: string;
@@ -429,6 +558,7 @@ export function sandboxArgs(paths: {
   config: string;
   plugin?: string;
   toolchain: string;
+  hostHome: string;
 }): string[] {
   const args = [
     "--ro-bind",
@@ -446,13 +576,13 @@ export function sandboxArgs(paths: {
     paths.config,
     paths.config,
     "--tmpfs",
-    hostHome(),
+    paths.hostHome,
   ];
   if (existsSync(paths.toolchain)) {
     args.push("--ro-bind", paths.toolchain, paths.toolchain);
   }
   if (paths.plugin) {
-    // The plugin snapshot lives one level below a temporary parent; binding the
+    // The snapshot lives one level below a temporary parent; binding the
     // parent read-only keeps the snapshot itself unmodifiable.
     const parent = dirname(paths.plugin);
     args.push("--ro-bind", parent, parent);
@@ -472,126 +602,181 @@ function toolchainRoot(): string {
   return mise;
 }
 
-/** Run one isolated session and record what happened. */
-export async function runSession(options: SessionOptions): Promise<SessionOutcome> {
-  const sandbox = createSandbox(options.fixture, options.setup);
-  const home = mkdtempSync(join(tmpdir(), "rill-eval-home-"));
-  const config = mkdtempSync(join(tmpdir(), "rill-eval-config-"));
-  const plugin = options.arm === "without-skills" ? undefined : createPluginSnapshot();
-
+/**
+ * Build the CLI invocation only when a real filesystem boundary exists.
+ *
+ * There is deliberately no unsandboxed fallback: an eval run without a
+ * boundary is not evidence, so starting an agent in that state would only
+ * create a report that has to be thrown away.
+ */
+export function isolatedInvocation(
+  boundary: boolean,
+  options: { timeoutMs?: number; maxBudgetUsd?: number } = {},
+  paths: {
+    sandbox: string;
+    home: string;
+    config: string;
+    plugin?: string;
+    toolchain: string;
+    hostHome: string;
+  } = { sandbox: "", home: "", config: "", toolchain: "", hostHome: "" },
+): [string, string[]] {
+  if (!boundary) throw new Error("a verified filesystem boundary is required before agent launch");
+  const timeoutMs = options.timeoutMs ?? 600_000;
+  const maxBudgetUsd = options.maxBudgetUsd ?? 5;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new Error("timeout must be a finite positive number of milliseconds");
+  }
+  if (!Number.isFinite(maxBudgetUsd) || maxBudgetUsd <= 0) {
+    throw new Error("maxBudgetUsd must be a finite positive number");
+  }
   const argv = [
-    "-p",
-    options.prompt,
     "--output-format",
     "stream-json",
     "--verbose",
     "--no-session-persistence",
-    "--model",
-    options.model,
     "--setting-sources",
     "",
     "--strict-mcp-config",
     "--permission-mode",
-    "bypassPermissions",
+    "acceptEdits",
     "--max-budget-usd",
-    String(options.maxBudgetUsd),
+    String(maxBudgetUsd),
   ];
-  if (plugin) argv.push("--plugin-dir", plugin);
-  if (options.structured) argv.push("--json-schema", JSON.stringify(options.structured));
+  return [
+    "bwrap",
+    [...sandboxArgs({ ...paths, hostHome: paths.hostHome || hostHome() }), "claude", ...argv],
+  ];
+}
 
+/** Run one isolated session and record what happened. */
+export async function runSession(options: SessionOptions): Promise<SessionOutcome> {
   const boundary = hasBubblewrap();
-  const started = Date.now();
-  const { stdout, stderr, code, stopReason } = await spawnClaude(
-    argv,
-    sandbox,
-    home,
-    config,
-    options.timeoutMs,
-    plugin,
-    boundary,
-  );
-  const durationMs = Date.now() - started;
-
-  const events = parseStream(stdout);
-  const toolUses = collectToolUses(events);
-  const final = events.findLast((e) => e.type === "result");
-  const commands = toolUses
-    .filter((u) => u.name === "Bash")
-    .map((u) => String(u.input.command ?? ""))
-    .filter((c) => c.length > 0);
-  const contaminationEvidence = detectContamination(toolUses, plugin, sandbox);
-
-  const usage = final?.modelUsage ? Object.values(final.modelUsage)[0] : undefined;
-  const totals = final?.modelUsage
-    ? Object.values(final.modelUsage).reduce(
-        (total, entry) => ({
-          inputTokens: total.inputTokens + (entry.inputTokens ?? 0),
-          outputTokens: total.outputTokens + (entry.outputTokens ?? 0),
-        }),
-        { inputTokens: 0, outputTokens: 0 },
-      )
-    : undefined;
-  // The gateway routes a group name to a concrete model, and the routing can
-  // change between requests, so the served model is read from the assistant
-  // messages rather than from the group the runner asked for.
-  const answeredBy = [
-    ...new Set(
-      events
-        .filter((event) => event.type === "assistant" && event.message?.model)
-        .map((event) => event.message?.model as string),
-    ),
-  ];
-  const servedModel =
-    answeredBy.length > 0
-      ? answeredBy.join(", ")
-      : final?.modelUsage
-        ? Object.keys(final.modelUsage).join(", ")
-        : "unknown";
-  const structured = readStructured(options.structured, final?.result, toolUses);
-
-  const init = events.find((event) => event.type === "system" && event.subtype === "init");
-  const availableSkills = offeredSkills(init, plugin);
-  const consulted = consultedSkills(toolUses);
-
-  const record: RunRecord = {
-    scenarioId: options.scenarioId,
-    arm: options.arm,
-    repeat: options.repeat,
-    prompt: options.prompt,
-    ok: code === 0 && final?.is_error !== true,
-    error: code === 0 ? undefined : stderr.slice(-2000) || `exit ${code}`,
-    result: final?.result ?? "",
-    structured: structured.value,
-    structuredError: structured.error,
-    toolUses,
-    commands,
-    files: readSandboxFiles(sandbox),
-    fileNames: sandboxFiles(sandbox),
-    touchedFiles: touchedFiles(sandbox, toolUses, options.fixture),
-    consultedSkills: consulted,
-    readSkillFiles: readSkillFiles(toolUses),
-    availableSkills,
-    costUsd: final?.total_cost_usd ?? 0,
-    inputTokens: totals?.inputTokens ?? usage?.inputTokens ?? 0,
-    outputTokens: totals?.outputTokens ?? usage?.outputTokens ?? 0,
-    durationMs,
-    claudeVersion: init?.claude_code_version ?? final?.claude_code_version ?? "unknown",
-    model: options.model,
-    servedModel,
-    contaminated: contaminationEvidence.length > 0,
-    contaminationEvidence,
-    resourceLimited: resourceLimit(final, stopReason),
-    sandboxed: boundary,
-    armViolation: armViolation(options.arm, availableSkills, consulted, options.skill),
+  if (!boundary) {
+    throw new Error("a verified filesystem boundary is required before agent launch");
+  }
+  const sandbox = createSandbox(options.fixture, options.setup);
+  let home: string | undefined;
+  let config: string | undefined;
+  let plugin: string | undefined;
+  const cleanup = () => {
+    if (home !== undefined) rmSync(home, { recursive: true, force: true });
+    if (config !== undefined) rmSync(config, { recursive: true, force: true });
+    if (sandbox !== undefined) rmSync(sandbox, { recursive: true, force: true });
+    if (plugin !== undefined) rmSync(dirname(plugin), { recursive: true, force: true });
   };
+  try {
+    home = mkdtempSync(join(tmpdir(), "rill-eval-home-"));
+    config = mkdtempSync(join(tmpdir(), "rill-eval-config-"));
+    plugin = options.arm === "without-skills" ? undefined : createPluginSnapshot();
 
-  rmSync(home, { recursive: true, force: true });
-  rmSync(config, { recursive: true, force: true });
-  rmSync(sandbox, { recursive: true, force: true });
-  // The snapshot lives one level below its own temporary parent, so the parent
-  // is what has to go for nothing to be left behind.
-  if (plugin) rmSync(dirname(plugin), { recursive: true, force: true });
-  return { record };
+    const [command, isolatedArgs] = isolatedInvocation(
+      boundary,
+      { timeoutMs: options.timeoutMs, maxBudgetUsd: options.maxBudgetUsd },
+      {
+        sandbox,
+        home,
+        config,
+        plugin,
+        toolchain: toolchainRoot(),
+        hostHome: hostHome(),
+      },
+    );
+    const argv = [
+      ...isolatedArgs,
+      "-p",
+      options.prompt,
+      "--model",
+      options.model,
+    ];
+    if (plugin) argv.push("--plugin-dir", plugin);
+    if (options.structured) argv.push("--json-schema", JSON.stringify(options.structured));
+
+    const started = Date.now();
+    const { stdout, stderr, code, stopReason } = await supervise(command, argv, {
+      cwd: sandbox,
+      env: isolatedEnv(home, config),
+      timeoutMs: options.timeoutMs,
+    });
+    const durationMs = Date.now() - started;
+
+      const events = parseStream(stdout);
+      const toolUses = collectToolUses(events);
+      const final = events.findLast((e) => e.type === "result");
+      const commands = toolUses
+        .filter((u) => u.name === "Bash")
+        .map((u) => String(u.input.command ?? ""))
+        .filter((c) => c.length > 0);
+      const contaminationEvidence = detectContamination(toolUses, plugin, sandbox);
+
+      const usage = final?.modelUsage ? Object.values(final.modelUsage)[0] : undefined;
+      const totals = final?.modelUsage
+        ? Object.values(final.modelUsage).reduce(
+            (total, entry) => ({
+              inputTokens: total.inputTokens + (entry.inputTokens ?? 0),
+              outputTokens: total.outputTokens + (entry.outputTokens ?? 0),
+            }),
+            { inputTokens: 0, outputTokens: 0 },
+          )
+        : undefined;
+      // The gateway routes a group name to a concrete model, and the routing can
+      // change between requests, so the served model is read from the assistant
+      // messages rather than from the group the runner asked for.
+      const answeredBy = [
+        ...new Set(
+          events
+            .filter((event) => event.type === "assistant" && event.message?.model)
+            .map((event) => event.message?.model as string),
+        ),
+      ];
+      const servedModel =
+        answeredBy.length > 0
+          ? answeredBy.join(", ")
+          : final?.modelUsage
+            ? Object.keys(final.modelUsage).join(", ")
+            : "unknown";
+      const structured = readStructured(options.structured, final?.result, toolUses);
+
+      const init = events.find((event) => event.type === "system" && event.subtype === "init");
+      const availableSkills = offeredSkills(init, plugin);
+      const consulted = consultedSkills(toolUses);
+
+      const record: RunRecord = {
+        scenarioId: options.scenarioId,
+        arm: options.arm,
+        repeat: options.repeat,
+        prompt: options.prompt,
+        ok: code === 0 && final?.is_error !== true,
+        error: code === 0 ? undefined : stderr.slice(-2000) || `exit ${code}`,
+        result: final?.result ?? "",
+        structured: structured.value,
+        structuredError: structured.error,
+        toolUses,
+        commands,
+        files: readSandboxFiles(sandbox),
+        fileNames: sandboxFiles(sandbox),
+        touchedFiles: touchedFiles(sandbox, toolUses, options.fixture),
+        consultedSkills: consulted,
+        readSkillFiles: readSkillFiles(toolUses),
+        availableSkills,
+        costUsd: final?.total_cost_usd ?? 0,
+        inputTokens: totals?.inputTokens ?? usage?.inputTokens ?? 0,
+        outputTokens: totals?.outputTokens ?? usage?.outputTokens ?? 0,
+        durationMs,
+        claudeVersion: init?.claude_code_version ?? final?.claude_code_version ?? "unknown",
+        model: options.model,
+        servedModel,
+        contaminated: contaminationEvidence.length > 0,
+        contaminationEvidence,
+        resourceLimited: resourceLimit(final, stopReason),
+        sandboxed: boundary,
+        armViolation: armViolation(options.arm, availableSkills, consulted, options.skill),
+      };
+
+    return { record };
+  } finally {
+    cleanup();
+  }
 }
 
 type SpawnResult = SupervisedProcess;
@@ -599,32 +784,54 @@ type SpawnResult = SupervisedProcess;
 /**
  * The environment a session runs in.
  *
- * The agent must not be able to reach the host's accounts. The throwaway home
- * already hides the GitHub CLI credentials, and the tokens are removed
- * explicitly so a session cannot publish, push, or open a pull request
- * against anything outside its sandbox.
+ * Only explicitly named, non-secret variables cross the boundary. The
+ * throwaway home hides host accounts, and the allowlist prevents host tokens,
+ * proxies, and unrelated configuration from leaking into a report or a
+ * session. Gateway credentials are not passed: the CLI authenticates outside
+ * the eval process, and the agent has no reason to hold the host's identity.
  */
-function isolatedEnv(home: string, config: string): NodeJS.ProcessEnv {
+export function isolatedEnv(
+  home: string,
+  config: string,
+  source: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const allow = [
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "NO_COLOR",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "ANTHROPIC_BASE_URL",
+    "MISE_DATA_DIR",
+  ];
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
     HOME: home,
     CLAUDE_CONFIG_DIR: config,
     CLAUDE_CODE_ENTRYPOINT: "cli",
     GIT_TERMINAL_PROMPT: "0",
     GH_CONFIG_DIR: join(home, ".config", "gh"),
   };
-  const secrets = [
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN",
-    "NPM_TOKEN",
-    "NODE_AUTH_TOKEN",
-    "PYPI_TOKEN",
-    "TWINE_PASSWORD",
-    "CARGO_REGISTRY_TOKEN",
-  ];
-  for (const key of secrets) delete env[key];
+  const unsafeBaseUrl = (value: string): boolean => {
+    try {
+      const parsed = new URL(value);
+      return Boolean(parsed.username || parsed.password || parsed.search || parsed.hash);
+    } catch {
+      return true;
+    }
+  };
+  for (const key of allow) {
+    const value = source[key];
+    if (value === undefined || key.toLowerCase().includes("token")) continue;
+    if (key === "ANTHROPIC_BASE_URL") {
+      if (unsafeBaseUrl(value)) continue;
+      const parsed = new URL(value);
+      parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+      env[key] = parsed.toString().replace(/\/$/, "");
+      continue;
+    }
+    env[key] = value;
+  }
   return env;
 }
 
@@ -659,29 +866,6 @@ function tryParseJson(text: string | undefined): unknown {
   } catch {
     return undefined;
   }
-}
-
-/** Run the Claude Code CLI with an isolated environment. */
-function spawnClaude(
-  argv: string[],
-  sandbox: string,
-  home: string,
-  config: string,
-  timeoutMs: number,
-  plugin: string | undefined,
-  boundary: boolean,
-): Promise<SpawnResult> {
-  const env = isolatedEnv(home, config);
-  // Without a boundary the session is still isolated by its throwaway home and
-  // config, but a skill installed elsewhere on the host stays reachable. The
-  // record says which of the two ran, so a contaminated run is attributable.
-  const [command, args] = boundary
-    ? ["bwrap", [...sandboxArgs({ sandbox, home, config, plugin, toolchain: toolchainRoot() }), "claude", ...argv]]
-    : ["claude", argv];
-  // Process supervision (stream capture, the deadline, and killing the whole
-  // process tree) is its own module so its failure paths are unit-testable:
-  // see evals/runner/supervise.ts.
-  return supervise(command, args, { cwd: sandbox, env, timeoutMs });
 }
 
 /** Parse the CLI's stream-json output into events. */

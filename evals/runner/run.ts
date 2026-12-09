@@ -20,6 +20,8 @@ import { composePrompt, REPO_ROOT, runSession } from "./harness";
 import type { Arm, Assertion, RunRecord, Scenario } from "./types";
 
 const SCENARIOS = "evals/scenarios.json";
+/** The most a full suite may cost across every scenario, arm, and repeat. */
+const MAX_SUITE_BUDGET_USD = 120;
 
 interface ScenarioFile {
   skill_name: string;
@@ -73,6 +75,20 @@ export function parseArgs(argv: string[]): Options {
   }
   if (!Number.isInteger(options.repeats) || options.repeats < 1) {
     throw new Error("--repeats must be a positive integer");
+  }
+  if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
+    throw new Error("--timeout must be a finite positive number of milliseconds");
+  }
+  if (!Number.isFinite(options.maxBudgetUsd) || options.maxBudgetUsd <= 0) {
+    throw new Error("--max-budget-usd must be a finite positive number");
+  }
+  const scenarioCount = argv.filter((arg) => arg === "--scenario").length || 6;
+  const armCount = options.arms.length || 2;
+  const suiteBudget = scenarioCount * armCount * options.repeats * options.maxBudgetUsd;
+  if (suiteBudget > MAX_SUITE_BUDGET_USD) {
+    throw new Error(
+      `requested total suite budget $${suiteBudget.toFixed(2)} exceeds $${MAX_SUITE_BUDGET_USD}`,
+    );
   }
   if (options.arms.length === 0) options.arms = ["with-skills", "without-skills"];
   options.arms = [...new Set(options.arms)];

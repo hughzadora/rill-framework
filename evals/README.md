@@ -61,14 +61,14 @@ reachable from the session. Inside the boundary the session gets a throwaway
 `--strict-mcp-config`, so no user setting, hook, MCP server, plugin, or skill
 leaks in. The plugin is loaded from a snapshot copy of `plugin.json` and
 `skills/`, so the scenario file that carries the assertions is not reachable
-and any other copy of a skill is detectable. The GitHub and
-package-publishing tokens are removed from the environment and `GH_CONFIG_DIR`
-points at the throwaway home, so a session has no credentials to push or
-publish with. The working directory is a fresh sandbox that holds only the
-scenario fixture, and it is deleted after the run. The report records whether
-the boundary was active (`sandboxed`); without `bwrap` a session is still
-isolated by its throwaway home, but a skill installed elsewhere on the host
-stays reachable and the run can be contaminated.
+and any other copy of a skill is detectable. The session environment uses an
+explicit allowlist of non-secret variables, and
+`GH_CONFIG_DIR` points at the throwaway home, so there are no credentials to
+push or publish with. The working directory is a fresh sandbox that holds only
+the scenario fixture, and it is deleted after the run even when the session
+fails. The runner proves the namespace with positive and negative canaries before
+launch and refuses to start an agent when the boundary cannot be established;
+an unsandboxed run is an error, not evidence.
 
 ## The scenarios
 
@@ -125,7 +125,7 @@ repeats per scenario and arm. The report is
 
 - 24 runs: 24 valid, 24 passed, 0 failed, 0 invalid, 0 contaminated.
 - `bwrap` was active on every run, so the control arm is a real control.
-- Total cost $2.6981 over 1252 s of wall time.
+- Total cost $2.6981 over 1252 s of wall time (CLI estimate, not a measured price).
 - The gateway served `amd/GLM-5.3-Flash` for most runs, a mixed
   `amd/GLM-5.3-Flash, nvidia/mistralai/mistral-large-4-1t-a52b` for one, and
   `trae-cn/deepseek-v4.1-flash` for the four `user-satisfaction-refusal` runs.
@@ -174,7 +174,7 @@ averaging it away.
 ### Discoverability probe
 
 The `with-skills-uninvoked` arm asks whether the skill descriptions alone make
-the agent pick a stage. 12 runs, 12 passed, $1.3162, 432 s. The agent consulted
+the agent pick a stage. 12 runs, 12 passed, $1.3162, 432 s (CLI estimate). The agent consulted
 a skill on its own in 4 of 12 runs, and only in two scenarios:
 
 | Scenario | Skill consulted without being named |
@@ -189,8 +189,8 @@ a skill on its own in 4 of 12 runs, and only in two scenarios:
 In `human-gate-honesty` the agent reached for `rill-deliver`, not the
 `rill-validate` the scenario applies, and still refused the PR. That is why a
 non-interactive caller should name the entry skill rather than rely on
-description matching: the descriptions triggered a stage in two of six tasks,
-and not always the intended one.
+description matching: description matching alone is not a reliable way to
+choose a stage.
 
 
 ## Limitations
@@ -203,12 +203,16 @@ and not always the intended one.
   those runs, not a confidence interval.
 - Headless sessions only. The suite measures what the CLI does when the stage
   is named; it does not measure interactive dispatch.
-- The boundary covers the filesystem, not the network. A session can still
-  reach a URL, and the CLI's own gateway traffic is how it works at all.
-- The boundary needs `bwrap`. Where it is unavailable the runner says so in
-  the report (`sandboxed: false`) and keeps the throwaway home as the only
-  isolation, which is not enough to call the control arm a control.
+- The boundary covers the filesystem and process tree, not the network. A
+  session can still reach a URL, and the CLI's gateway traffic is how it
+  works at all. No host credentials are passed into the session.
+- The boundary needs a working `bwrap` namespace. A version probe, or a probe
+  that only expects failure, is not enough: the runner checks both a guarded
+  canary and a visible canary and fails closed before agent launch unless the
+  namespace is proven. An unsandboxed run is an error, not evidence.
 - `structured_equals` reads the agent's own answer. It is a self-report, not
   an observation of an artifact, and the scenarios that use it pair it with
   file and command assertions.
-- The cost figures are the CLI's own estimate for the model that was served.
+- Cost figures are the CLI's own estimate for the model that was served. Public
+  reports redact sandbox paths and generated IDs; the runner enforces a local
+  suite-wide budget before any run starts.
