@@ -66,8 +66,11 @@ function render(root: string, input: ProjectInput): string {
   return result.outputs[0].content;
 }
 
+/** Return the badge row by its exact image host, not by a substring anywhere in a URL. */
 function badgeRow(readme: string): string {
-  const row = readme.split("\n").find((line) => line.includes("img.shields.io"));
+  const row = readme.split("\n").find((line) =>
+    line.match(/<img\s+src="https:\/\/([^"\/]+)\//i)?.[1]?.toLowerCase() === "img.shields.io",
+  );
   if (!row) throw new Error("no badge row rendered");
   return row;
 }
