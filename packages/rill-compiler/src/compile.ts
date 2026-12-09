@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Eta } from "eta";
+import { renderBadges } from "./badges";
 import type { Diagnostic, OutputFile, ProjectInput } from "./types";
 import { collectFacts, type Facts } from "./facts";
 
@@ -162,6 +163,15 @@ function readmeSections(
 
 export function compileReadme(input: ProjectInput, facts: Facts, diagnostics: Diagnostic[] = []): string {
   const { identity } = input;
+  const badges = renderBadges(input, facts, diagnostics);
+  const badgeRow = badges.length
+    ? `  <p>${badges
+        .map(
+          (badge) =>
+            `<a href="${badge.href}"><img src="${badge.src}" alt="${badge.alt}" /></a>`,
+        )
+        .join(" ")}</p>`
+    : null;
   const header = [
     MARKER,
     "<a id=\"readme-top\"></a>",
@@ -172,9 +182,10 @@ export function compileReadme(input: ProjectInput, facts: Facts, diagnostics: Di
     ...(identity.homepage
       ? [`  <p><a href="${identity.homepage}">${identity.homepage.replace(/^https?:\/\//, "")}</a></p>`]
       : []),
+    badgeRow,
     `  <p><a href="https://github.com/${identity.repository}/issues">Report a bug or request a feature</a></p>`,
     "</div>",
-  ].join("\n");
+  ].filter((line): line is string => line !== null).join("\n");
 
   const sectionList = readmeSections(input, facts, diagnostics).map((section) => ({
     title: section.title,

@@ -4,7 +4,12 @@
     "name": "Rill Framework",
     "tagline": "A spec-driven engineering method and a set of host-native skills for building and evolving software with agents.",
     "description": "Rill turns an agent into a disciplined engineer: it finds the real problem, settles the design, builds the smallest correct change, proves it on the real artifact, and delivers through native GitHub issues and pull requests. It is a method and a skills bundle, not a runtime, generator, orchestration engine, or project management service.",
-    "repository": "hughzadora/rill-framework"
+    "repository": "hughzadora/rill-framework",
+    "badges": [
+      { "kind": "version" },
+      { "kind": "license" },
+      { "kind": "workflow", "workflow": "release.yml", "alt": "Release workflow (manual dispatch available) status" }
+    ]
   },
   "kind": "library",
   "commands": {

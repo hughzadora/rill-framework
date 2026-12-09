@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "identity": { "name": "Toolchain CLI", "tagline": "Run checks without a browser.", "description": "A command line toolchain.", "repository": "acme/toolchain-cli", "homepage": "https://example.com/toolchain" },
+  "identity": { "name": "Toolchain CLI", "tagline": "Run checks without a browser.", "description": "A command line toolchain.", "repository": "acme/toolchain-cli", "homepage": "https://example.com/toolchain", "badges": [{ "kind": "workflow", "workflow": "release.yml" }] },
   "kind": "non-web",
   "commands": { "install": ["bun install"], "run": ["rill check"], "check": ["rill check --strict"] },
   "sections": {

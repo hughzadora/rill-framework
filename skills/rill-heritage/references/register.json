@@ -419,6 +419,32 @@
       ],
       "version_source": "package.json devDependencies and bun.lock",
       "follow_up": "Rerun bun test evals/properties/ after changing the release allocator, SemVer helpers, or compiler rendering; upgrade with the lockfile and re-run the seeded defect proofs."
+    },
+    {
+      "id": "shields-io",
+      "name": "Shields.io",
+      "category": "asset",
+      "relation": "direct",
+      "status": "active",
+      "purpose": "External badge image service used by generated README headers for canonical version, license, and GitHub Actions workflow status.",
+      "source": {
+        "url": "https://github.com/badges/shields",
+        "revision": "e7c1523d530c93744cb901125ae40d415c5a7578",
+        "retrieved": "2026-12-09",
+        "note": "Reviewed the upstream repository metadata and current master revision; rendered images are fetched by readers, not by the compiler build."
+      },
+      "license": {
+        "spdx": "Apache-2.0",
+        "notice": "External image service; no upstream code or image assets are vendored."
+      },
+      "integration": [
+        "packages/rill-compiler/src/badges.ts",
+        "skills/rill-deliver/references/portal.md",
+        "rill-compiler.json",
+        "packages/rill-compiler/rill-compiler.json"
+      ],
+      "version_source": "No package installation; remote badge service addressed by the URL patterns in packages/rill-compiler/src/badges.ts",
+      "follow_up": "Verify badge target URLs and the upstream license when the URL patterns change; ordinary builds remain offline."
     }
   ]
 }

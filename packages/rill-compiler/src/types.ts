@@ -9,6 +9,15 @@
 
 export type ProjectKind = "web" | "non-web" | "library";
 
+export type BadgeKind = "version" | "license" | "workflow";
+
+export type Badge = {
+  kind: BadgeKind;
+  label?: string;
+  alt?: string;
+  workflow?: string;
+};
+
 export type Identity = {
   name: string;
   tagline: string;
@@ -16,6 +25,7 @@ export type Identity = {
   /** owner/repo; must match the checkout's origin for remote-facing operations. */
   repository: string;
   homepage?: string;
+  badges?: Badge[];
 };
 
 export type CommandGroup = {
