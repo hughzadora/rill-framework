@@ -27,7 +27,7 @@ name: ci
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths-ignore:
       # Documentation and assets that no check can refute. The generated
       # READMEs and the input documents that drive them are NOT ignored:
@@ -247,9 +247,25 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Choose the Semgrep baseline
+        id: baseline
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          # For a newly pushed tag `github.event.before` is the all-zero SHA,
+          # which is not a usable baseline. Fall back to the commit the tag
+          # points at, so a release tag scans its own tip instead of failing.
+          SHA="${PR_BASE_SHA:-${GITHUB_SHA}}"
+          if [ -z "${SHA}" ] || ! git cat-file -e "${SHA}^{commit}" 2>/dev/null; then
+            SHA="${GITHUB_SHA}"
+          fi
+          echo "commit=${SHA}" >> "${GITHUB_OUTPUT}"
+          echo "semgrep baseline: ${SHA}"
+
       - name: Scan the change with the public ruleset
         env:
-          SEMGREP_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+          SEMGREP_BASELINE_COMMIT: ${{ steps.baseline.outputs.commit }}
         run: semgrep scan --config auto --error --disable-version-check
         # No `--metrics=off`: `--config auto` builds its ruleset from the
         # registry and refuses to run with metrics disabled. The auto config is
