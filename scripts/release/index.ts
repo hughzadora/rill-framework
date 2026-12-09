@@ -406,12 +406,25 @@ function main(): number {
             { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
           ).trim();
         } catch (error) {
-          const existing = execFileSync(
-            "gh",
-            ["pr", "view", branch, "--json", "url", "--jq", ".url"],
-            { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-          ).trim();
-          if (!existing) throw error;
+          // The fallback is only for "a PR for this exact branch already
+          // exists". Any other failure — most importantly a denied token
+          // scope — must surface the original `gh pr create` error. Looking
+          // the branch up here previously replaced that error with "no pull
+          // requests found", hiding the real cause of a failed release.
+          let existing: string | null = null;
+          try {
+            existing = execFileSync(
+              "gh",
+              ["pr", "view", branch, "--json", "url", "--jq", ".url"],
+              { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+            ).trim() || null;
+          } catch (lookupError) {
+            // No PR for this branch: the lookup's "not found" is expected, so
+            // the creation error remains the one that reaches the operator.
+            const detail = String((lookupError as { stderr?: Buffer | string }).stderr ?? "");
+            if (!/no pull requests found|Could not resolve/i.test(detail)) throw lookupError;
+          }
+          if (existing === null) throw error;
           prUrl = existing;
         }
         // A created pull request remains queued in the API briefly before it is
