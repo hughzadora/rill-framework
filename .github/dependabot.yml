@@ -1,0 +1,86 @@
+version: 2
+
+# Dependency updates for this repository. Free, hosted, and no Actions minutes:
+# Dependabot runs its own infrastructure, so the more of a repository's
+# maintenance it carries, the fewer hosted minutes the repository spends.
+#
+# Why each ecosystem is here:
+#
+#   - `bun`     — the repository's own dependency tree. Bun reads a `bun.lock`
+#                 and a workspace `package.json`, so this is the only ecosystem
+#                 that can update the dependencies the checks actually install.
+#                 Verified as a supported ecosystem in Dependabot's own parser
+#                 (`dependabot-core`'s PACKAGE_MANAGER_LOOKUP).
+#   - `github-actions` — the action pins in `.github/workflows/`. Each pin is a
+#                 supply-chain entry: a stale `actions/checkout` or
+#                 `oven-sh/setup-bun` is a risk the workflows pay for, and the
+#                 bump arrives as a reviewable pull request instead of a
+#                 silent drift.
+#
+# The repository is on a late-stage cadence, so the schedule is weekly and the
+# grouping is deliberately coarse: one pull request carrying every routine
+# minor and patch update is cheaper to review than eight, and it keeps the
+# merge-protection check count near the number a reviewer will actually read.
+#
+# Major versions are excluded from the grouped updates. A major bump is a
+# deliberate decision with a compatibility question attached, and this
+# repository's release policy treats a breaking change as its own release, not
+# as part of a weekly batch.
+
+updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      # A semi-random time, as GitHub recommends, so this repository's run does
+      # not collide with the hourly rush across the hosted service.
+      time: "05:17"
+      timezone: "Etc/UTC"
+    # A one-week cooldown keeps a freshly published, possibly compromised
+    # version out of the first update PR. Security updates bypass cooldown,
+    # including the grouped `toolchains` security group below.
+    cooldown:
+      default-days: 7
+    # Bun workspaces resolve every package from the root lockfile, so one entry
+    # covers `packages/rill-compiler` too; a per-directory entry would open
+    # duplicate pull requests for the same lockfile.
+    open-pull-requests-limit: 3
+    labels:
+      - "scope:dependencies"
+    groups:
+      routine-updates:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      # The toolchains the workflows pin are grouped apart because a bump there
+      # can change what a green run means, so a reviewer finds them separately.
+      toolchains:
+        applies-to: security-updates
+        patterns:
+          - "@anthropic-ai/claude-code"
+          - "semgrep"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:17"
+      timezone: "Etc/UTC"
+    # Security updates bypass this cooldown, like the bun group above.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels:
+      - "scope:dependencies"
+    groups:
+      actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

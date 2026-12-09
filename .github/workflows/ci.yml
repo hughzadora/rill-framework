@@ -1,0 +1,262 @@
+name: ci
+
+# Dual CI: pull requests into the default branch are verified in a clean Linux
+# container, so a green local run cannot come from an unpushed file, a phantom
+# dependency, or a stale generated document. Manual dispatch is the fallback
+# when a local terminal is unavailable or its environment is suspect.
+#
+# Cost discipline (GitHub Actions minutes are finite):
+#   - Every job runs on `ubuntu-latest` (1x multiplier on public and private
+#     repositories alike). macOS and Windows runners are never used here; those
+#     platforms are verified on the owner's physical terminals, exactly as the
+#     release workflow already documents.
+#   - All jobs carry `timeout-minutes`, and `concurrency` cancels a superseded
+#     run, so a hung step or a flurry of pushes cannot accumulate minutes
+#     unattended.
+#   - The cross-version matrix is opt-in (manual dispatch, or a PR labelled
+#     `full-check`), because it multiplies every minute it spends by its length.
+#   - `paths-ignore` keeps documentation-only and asset-only edits from running
+#     at all, which is where most of a late-stage repository's commits go.
+#   - The security job's fastest path comes from its container image and from
+#     diff-aware scanning on pull requests, both free of extra install time.
+#
+# This workflow runs no deployment, no release, and no write to the repository:
+# `permissions` is read-only, the checkout is depth 1, and the only publishing
+# workflow remains `release.yml`, which runs on a push to `main`.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      # Documentation and assets that no check can refute. The generated
+      # READMEs and the input documents that drive them are NOT ignored:
+      # `bun run check` fails on a hand edit to a generated file, so excluding
+      # them here would remove the only automated guard on that invariant.
+      - "docs/**"
+      - "assets/**"
+      - "examples/**"
+      - "evals/fixtures/**"
+      - "**/*.png"
+      - ".agents/**"
+      - "skills/**"
+      - "**.md"
+      - "!README.md"
+      - "!packages/rill-compiler/README.md"
+      - "!rill-compiler.json"
+      - "!packages/rill-compiler/rill-compiler.json"
+  workflow_dispatch:
+    inputs:
+      cross_version:
+        description: "Also run the cross-version matrix (same OS, different tool versions)"
+        type: boolean
+        default: false
+  push:
+    # Release tags only: a security scan of what is actually published is worth
+    # its minutes, while every other push to main is already covered by the
+    # pull request that carried it. A tag push is one cheap run per release.
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  # One live run per branch: a newer commit supersedes the older verification so
+  # a stalled run cannot keep spending minutes against a head nobody reviews.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The local terminal and the release workflow both run Bun 1.4.5, so the
+  # clean-environment run reproduces what the owner verified by hand.
+  BUN_VERSION: "1.4.5"
+
+jobs:
+  # ---------------------------------------------------------------------
+  # Dual CI: the default verification every PR needs.
+  # ---------------------------------------------------------------------
+  verify:
+    name: verify (${{ matrix.bun }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The version that passed locally, and the version that passed just
+        # before it: an accidental incompatibility with the previous release
+        # shows up as a diff between these two rows rather than as a surprise
+        # at the next release. The dependency tree is identical for both.
+        bun: ["1.4.5", "1.4.4"]
+    steps:
+      - name: Check out the exact pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Depth 1: these checks never inspect history, and a shallow checkout
+          # keeps the archive small and the setup fast.
+          fetch-depth: 1
+
+      - name: Install Bun ${{ matrix.bun }}
+        # Pinned per matrix entry, with the request-scoped token so a version
+        # resolution cannot hit the anonymous GitHub API rate limit.
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ matrix.bun }}
+          no-cache: ${{ matrix.bun != env.BUN_VERSION }}
+
+      - name: Read the pinned Semgrep version from the source
+        id: semgrep
+        run: |
+          set -euo pipefail
+          # Read from the checker rather than duplicating the number here: the
+          # scan fails when the binary and SEMGREP_VERSION disagree, so this
+          # reference can never drift from the code that enforces it.
+          PIN="$(
+            bun -e 'import {SEMGREP_VERSION} from "./packages/rill-compiler/src/quality/rules"; console.log(SEMGREP_VERSION);'
+          )"
+          test -n "${PIN}" || { echo "::error::could not read SEMGREP_VERSION"; exit 1; }
+          echo "version=${PIN}" >> "${GITHUB_OUTPUT}"
+          echo "pinned semgrep: ${PIN}"
+
+      - name: Install Semgrep Community Edition (pinned)
+        # The quality gate fails closed on a missing or version-mismatched
+        # scanner, so an absent binary is a failed check, never a silent skip.
+        # uv installs it the way the repository's own requirements note does,
+        # and is set up explicitly rather than assumed to be on the image.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10
+        with:
+          version: "0.13.13"
+          enable-cache: false
+          cache-suffix: ci
+
+      - name: Install the pinned Semgrep
+        run: |
+          set -euo pipefail
+          uv tool install "semgrep==${{ steps.semgrep.outputs.version }}"
+          uv tool update-shell
+          semgrep --version
+
+      - name: Install dependencies from the lockfile
+        run: bun install --frozen-lockfile
+
+      - name: Repository checks and tests
+        run: |
+          set -euo pipefail
+          # One step, several processes: the command that fails identifies its
+          # own stage, and the first failing gate stops the run.
+          bun scripts/check.ts
+          bun scripts/metadata.ts --check --local
+          bun scripts/readme.ts --check
+          bun packages/rill-compiler/bin/rill-compiler.ts check \
+            --config packages/rill-compiler/rill-compiler.json \
+            --root packages/rill-compiler
+          bun scripts/rules.ts --check
+          bun test
+
+      - name: Validate the plugin bundle the way a host does
+        # `bun run check` validates the manifests' shape and their mirrors, but
+        # not the host's own plugin rules: that gate runs here so a bundle a
+        # host would refuse never reaches a merge. Version-pinned, because an
+        # unpinned CLI could turn a validator change into a red PR.
+        env:
+          CLAUDE_CODE_VERSION: "2.1.337"
+        run: bun x --bun "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" plugin validate . --strict
+
+  # ---------------------------------------------------------------------
+  # Cross-version: same operating system, different tool versions. Never
+  # scheduled and never automatic: it runs on demand, so a labelled PR can
+  # afford the extra minutes and nothing else pays for them.
+  # ---------------------------------------------------------------------
+  cross_version:
+    name: cross-version (bun ${{ matrix.bun }}, semgrep ${{ matrix.semgrep }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: verify
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' && inputs.cross_version
+          || github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-check') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # A different Bun patch and a different Semgrep patch: this proves
+          # the suite and the rules port across the neighbouring tool builds
+          # rather than being coupled to one exact pair.
+          - bun: "1.4.5"
+            semgrep: "1.187.0"
+          - bun: "1.4.4"
+            semgrep: "1.187.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ matrix.bun }}
+          no-cache: true
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10
+        with:
+          version: "0.13.13"
+          enable-cache: false
+          cache-suffix: ci
+
+      - name: Install a neighbouring pinned Semgrep
+        run: |
+          set -euo pipefail
+          uv tool install "semgrep==${{ matrix.semgrep }}"
+          uv tool update-shell
+          semgrep --version
+
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/check.ts
+      - run: bun test
+      # The repository-wide anti-bypass gate deliberately runs at the pinned
+      # pair only, in `verify`: cross-version asks whether the suite and the
+      # rules port, and a second rules run would spend minutes re-answering a
+      # question the pinned entry already settled.
+
+  # ---------------------------------------------------------------------
+  # Security: Semgrep's free OSS ruleset, as one extra check.
+  #
+  # No account, no token, no dashboard: the point is a second opinion on the
+  # diff, and `--config auto` pulls Semgrep's public registry ruleset, which is
+  # the same ruleset the free tier serves.
+  #
+  # Triggered on a pull request, on a release tag, and on demand. On a pull
+  # request it is diff-aware (the baseline commit sees only the changed files),
+  # which is both the fastest path and the one that does not resurrect findings
+  # the repository already carries.
+  # ---------------------------------------------------------------------
+  semgrep-security-scan:
+    name: semgrep (${{ github.event_name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Runs in Semgrep's own container, which ships the CLI: no pip install, no
+    # uv, no toolchain setup. GitHub supplies its Node runtime for the checkout
+    # action, so actions/checkout works inside this image. Dependabot PRs are
+    # excluded because their token cannot reach the scan's permissions.
+    container:
+      image: semgrep/semgrep
+    if: github.actor != 'dependabot[bot]'
+    steps:
+      # Depth 0 fetches the full history: the baseline commit below needs a
+      # merge base to compute the changed-file set.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Scan the change with the public ruleset
+        env:
+          SEMGREP_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: semgrep scan --config auto --error --disable-version-check
+        # No `--metrics=off`: `--config auto` builds its ruleset from the
+        # registry and refuses to run with metrics disabled. The auto config is
+        # what makes this tier free, so metrics stay as they are.
+        #
+        # The baseline is what keeps this gate useful rather than noise: the
+        # auto ruleset also reports findings this repository already carries (a
+        # mutable action tag, a non-literal RegExp), and without a baseline the
+        # first run would fail on code no pull request touched. With it, the
+        # gate reports what the change introduced and stays quiet otherwise.

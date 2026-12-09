@@ -31,7 +31,7 @@
             "additionalProperties": false,
             "required": ["kind"],
             "properties": {
-              "kind": { "enum": ["version", "license", "workflow"] },
+              "kind": { "enum": ["version", "license", "workflow", "release", "platform", "os"] },
               "label": {
                 "type": "string",
                 "minLength": 1,
@@ -46,6 +46,20 @@
               "workflow": {
                 "type": "string",
                 "pattern": "^[a-z0-9][a-z0-9-]*\\.ya?ml$"
+              },
+              "platforms": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "uniqueItems": true,
+                "items": { "enum": ["claude-code", "omp", "codex-catalog"] }
+              },
+              "os": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true,
+                "items": { "enum": ["macos", "linux", "windows"] }
               }
             },
             "allOf": [
@@ -56,6 +70,33 @@
                   "properties": {
                     "workflow": { "pattern": "^[a-z0-9][a-z0-9-]*\\.ya?ml$" },
                     "alt": { "pattern": "^Release workflow \\(manual dispatch available\\) status(?: for [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$" }
+                  }
+                }
+              },
+              {
+                "if": { "properties": { "kind": { "const": "platform" } }, "required": ["kind"] },
+                "then": {
+                  "required": ["platforms"],
+                  "properties": {
+                    "alt": { "pattern": "^Declared platforms:" }
+                  }
+                }
+              },
+              {
+                "if": { "properties": { "kind": { "const": "os" } }, "required": ["kind"] },
+                "then": {
+                  "required": ["os"],
+                  "properties": {
+                    "alt": { "pattern": "^Operating systems:" }
+                  }
+                }
+              },
+              {
+                "if": { "properties": { "kind": { "const": "release" } }, "required": ["kind"] },
+                "then": {
+                  "description": "A release badge carries the one claim this contract must keep honest: it links a GitHub Release and never implies npm publication. That wording is derived from canonical facts, so authored alt text is not accepted; `label` still customises the badge's visible text.",
+                  "properties": {
+                    "alt": false
                   }
                 }
               }

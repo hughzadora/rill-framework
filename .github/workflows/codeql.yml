@@ -1,0 +1,100 @@
+name: codeql
+
+# Code scanning for the repository's own languages. It costs Actions minutes only
+# when it runs, and every trigger here is free of any narrower purpose:
+#
+#   - `pull_request` gates a change before it merges, scanning the PR head.
+#   - a push to `main` keeps the default branch's analysis current.
+#   - the weekly schedule catches a finding introduced by a dependency bump that
+#     no pull request carried, which is the case Dependabot creates regularly.
+#
+# Cost discipline: `ubuntu-latest` only (1x multiplier; macOS and Windows runners
+# are never used here), a per-job timeout, and `concurrency` cancellation so a
+# superseded run cannot keep spending minutes. Languages are limited to what the
+# repository actually contains, because each matrix entry is a separate analysis
+# and a language with no code bills minutes for nothing.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "docs/**"
+      - "assets/**"
+      - "examples/**"
+      - "evals/fixtures/**"
+      - "**/*.png"
+      - ".agents/**"
+      - "skills/**"
+      - "**.md"
+      - "!README.md"
+      - "!packages/rill-compiler/README.md"
+  push:
+    branches: [main]
+    # The same code as `ci.yml`'s scan scope, for the same reason: a Markdown or
+    # asset-only commit carries no behaviour CodeQL could flag, so paying for an
+    # analysis of it buys nothing.
+    paths-ignore:
+      - "docs/**"
+      - "assets/**"
+      - "examples/**"
+      - "evals/fixtures/**"
+      - "**/*.png"
+      - ".agents/**"
+      - "skills/**"
+      - "**.md"
+      - "!README.md"
+      - "!packages/rill-compiler/README.md"
+  schedule:
+    # Weekly, at a semi-random minute, as GitHub's own guidance recommends, so
+    # this repository's run does not collide with the hourly rush.
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Required to upload SARIF results to GitHub code scanning.
+  security-events: write
+  # Only needed to let the analysis identify actions it depends on.
+  actions: read
+
+concurrency:
+  # Cancelling on the same trigger classes GitHub's own recommended workflow
+  # uses, so a superseded analysis cannot accumulate minutes.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # This repository is TypeScript first and JavaScript nowhere else.
+          # Bun runs the tests but emits no JavaScript into the repository, so
+          # no build step and no Node toolchain is required: `none` build mode
+          # analyses the TypeScript sources directly.
+          - language: javascript-typescript
+            build-mode: none
+    steps:
+      - name: Check out the exact head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      # `none` build mode needs no build step, so there is deliberately no
+      # autobuild or manual build step here: the sources are analysed in place.
+
+      - name: Analyze (${{ matrix.language }})
+        uses: github/codeql-action/analyze@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"
