@@ -10,8 +10,8 @@
  *     child leaves those grandchildren running: they keep the sandbox directory
  *     alive, hold the temporary home open, and on a machine running several
  *     sessions in sequence they accumulate. The child is started in its own
- *     process group so one signal ends the tree, and a sweep after the kill
- *     reclaims anything that ignored it.
+ *     process group so one SIGKILL ends the tree, and a sweep after the kill
+ *     reclaims anything the first signal missed.
  *  2. **The deadline must be observable after the fact.** A run that was cut
  *     short measured something different from what the scenario describes, so
  *     the outcome carries which limit stopped it rather than a bare exit code.
@@ -44,8 +44,6 @@ export interface SupervisedProcess {
 export interface SuperviseOptions {
   /** Milliseconds before the process tree is killed. */
   timeoutMs: number;
-  /** A terminal signal, when the caller wants to distinguish it from a timeout. */
-  killSignal?: NodeJS.Signals;
 }
 
 /** Whether a signal can still be delivered to a process that is running. */
@@ -88,10 +86,11 @@ export function stopReasonFor(
  * Run a command to completion or to its deadline, whichever comes first.
  *
  * The child is started in its own process group (`detached`). The deadline
- * signals the whole group, so a shell command the CLI spawned dies with it.
- * After the signal the group is swept with SIGKILL, which reclaims a
- * grandchild that ignored the first signal; the sweep is best-effort and its
- * failure is never louder than the timeout it was responding to.
+ * SIGKILLs the whole group, so a shell command the CLI spawned dies with it —
+ * SIGKILL cannot be caught, so the deadline does not depend on the child's
+ * cooperation. A short sweep afterwards reclaims any member the first signal
+ * missed; the sweep is best-effort and unref'd, and its failure is never
+ * louder than the timeout it was responding to.
  */
 export function supervise(
   command: string,
@@ -150,15 +149,14 @@ export function supervise(
 
     const timer = setTimeout(() => {
       timedOut = true;
-      const signal = options.killSignal ?? "SIGKILL";
       if (group !== undefined) {
         // The negative pid addresses the child's own process group; ESRCH is
         // thrown when the group is already gone, which is the state the
         // signal was meant to produce.
-        if (signalDeliverable(-group)) process.kill(-group, signal);
+        if (signalDeliverable(-group)) process.kill(-group, "SIGKILL");
       }
-      if (signalDeliverable(child.pid)) child.kill(signal);
-      sweepGroup(group, signal);
+      if (signalDeliverable(child.pid)) child.kill("SIGKILL");
+      sweepGroup(group);
     }, options.timeoutMs);
   });
 
@@ -166,19 +164,19 @@ export function supervise(
 }
 
 /**
- * SIGKILL a process group after its first signal was ignored.
+ * Reclaim a process group that survived the deadline's first SIGKILL.
  *
- * A process that caught SIGTERM and kept running would outlive the deadline, so
- * the follow-up is unconditional and uncatchable. It runs on a short timer
- * rather than inline, so a well-behaved child gets a chance to exit cleanly and
- * only a holdout is force-killed.
+ * SIGKILL cannot be caught, but the kernel delivers it per-process and a group
+ * can gain a member between the signal and its arrival — or a bwrap child may
+ * hold a member the earlier probe missed. The follow-up is unconditional and
+ * unref'd, so it never holds the runner open and a group that is already gone
+ * costs nothing.
  */
-function sweepGroup(group: number | undefined, signal: NodeJS.Signals): void {
+function sweepGroup(group: number | undefined): void {
   if (group === undefined) return;
-  const delayMs = signal === "SIGKILL" ? 0 : 2_000;
   setTimeout(() => {
     // ESRCH — nothing left in the group — is the state this signal was meant
     // to produce, so delivery is attempted only when a target remains.
     if (signalDeliverable(-group)) process.kill(-group, "SIGKILL");
-  }, delayMs).unref();
+  }, 250).unref();
 }

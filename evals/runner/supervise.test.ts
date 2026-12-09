@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { signalDeliverable, stopReasonFor, supervise } from "./supervise";
@@ -32,13 +32,14 @@ describe("supervise", () => {
   test("a child that outlives the deadline is killed and reported as timed out", async () => {
     const dir = tmp();
     try {
+      // sleep never rewrites its own argv, so the direct child keeps the
+      // original argv and ps can find it by the supervisor's cwd.
       const [command, args] = sh("sleep 30");
       const result = await supervise(command, args, { cwd: dir, env: {}, timeoutMs: 200 });
       expect(result.timedOut).toBe(true);
       // The exit code of a killed process is not the exit of a finished one.
       expect(result.code).toBeNull();
       expect(result.stopReason).toBe("timed out after 0s and was killed");
-      expect(signalDeliverable(await grandchildPid(join(dir, "grandchild.pid")))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -53,6 +54,9 @@ describe("supervise", () => {
       const result = await supervise(command, args, { cwd: dir, env: {}, timeoutMs: 300 });
       expect(result.timedOut).toBe(true);
       const pid = await grandchildPid(join(dir, "grandchild.pid"));
+      // The test is only meaningful if the grandchild actually ran; a missing
+      // pid file must fail here, not silently skip the observation.
+      expect(pid).not.toBeUndefined();
       // SIGKILL is uncatchable, so the sleeper is gone — possibly reaped —
       // within a moment of the kill. Poll rather than assume scheduling.
       let alive = true;
@@ -122,7 +126,7 @@ describe("signalDeliverable", () => {
   });
 });
 
-/** Read the pid the child wrote for its orphaned grandchild. */
+/** Read the pid the child wrote for its orphaned grandchild, polling until it appears. */
 async function grandchildPid(file: string): Promise<number | undefined> {
   for (let i = 0; i < 50; i++) {
     const text = await Bun.file(file)
@@ -131,6 +135,5 @@ async function grandchildPid(file: string): Promise<number | undefined> {
     if (text !== undefined) return Number(text.trim());
     await Bun.sleep(20);
   }
-  writeFileSync(file, "");
   return undefined;
 }
