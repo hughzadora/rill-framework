@@ -7,7 +7,7 @@
  * lives next to the real plugin is not reachable from the session, and a run
  * that reaches a different copy of a skill is detected instead of trusted.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   copyFileSync,
@@ -22,6 +22,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Arm, RunRecord, ToolUse } from "./types";
+import { supervise, type SupervisedProcess } from "./supervise";
 
 /** The repository that holds the plugin under test. */
 export const REPO_ROOT = resolve(import.meta.dir, "..", "..");
@@ -379,18 +380,17 @@ export function pluginNamespace(
  * The harness limit that stopped a run, if any.
  *
  * A run that was cut short did not measure the behaviour under test, so it is
- * reported apart from a run that finished and got the answer wrong.
+ * reported apart from a run that finished and got the answer wrong. The
+ * supervisor's own reason covers the deadline and a process that never
+ * started; the CLI's budget reason is checked first because a run the API cut
+ * off reports an exit code, not a timeout.
  */
 function resourceLimit(
-  code: number | null,
-  timedOut: boolean,
   final: StreamEvent | undefined,
-  timeoutMs: number,
+  stopReason: string | undefined,
 ): string | undefined {
   if (final?.terminal_reason === "budget_exhausted") return "budget exhausted";
-  if (timedOut) return `timed out after ${Math.round(timeoutMs / 1000)}s`;
-  if (code === null) return "the session could not be started";
-  return undefined;
+  return stopReason;
 }
 
 /**
@@ -501,7 +501,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
 
   const boundary = hasBubblewrap();
   const started = Date.now();
-  const { stdout, stderr, code, timedOut } = await spawnClaude(
+  const { stdout, stderr, code, stopReason } = await spawnClaude(
     argv,
     sandbox,
     home,
@@ -580,7 +580,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
     servedModel,
     contaminated: contaminationEvidence.length > 0,
     contaminationEvidence,
-    resourceLimited: resourceLimit(code, timedOut, final, options.timeoutMs),
+    resourceLimited: resourceLimit(final, stopReason),
     sandboxed: boundary,
     armViolation: armViolation(options.arm, availableSkills, consulted, options.skill),
   };
@@ -594,12 +594,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
   return { record };
 }
 
-interface SpawnResult {
-  stdout: string;
-  stderr: string;
-  code: number | null;
-  timedOut: boolean;
-}
+type SpawnResult = SupervisedProcess;
 
 /**
  * The environment a session runs in.
@@ -683,39 +678,10 @@ function spawnClaude(
   const [command, args] = boundary
     ? ["bwrap", [...sandboxArgs({ sandbox, home, config, plugin, toolchain: toolchainRoot() }), "claude", ...argv]]
     : ["claude", argv];
-  const child = spawn(command, args, {
-    cwd: sandbox,
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-
-  let stdout = "";
-  let stderr = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    stdout += chunk.toString();
-  });
-  child.stderr.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString();
-  });
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let timedOut = false;
-  const finished = new Promise<number | null>((resolvePromise) => {
-    child.on("close", (code) => resolvePromise(code));
-    child.on("error", (error) => {
-      stderr += `failed to start claude: ${error.message}`;
-      resolvePromise(null);
-    });
-    timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGKILL");
-    }, timeoutMs);
-  });
-
-  return finished.then((code) => {
-    if (timer) clearTimeout(timer);
-    return { stdout, stderr, code, timedOut };
-  });
+  // Process supervision (stream capture, the deadline, and killing the whole
+  // process tree) is its own module so its failure paths are unit-testable:
+  // see evals/runner/supervise.ts.
+  return supervise(command, args, { cwd: sandbox, env, timeoutMs });
 }
 
 /** Parse the CLI's stream-json output into events. */
