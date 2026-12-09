@@ -81,7 +81,12 @@ describe("acceptance fixtures", () => {
       return result.outputs[0].content;
     });
     expect(new Set(rendered).size).toBe(3);
-    const rows = rendered.map((readme) => readme.split("\n").find((line) => line.includes("img.shields.io")));
+    // Match the exact image host, so a string embedded in a foreign URL
+    // cannot be mistaken for the badge row.
+    const badgeHost = /<img\s+src="https:\/\/([^"\/]+)\//i;
+    const rows = rendered.map((readme) =>
+      readme.split("\n").find((line) => line.match(badgeHost)?.[1]?.toLowerCase() === "img.shields.io"),
+    );
     expect(rows.every((row) => typeof row === "string")).toBe(true);
     expect(new Set(rows).size).toBe(3);
     expect(rows[0]).toContain("badge/version-7.8.9-blue");
