@@ -5,7 +5,7 @@
     "tagline": "Composition primitives for typed agents.",
     "description": "A small library that supplies composition primitives for typed agent runtimes.",
     "repository": "hughzadora/rill-atelier",
-    "badges": [{ "kind": "license", "label": "license" }, { "kind": "version", "label": "version" }]
+    "badges": [{ "kind": "license", "label": "license" }, { "kind": "version", "label": "version" }, { "kind": "release" }, { "kind": "platform", "platforms": ["codex-catalog"] }]
   },
   "kind": "library",
   "commands": {

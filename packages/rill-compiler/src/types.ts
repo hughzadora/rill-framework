@@ -9,13 +9,19 @@
 
 export type ProjectKind = "web" | "non-web" | "library";
 
-export type BadgeKind = "version" | "license" | "workflow";
+export type BadgeKind = "version" | "license" | "workflow" | "release" | "platform" | "os";
+
+export type OperatingSystem = "macos" | "linux" | "windows";
+
+export type PlatformKey = "claude-code" | "omp" | "codex-catalog";
 
 export type Badge = {
   kind: BadgeKind;
   label?: string;
   alt?: string;
   workflow?: string;
+  platforms?: PlatformKey[];
+  os?: OperatingSystem[];
 };
 
 export type Identity = {

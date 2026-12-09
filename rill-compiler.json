@@ -8,7 +8,10 @@
     "badges": [
       { "kind": "version" },
       { "kind": "license" },
-      { "kind": "workflow", "workflow": "release.yml", "alt": "Release workflow (manual dispatch available) status" }
+      { "kind": "workflow", "workflow": "release.yml", "alt": "Release workflow (manual dispatch available) status" },
+      { "kind": "release" },
+      { "kind": "platform", "platforms": ["claude-code", "omp", "codex-catalog"] },
+      { "kind": "os", "os": ["macos", "linux", "windows"] }
     ]
   },
   "kind": "library",

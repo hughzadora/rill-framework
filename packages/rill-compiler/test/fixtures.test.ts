@@ -89,6 +89,10 @@ describe("acceptance fixtures", () => {
     expect(rows[1]).toContain("github/actions/workflow/status/acme/toolchain-cli/release.yml");
     expect(rows[2]).toContain("badge/license-MIT-blue");
     expect(rows[2]!.indexOf("license-MIT")).toBeLessThan(rows[2]!.indexOf("version-3.1.4"));
+    expect(rows[0]).toContain("github/v/release/acme/widgets");
+    expect(rows[1]).toContain("badge/platform-Claude_Code_%7C_OMP-blue");
+    expect(rows[1]).toContain("badge/OS-macOS_%7C_Linux-blue");
+    expect(rows[2]).toContain("badge/platform-Codex_catalog-blue");
   });
 
   test("the installed CLI builds a fixture end to end", () => {

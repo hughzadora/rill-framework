@@ -102,6 +102,59 @@ describe("README badges", () => {
     expect(row).toContain("Release workflow (manual dispatch available) status for acme/widgets");
   });
 
+  test("renders a GitHub Release badge for the canonical version without implying npm publication", () => {
+    const { root, input } = staged({
+      identity: {
+        name: "Widgets",
+        tagline: "Build web widgets faster.",
+        description: "A Web widget kit.",
+        repository: "acme/widgets",
+        badges: [{ kind: "release" }],
+      },
+    });
+    const row = badgeRow(render(root, input));
+    expect(row).toContain("https://img.shields.io/github/v/release/acme/widgets?label=GitHub+release");
+    expect(row).toContain('href="https://github.com/acme/widgets/releases/tag/v1.4.2-beta.1"');
+    // The image is the dynamic endpoint: it renders the repository's latest
+    // release, so the alt names both roles instead of asserting they agree.
+    expect(row).toContain(
+      "GitHub Release for declared version 1.4.2-beta.1; the image shows the latest release; not an npm publication claim",
+    );
+  });
+
+  test("renders allowlisted platform badges from declared platform keys", () => {
+    const { root, input } = staged({
+      identity: {
+        name: "Widgets",
+        tagline: "Build web widgets faster.",
+        description: "A Web widget kit.",
+        repository: "acme/widgets",
+        badges: [{ kind: "platform", platforms: ["claude-code", "omp", "codex-catalog"] }],
+      },
+    });
+    const row = badgeRow(render(root, input));
+    expect(row).toContain("badge/platform-Claude_Code_%7C_OMP_%7C_Codex_catalog-blue");
+    expect(row).toContain('href="#getting-started"');
+    expect(row).toContain("Declared platforms: Claude Code, OMP, Codex catalog");
+    expect(row).not.toContain("Supported platforms:");
+  });
+
+  test("renders an operating-system badge from declared allowlisted values", () => {
+    const { root, input } = staged({
+      identity: {
+        name: "Widgets",
+        tagline: "Build web widgets faster.",
+        description: "A Web widget kit.",
+        repository: "acme/widgets",
+        badges: [{ kind: "os", os: ["macos", "linux", "windows"] }],
+      },
+    });
+    const row = badgeRow(render(root, input));
+    expect(row).toContain("badge/OS-macOS_%7C_Linux_%7C_Windows-blue");
+    expect(row).toContain('href="#getting-started"');
+    expect(row).toContain("Operating systems: macOS, Linux, Windows");
+  });
+
   test("omits the entire row when no badges are declared", () => {
     const { root, input } = staged();
     delete input.identity.badges;
@@ -177,10 +230,26 @@ describe("README badges", () => {
     expect(drift.diagnostics[0].code).toBe("output-stale");
   });
 
-  test("schema rejects an unknown kind, an arbitrary URL, an unsafe workflow filename, and unqualified workflow text", () => {
+  test("schema rejects an unknown kind, an arbitrary URL, an unsafe workflow filename, and unqualified workflow text, unknown platforms or operating systems, and arbitrary URLs", () => {
     const cases: ProjectInput["identity"]["badges"] = [
-      [{ kind: "release" } as never],
+      // A closed kind set is the contract: widening it must fail here.
+      [{ kind: "downloads" } as never],
+      [{ kind: "release", src: "https://evil.invalid" } as never],
       [{ kind: "version", src: "https://evil.invalid" } as never],
+      [{ kind: "platform", platforms: ["unknown-host"] }],
+      [{ kind: "platform" }],
+      [{ kind: "os", os: ["plan9"] }],
+      [{ kind: "os" }],
+      [{ kind: "os", os: ["linux"], alt: "runs anywhere" }],
+      // The wording contract is enforced by the schema, not only by the
+      // renderer default: each of these authored strings would overstate what
+      // the compiler verified, and the pattern exists to refuse them. Without
+      // these cases, flipping a pattern back to the looser wording still passes.
+      [{ kind: "platform", platforms: ["claude-code"], alt: "Supported platforms: Claude Code" }],
+      [{ kind: "platform", platforms: ["claude-code"], alt: "platforms: Claude Code" }],
+      // The no-npm-publication claim is derived from canonical facts, so a
+      // consumer must not be able to author alt text that defeats it.
+      [{ kind: "release", alt: "Published to npm" }],
       [{ kind: "workflow" }],
       [{ kind: "workflow", workflow: "../../outside.yml" }],
       [{ kind: "workflow", workflow: "release.yml", alt: "build status" }],
