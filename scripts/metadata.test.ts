@@ -82,7 +82,10 @@ describe("repo metadata schema", () => {
 
 describe("version source", () => {
   test("reads the declared version", () => {
-    expect(readVersion(ROOT, metadata.identity.version_source)).toBe("0.1.0");
+    // Asserted against the manifest's own declared version, so a release bump
+    // does not fail this test for the wrong reason.
+    const declared = readJson("plugin.json") as { version?: string };
+    expect(readVersion(ROOT, metadata.identity.version_source)).toBe(declared.version);
   });
 
   test("returns null for a missing manifest", () => {
