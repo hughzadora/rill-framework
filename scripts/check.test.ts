@@ -679,7 +679,16 @@ describe("heading anchors", () => {
     expect(slug("类型 Contracts")).toBe("类型-contracts");
   });
 
-  test("remove nested markup from heading slugs", () => {
+  // These pin the anchor order: HTML is stripped after Markdown links, so the
+  // PR #83 regression that reordered them cannot silently change anchors.
+  test("strip markdown link syntax before html tags", () => {
+    expect(slug("[<img src=x>](http://example.com)")).toBe("");
+    expect(slug("[<a](>)")).toBe("a");
+    expect(slug("<[>](a)")).toBe("");
+    expect(slug("]![i](p)!</b>[x](u)")).toBe("x");
+  });
+
+  test("remove nested html tags that appear once an outer tag is gone", () => {
     expect(slug("<em>Type</em> system")).toBe("type-system");
     expect(slug("<span><strong>A</strong> B</span>")).toBe("a-b");
   });

@@ -659,17 +659,19 @@ export function extractLinks(text: string): string[] {
 // --- links ---------------------------------------------------------------
 
 export function slug(heading: string): string {
-  let cleaned = heading.trim().toLowerCase();
+  let cleaned = heading
+    .trim()
+    .toLowerCase()
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  // Reapply tag removal until it reaches a fixed point: removing an outer tag
+  // can expose a nested one, and the result flows back into the next call.
   let previous: string;
-  // Nested markup can become visible after the outer tag is removed, so strip
-  // tags until a full pass leaves the heading unchanged.
   do {
     previous = cleaned;
     cleaned = cleaned.replace(/<[^>]+>/g, "");
   } while (cleaned !== previous);
   return cleaned
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/[^\p{L}\p{N}\s_-]/gu, "")
     .replace(/\s/g, "-");
 }

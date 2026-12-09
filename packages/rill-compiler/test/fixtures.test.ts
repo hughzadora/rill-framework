@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { check, compile, readInput } from "../src/index";
+import { shieldsBadgeLine } from "./badges.test";
 import type { ProjectInput } from "../src/types";
 
 const PACKAGE_ROOT = resolve(import.meta.dir, "..");
@@ -83,10 +84,7 @@ describe("acceptance fixtures", () => {
     expect(new Set(rendered).size).toBe(3);
     // Match the exact image host, so a string embedded in a foreign URL
     // cannot be mistaken for the badge row.
-    const badgeHost = /<img\s+src="https:\/\/([^"\/]+)\//i;
-    const rows = rendered.map((readme) =>
-      readme.split("\n").find((line) => line.match(badgeHost)?.[1]?.toLowerCase() === "img.shields.io"),
-    );
+    const rows = rendered.map((readme) => shieldsBadgeLine(readme));
     expect(rows.every((row) => typeof row === "string")).toBe(true);
     expect(new Set(rows).size).toBe(3);
     expect(rows[0]).toContain("badge/version-7.8.9-blue");

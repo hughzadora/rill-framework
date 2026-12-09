@@ -66,16 +66,51 @@ function render(root: string, input: ProjectInput): string {
   return result.outputs[0].content;
 }
 
+/**
+ * Return the line containing an img whose src is hosted on img.shields.io,
+ * checking the parsed hostname rather than a substring of the URL. Every img
+ * tag on the line is considered, and attributes are matched by name so src
+ * need not come first and may use single or double quotes.
+ */
+export function shieldsBadgeLine(readme: string): string | undefined {
+  for (const line of readme.split("\n")) {
+    for (const tag of line.matchAll(/<img\b[^>]*>/gi)) {
+      for (const attr of tag[0].matchAll(
+        /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g,
+      )) {
+        if (attr[1].toLowerCase() !== "src") continue;
+        const src = attr[2] ?? attr[3] ?? attr[4];
+        if (!src) continue;
+        try {
+          if (new URL(src).hostname === "img.shields.io") return line;
+        } catch {
+          // An unparseable src is not a badge image; keep scanning other tags.
+          continue;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 /** Return the badge row by its exact image host, not by a substring anywhere in a URL. */
 function badgeRow(readme: string): string {
-  const row = readme.split("\n").find((line) =>
-    line.match(/<img\s+src="https:\/\/([^"\/]+)\//i)?.[1]?.toLowerCase() === "img.shields.io",
-  );
+  const row = shieldsBadgeLine(readme);
   if (!row) throw new Error("no badge row rendered");
   return row;
 }
 
 describe("README badges", () => {
+  test("finds a shields badge when src is not the first attribute and uses single quotes", () => {
+    const line = `<img alt="x" src='https://img.shields.io/badge/x-blue' />`;
+    expect(shieldsBadgeLine(`intro\n${line}\noutro`)).toBe(line);
+  });
+
+  test("rejects a foreign host whose URL path contains the badge host", () => {
+    const line = `<img src="https://evil.example/img.shields.io/badge/x-blue" />`;
+    expect(shieldsBadgeLine(`intro\n${line}\noutro`)).toBeUndefined();
+  });
+
   test("derives version and license badges from canonical facts in declared order", () => {
     const { root, input } = staged();
     const row = badgeRow(render(root, input));
