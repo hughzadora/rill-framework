@@ -21,7 +21,47 @@
           "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
           "description": "owner/repo. Must match the consumer checkout's origin for any remote-facing operation."
         },
-        "homepage": { "type": "string", "pattern": "^https://" }
+        "homepage": { "type": "string", "pattern": "^https://" },
+        "badges": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Optional verified badges rendered in declared order. URLs are derived by the compiler; arbitrary URLs are not accepted.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "properties": {
+              "kind": { "enum": ["version", "license", "workflow"] },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "pattern": "^[A-Za-z0-9 ._/+-]+$"
+              },
+              "alt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "workflow": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]*\\.ya?ml$"
+              }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "kind": { "const": "workflow" } }, "required": ["kind"] },
+                "then": {
+                  "required": ["workflow"],
+                  "properties": {
+                    "workflow": { "pattern": "^[a-z0-9][a-z0-9-]*\\.ya?ml$" },
+                    "alt": { "pattern": "^Release workflow \\(manual dispatch available\\) status(?: for [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$" }
+                  }
+                }
+              }
+            ]
+          }
+        }
       }
     },
     "kind": {

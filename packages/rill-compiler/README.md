@@ -4,6 +4,7 @@
 <div align="center">
   <h1>rill-compiler</h1>
   <p><strong>Contract-driven project compiler: validated inputs in, deterministic README and docs index out.</strong></p>
+  <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.2.1-blue" alt="Version 0.2.1 from the declared version source" /></a> <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow (manual dispatch available) status" /></a></p>
   <p><a href="https://github.com/hughzadora/rill-framework/issues">Report a bug or request a feature</a></p>
 </div>
 <details>
@@ -96,7 +97,8 @@ The input document is validated against `src/schema/input.schema.json` (JSON Sch
 
 | Field | Purpose |
 | --- | --- |
-| `identity` | `name`, `tagline`, `description`, `repository` as `owner/repo`, optional `homepage`. |
+| `identity` | `name`, `tagline`, `description`, `repository` as `owner/repo`, optional `homepage` and ordered `badges`. |
+| `identity.badges` | Optional `version`, `license`, and `workflow` declarations with optional `label`/`alt` and required `workflow` filename for workflow badges. The renderer derives all image and target URLs from this input, the canonical version source, and the license section; no arbitrary URL is accepted. A workflow badge reflects GitHub Actions status at view time and must be described as a release workflow with manual dispatch available. The compiler does not verify release existence, npm publication, or CI status at build time. |
 | `kind` | `web`, `non-web`, or `library`; selects example shape, not a template fork. |
 | `commands` | Exact install/check/test/run/build commands. Every rendered example comes from here. |
 | `sections` | Ordered content blocks. `order` declares the sequence; `extra` holds consumer-authored sections with their own titles; the built-in keys cover the common set. `enabled: false` omits a section entirely. |
@@ -111,6 +113,7 @@ Read more: [the input schema](src/schema/input.schema.json) is the authority, an
 - [`src/validate.ts`](src/validate.ts) compiles the schema and returns structured diagnostics; invalid input never reaches a renderer.
 - [`src/facts.ts`](src/facts.ts) reads version, maturity, README markers, and the checkout's origin from consumer-owned files.
 - [`src/compile.ts`](src/compile.ts) renders Markdown from Eta templates with no clock, randomness, or network in the render path.
+- [`src/badges.ts`](src/badges.ts) derives linked Shields and GitHub URLs from validated badge declarations and canonical facts; it never fetches status.
 - [`src/index.ts`](src/index.ts) exposes `compile`, `check`, `writeOutputs`, and `verifyRepositoryMatch`. Validation and diagnostics precede the first write; one failing guard refuses every write.
 - [`bin/rill-compiler.ts`](bin/rill-compiler.ts) is the CLI a consumer installs.
 
@@ -126,4 +129,4 @@ rill-compiler is licensed under [MIT](../../LICENSE).
 
 ## Acknowledgments
 
-[Eta](https://github.com/bgub/eta) renders the templates, [Ajv](https://github.com/ajv-validator/ajv) validates the input, and the ideas come from [readme-md-generator](https://github.com/kefranabg/readme-md-generator), [ponytail](https://github.com/dietrichgebert/ponytail), and [rumdl](https://github.com/rvben/rumdl) — all cited with pinned revisions in the heritage register.
+[Eta](https://github.com/bgub/eta) renders the templates, [Ajv](https://github.com/ajv-validator/ajv) validates the input, [Shields.io](https://github.com/badges/shields) serves the linked badge images, and the ideas come from [readme-md-generator](https://github.com/kefranabg/readme-md-generator), [ponytail](https://github.com/dietrichgebert/ponytail), and [rumdl](https://github.com/rvben/rumdl) — all cited with pinned revisions in the heritage register.

@@ -73,7 +73,7 @@ describe("acceptance fixtures", () => {
     });
   }
 
-  test("the three fixtures render distinct documents", () => {
+  test("the three fixtures render distinct documents with project-specific badge rows", () => {
     const rendered = ["web", "non-web", "library"].map((fixture) => {
       const { root, config } = stage(fixture);
       const result = compile(load(root, config), { repoRoot: root });
@@ -81,6 +81,14 @@ describe("acceptance fixtures", () => {
       return result.outputs[0].content;
     });
     expect(new Set(rendered).size).toBe(3);
+    const rows = rendered.map((readme) => readme.split("\n").find((line) => line.includes("img.shields.io")));
+    expect(rows.every((row) => typeof row === "string")).toBe(true);
+    expect(new Set(rows).size).toBe(3);
+    expect(rows[0]).toContain("badge/version-7.8.9-blue");
+    expect(rows[0]).toContain("badge/license-MIT-blue");
+    expect(rows[1]).toContain("github/actions/workflow/status/acme/toolchain-cli/release.yml");
+    expect(rows[2]).toContain("badge/license-MIT-blue");
+    expect(rows[2]!.indexOf("license-MIT")).toBeLessThan(rows[2]!.indexOf("version-3.1.4"));
   });
 
   test("the installed CLI builds a fixture end to end", () => {
@@ -93,6 +101,7 @@ describe("acceptance fixtures", () => {
     const written = readFileSync(join(root, "README.md"), "utf8");
     expect(written).toContain("<h1>Atelier</h1>");
     expect(written).toContain("**Status:** Maintenance, version 3.1.4.");
+    expect(written).toContain("badge/license-MIT-blue");
 
     const recheck = spawnSync("bun", [CLI, "check", "--config", config, "--root", root], {
       cwd: PACKAGE_ROOT, encoding: "utf8",

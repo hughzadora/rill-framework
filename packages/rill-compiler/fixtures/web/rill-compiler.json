@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "identity": { "name": "Widgets", "tagline": "Build web widgets faster.", "description": "A Web widget kit.", "repository": "acme/widgets" },
+  "identity": { "name": "Widgets", "tagline": "Build web widgets faster.", "description": "A Web widget kit.", "repository": "acme/widgets", "badges": [{ "kind": "version" }, { "kind": "license" }] },
   "kind": "web",
   "commands": { "install": ["bun install"], "check": ["bun run check"], "test": ["bun test"], "run": ["bun run dev"] },
   "sections": {
