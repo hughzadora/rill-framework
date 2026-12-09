@@ -1121,7 +1121,7 @@ function main(): void {
   );
   for (const path of listFiles("evals", (n) => n.endsWith(".json") && !n.endsWith(".schema.json"))) {
     // Generated reports are evidence, not a checked contract.
-    if (path.startsWith("evals/results/")) continue;
+    if (path.startsWith("evals/results/") || path.startsWith("evals/mutation/")) continue;
     const schemaPath = path.replace(/\.json$/, ".schema.json");
     if (!existsSync(join(ROOT, schemaPath))) {
       evalResults.push({ ok: false, message: `${path} has no sibling ${schemaPath}` });

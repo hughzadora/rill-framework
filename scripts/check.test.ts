@@ -834,7 +834,11 @@ describe("heritage register", () => {
 
   test("accept the real register", () => {
     const data = readJson("skills/rill-heritage/references/register.json");
-    const results = checkHeritage(heritageSchema, data, exists, ["ajv", "eta"]);
+    const results = checkHeritage(heritageSchema, data, exists, [
+      "ajv",
+      "eta",
+      "@stryker-mutator/core",
+    ]);
     expect(results.every((r) => r.ok)).toBe(true);
   });
 

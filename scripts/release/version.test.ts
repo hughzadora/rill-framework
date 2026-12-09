@@ -25,6 +25,13 @@ describe("parseSemVer", () => {
       expect(parseSemVer(bad)).toBeNull();
     }
   });
+
+  test("accepts surrounding whitespace by trimming", () => {
+    // The parser trims before matching, so a version wrapped in whitespace is
+    // still a version — the trim is what a mutation must not remove.
+    expect(parseSemVer(" 0.1.0 ")).toEqual({ major: 0, minor: 1, patch: 0 });
+    expect(parseSemVer("\t0.1.0\n")).toEqual({ major: 0, minor: 1, patch: 0 });
+  });
 });
 
 describe("compareSemVer", () => {
@@ -34,6 +41,20 @@ describe("compareSemVer", () => {
     expect(compareSemVer(a, b)).toBeGreaterThan(0);
     expect(compareSemVer(b, a)).toBeLessThan(0);
     expect(compareSemVer(a, a)).toBe(0);
+  });
+
+  test("orders across every component, in sign, not just magnitude", () => {
+    // A comparison that adds instead of subtracts still agrees when the shared
+    // components are equal; only a cross-component case exposes it.
+    const older = parseSemVer("0.9.9")!;
+    const newer = parseSemVer("1.0.0")!;
+    expect(compareSemVer(newer, older)).toBeGreaterThan(0);
+    expect(compareSemVer(older, newer)).toBeLessThan(0);
+
+    const newerMinor = parseSemVer("0.2.0")!;
+    const olderMinor = parseSemVer("0.1.5")!;
+    expect(compareSemVer(newerMinor, olderMinor)).toBeGreaterThan(0);
+    expect(compareSemVer(olderMinor, newerMinor)).toBeLessThan(0);
   });
 });
 
@@ -52,6 +73,19 @@ describe("isBreaking", () => {
     expect(isBreaking(c("feat: add config"))).toBe(false);
     expect(isBreaking(c("docs: mention breaking changes in prose"))).toBe(false);
   });
+
+  test("returns false, and does not throw, on a subject that is not a conventional commit", () => {
+    // The optional chaining is load-bearing: without it, a subject with no
+    // `type:` at all makes the parser throw instead of answering false.
+    expect(isBreaking(c("Merge pull request #61 from feature/branch"))).toBe(false);
+    expect(isBreaking(c("release notes for v0.1.0"))).toBe(false);
+  });
+
+  test("does not fire on the footer text quoted mid-line in prose", () => {
+    // The footer anchor requires the line to start with BREAKING CHANGE;
+    // a mention inside a sentence is not a footer.
+    expect(isBreaking(c("docs: see\nthe BREAKING CHANGE: section of the guide"))).toBe(false);
+  });
 });
 
 describe("isFeature", () => {
@@ -63,6 +97,16 @@ describe("isFeature", () => {
   test("does not match other types", () => {
     expect(isFeature(c("fix: repair"))).toBe(false);
     expect(isFeature(c("feature: spelled out"))).toBe(false);
+  });
+
+  test("returns false, and does not throw, on a subject that is not a conventional commit", () => {
+    expect(isFeature(c("Merge pull request #61 from feature/branch"))).toBe(false);
+    expect(isFeature(c("release: v0.1.0 notes"))).toBe(false);
+  });
+
+  test("does not match a type mention mid-subject", () => {
+    // The subject anchor requires the type at the start of the line.
+    expect(isFeature(c("Merge feat: y from a side branch"))).toBe(false);
   });
 });
 
@@ -103,6 +147,17 @@ describe("touchesRelease", () => {
   test("ignores tests and fixtures inside the package", () => {
     expect(touchesRelease(["packages/rill-compiler/src/compile.test.ts"])).toBe(false);
     expect(touchesRelease(["packages/rill-compiler/fixtures/web/rill-compiler.json"])).toBe(false);
+    expect(touchesRelease(["packages/rill-compiler/test/helpers.ts"])).toBe(false);
+    expect(touchesRelease(["packages/rill-compiler/node_modules/left-pad/index.js"])).toBe(false);
+  });
+
+  test("the unreleased patterns anchor to the path, not a substring", () => {
+    // A path that merely contains an unreleased pattern, or extends a test
+    // file's name, is not itself unreleased.
+    expect(touchesRelease(["packages/rill-compiler/src/compile.test.ts.backup"])).toBe(true);
+    expect(touchesRelease(["skills/x/packages/rill-compiler/fixtures/y"])).toBe(true);
+    expect(touchesRelease(["skills/x/packages/rill-compiler/test/y"])).toBe(true);
+    expect(touchesRelease(["skills/x/packages/rill-compiler/node_modules/y"])).toBe(true);
   });
 
   test("is true if any path in the list is released", () => {

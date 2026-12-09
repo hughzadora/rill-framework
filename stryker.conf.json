@@ -1,0 +1,19 @@
+{
+  "$schema": "@stryker-mutator/core/schema/stryker-schema.json",
+  "packageManager": "npm",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "bun test ./scripts/release/plan.test.ts ./scripts/release/version.test.ts"
+  },
+  "mutate": ["scripts/release/plan.ts", "scripts/release/version.ts"],
+  "reporters": ["clear-text", "json", "html"],
+  "concurrency": 2,
+  "coverageAnalysis": "off",
+  "tempDirName": ".stryker-tmp",
+  "htmlReporter": {
+    "fileName": "evals/mutation/index.html"
+  },
+  "jsonReporter": {
+    "fileName": "evals/mutation/mutation.json"
+  }
+}

@@ -3,3 +3,4 @@ bun.lockb
 *.log
 *.tgz
 dist/
+.stryker-tmp/

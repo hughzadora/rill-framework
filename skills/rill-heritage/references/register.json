@@ -371,6 +371,29 @@
       ],
       "version_source": "Pinned source revision",
       "follow_up": "Re-read upstream only when the compiler's manual structure changes materially."
+    },
+    {
+      "id": "stryker",
+      "name": "@stryker-mutator/core",
+      "category": "tool",
+      "relation": "direct",
+      "status": "active",
+      "purpose": "Mutation testing of the release decision modules: measures whether the existing tests detect behavioral defects, qualifying test effectiveness rather than a green suite.",
+      "source": {
+        "url": "https://github.com/stryker-mutator/stryker-js",
+        "revision": "10.1.1",
+        "retrieved": "2026-12-09"
+      },
+      "license": {
+        "spdx": "Apache-2.0"
+      },
+      "integration": [
+        "package.json",
+        "bun.lock",
+        "stryker.conf.json"
+      ],
+      "version_source": "package.json devDependencies and bun.lock",
+      "follow_up": "Rerun bunx stryker run after changing scripts/release/plan.ts or scripts/release/version.ts and compare the mutation score; upgrade with the lockfile, then re-run the baseline."
     }
   ]
 }
