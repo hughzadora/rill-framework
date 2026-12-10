@@ -627,7 +627,10 @@ export function offeredSkills(init: StreamEvent | undefined, plugin: string | un
 }
 
 export function potetoOffered(init: StreamEvent | undefined, pstack: string): boolean {
-  return pluginNamespace(init, pstack) === "pstack" && offeredSkills(init, pstack).includes("poteto-mode");
+  return pluginNamespace(init, pstack) === "pstack" &&
+    [...new Set([...(init?.skills ?? []), ...(init?.slash_commands ?? [])])].includes(
+      "pstack:poteto-mode",
+    );
 }
 
 /**

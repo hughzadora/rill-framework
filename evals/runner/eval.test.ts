@@ -598,6 +598,12 @@ describe("plugin namespace", () => {
     expect(potetoOffered({ ...registered, slash_commands: ["pstack:poteto-mode"] }, "/other/pstack")).toBe(false);
     expect(potetoOffered({ ...registered, slash_commands: ["pstack:poteto-mode"] }, pstack)).toBe(true);
     expect(potetoOffered({ ...registered, skills: ["pstack:poteto-mode"] }, pstack)).toBe(true);
+    expect(
+      potetoOffered({ ...registered, slash_commands: ["pstack:other:poteto-mode"] }, pstack),
+    ).toBe(false);
+    expect(potetoOffered({ ...registered, skills: ["pstack:other:poteto-mode"] }, pstack)).toBe(
+      false,
+    );
   });
 
   test("a snapshot under a different directory name is still recognised", () => {
