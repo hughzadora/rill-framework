@@ -85,7 +85,14 @@ export interface StreamEvent {
   ultrathink_available?: boolean;
   fast_mode_state?: string;
   message?: {
-    content?: Array<{ type?: string; id?: string; name?: string; input: Record<string, unknown> }>;
+    content?: Array<{
+      type?: string;
+      id?: string;
+      name?: string;
+      input?: Record<string, unknown>;
+      tool_use_id?: string;
+      is_error?: boolean;
+    }>;
     model?: string;
     stop_reason?: string | null;
   };
@@ -170,9 +177,7 @@ export interface SessionOutcome {
 /**
  * Copy the plugin under test into a throwaway directory.
  *
- * The copy holds the plugin manifest and the skills, and nothing else. The
- * session therefore cannot read the scenario file that carries the assertions,
- * and any Rill skill it reaches outside the copy is a different copy.
+ * Only copy plugin inputs. Never include the scenario or its assertions.
  */
 export function createPluginSnapshot(root = REPO_ROOT): string {
   const parent = mkdtempSync(join(tmpdir(), "rill-eval-plugin-"));
@@ -182,6 +187,9 @@ export function createPluginSnapshot(root = REPO_ROOT): string {
   mkdirSync(snapshot, { recursive: true });
   copyFileSync(join(root, "plugin.json"), join(snapshot, "plugin.json"));
   cpSync(join(root, "skills"), join(snapshot, "skills"), { recursive: true });
+  cpSync(join(root, "agents"), join(snapshot, "agents"), { recursive: true });
+  mkdirSync(join(snapshot, ".claude-plugin"));
+  copyFileSync(join(root, ".claude-plugin/plugin.json"), join(snapshot, ".claude-plugin/plugin.json"));
   return snapshot;
 }
 
@@ -377,8 +385,7 @@ export function touchedFiles(
 /**
  * The skill names the agent consulted, limited to the skills Rill ships.
  *
- * A native Skill invocation counts, and so does reading a stage's SKILL.md
- * directly, because the framework allows loading a stage by reading its file.
+ * A native Skill invocation counts, and so does reading a bundled SKILL.md directly.
  * Listing a path in a shell command does not count: nothing was read.
  *
  * Only names the repository's `skills/` directory ships are kept. The host
@@ -1090,6 +1097,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         touchedFiles: touchedFiles(sandbox, toolUses, options.fixture),
         consultedSkills: consulted,
         readSkillFiles: readSkillFiles(toolUses),
+        readPlaybookFiles: plugin ? readPlaybookFiles(events, toolUses, plugin) : [],
         availableSkills,
         costUsd: final?.total_cost_usd ?? 0,
         inputTokens: totals?.inputTokens ?? usage?.inputTokens ?? 0,
@@ -1299,6 +1307,27 @@ export function collectToolUses(events: StreamEvent[]): ToolUse[] {
     }
   }
   return uses;
+}
+
+export function readPlaybookFiles(events: StreamEvent[], toolUses: ToolUse[], plugin: string): string[] {
+  const successfulReads = new Set<string>();
+  for (const event of events) {
+    if (event.type !== "user") continue;
+    for (const block of event.message?.content ?? []) {
+      if (block.type === "tool_result" && block.tool_use_id && !block.is_error) {
+        successfulReads.add(block.tool_use_id);
+      }
+    }
+  }
+
+  const found = new Set<string>();
+  for (const use of toolUses) {
+    const path = use.input.file_path;
+    if (use.name !== "Read" || !use.id || !successfulReads.has(use.id) || typeof path !== "string" || !isAbsolute(path)) continue;
+    const bundledPath = relative(plugin, path);
+    if (/^skills\/poteto-mode\/playbooks\/[a-z0-9-]+\.md$/.test(bundledPath)) found.add(bundledPath);
+  }
+  return [...found].sort();
 }
 
 /** The shell commands in a set of tool calls, in the order they were called. */

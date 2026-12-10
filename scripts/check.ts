@@ -12,7 +12,6 @@ export type Result = { ok: boolean; message: string };
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const readJson = (p: string) => JSON.parse(read(p)) as unknown;
 
-/** Paths that belong to installed dependencies, not to the repository's own sources. */
 export function isDependencyPath(path: string): boolean {
   return path.split("/").includes("node_modules");
 }
@@ -30,8 +29,6 @@ function listFiles(dir: string, filter: (name: string) => boolean): string[] {
   return out;
 }
 
-// --- schema validation ---------------------------------------------------
-
 export function validateAgainstSchema(
   schema: object,
   data: unknown,
@@ -45,16 +42,12 @@ export function validateAgainstSchema(
   return { valid, errors };
 }
 
-// --- manifests -----------------------------------------------------------
-
 export const CANONICAL_MANIFEST = "plugin.json";
 
-// Fields the canonical plugin manifest must define and every mirror must repeat.
 const SHARED_FIELDS = ["name", "version", "description", "author", "license", "repository"] as const;
 
 type Manifest = Record<string, unknown>;
 
-/** Structural equality that ignores object key order. */
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
   if (value !== null && typeof value === "object") {
@@ -69,12 +62,6 @@ function stable(value: unknown): string {
 
 const sameValue = (a: unknown, b: unknown) => stable(a) === stable(b);
 
-/**
- * Each marketplace format requires its own entry shape. The Claude Code catalog
- * carries a description; the Codex/agent catalog carries policy and category
- * instead. A catalog that omits a field its format requires is invalid, and a
- * description it does carry must not drift from the canonical plugin manifest.
- */
 type CatalogRule = { required: readonly string[] };
 
 const CATALOG_RULES: Record<string, CatalogRule> = {
@@ -118,7 +105,6 @@ function checkCatalogEntry(rule: CatalogRule, entry: Record<string, unknown>): s
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-// Type each shared field must have in the canonical manifest.
 const FIELD_TYPES: Record<string, "string" | "object"> = {
   name: "string",
   version: "string",
@@ -168,9 +154,6 @@ export function checkManifests(
     }
 
     if (Array.isArray(m.plugins)) {
-      // A marketplace catalog: it must carry one entry for this plugin. The
-      // entry's shape follows the catalog format; other entries and the
-      // catalog's own name are not derived from plugin.json.
       const entries = m.plugins as unknown[];
       if (!entries.every(isRecord)) {
         results.push({ ok: false, message: `${path} has an entry that is not an object` });
@@ -209,7 +192,6 @@ export function checkManifests(
       continue;
     }
 
-    // A mirror plugin manifest: every shared field must be present and equal.
     for (const field of SHARED_FIELDS) {
       const expected = canonical[field];
       if (expected === undefined) continue;
@@ -231,38 +213,6 @@ export function checkManifests(
   return results;
 }
 
-// --- evals ---------------------------------------------------------------
-
-export function checkEvals(
-  schema: object,
-  data: unknown,
-): Result[] {
-  const results: Result[] = [];
-  const { valid, errors } = validateAgainstSchema(schema, data);
-  if (!valid) {
-    results.push({ ok: false, message: `eval fixtures fail schema: ${errors.join("; ")}` });
-    return results;
-  }
-  const evals = (data as { evals: Array<{ id: number }> }).evals;
-  const ids = evals.map((e) => e.id);
-  const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
-  if (dupes.length > 0) {
-    results.push({ ok: false, message: `duplicate eval ids: ${[...new Set(dupes)].join(", ")}` });
-  }
-  if (results.length === 0) {
-    results.push({ ok: true, message: `${evals.length} eval fixtures valid, ids unique` });
-  }
-  return results;
-}
-
-/**
- * Validate the behavioral scenarios.
- *
- * Beyond the schema, this rejects assertions that could never discriminate:
- * a path the fixture does not create, a glob that matches nothing, or a skill
- * name the repository does not ship. A vacuous assertion passes without
- * measuring anything, so it is a defect, not a convenience.
- */
 export function checkScenarios(
   schema: object,
   data: unknown,
@@ -375,6 +325,9 @@ export function checkScenarios(
           });
         }
       }
+      if (assertion.kind === "playbook_read" && !integrationExists(`skills/poteto-mode/playbooks/${assertion.playbook}.md`)) {
+        results.push({ ok: false, message: `scenario ${scenario.name} references unknown playbook ${assertion.playbook}` });
+      }
       if (assertion.kind === "skill_not_consulted_any" && assertion.skills?.includes(scenario.skill)) {
         results.push({
           ok: false,
@@ -407,7 +360,6 @@ export function checkScenarios(
   return results;
 }
 
-/** The assertion kinds the scenario schema declares. */
 function schemaAssertionKinds(schema: object): string[] {
   const s = schema as {
     properties?: {
@@ -423,7 +375,6 @@ function schemaAssertionKinds(schema: object): string[] {
   return s.properties?.scenarios?.items?.properties?.assertions?.items?.properties?.kind?.enum ?? [];
 }
 
-/** The shape this repository reads out of a scenario file. */
 interface ScenarioShape {
   id: number;
   name: string;
@@ -439,10 +390,10 @@ interface ScenarioShape {
     path?: string;
     glob?: string;
     path_prefix?: string;
+    playbook?: string;
+    regex?: string;
   }>;
 }
-
-// --- skills --------------------------------------------------------------
 
 export function parseFrontmatter(text: string): Record<string, string> | null {
   const normalised = text.replace(/\r\n/g, "\n");
@@ -501,15 +452,6 @@ export function checkSkills(files: Array<{ path: string; text: string }>): Resul
   return results;
 }
 
-// --- markdown link extraction -------------------------------------------
-
-/**
- * Blank out fenced and indented code, preserving line structure.
- *
- * An indented block is code only when it cannot be list-item content: four
- * spaces after a blank line that follows a plain paragraph. Treating list
- * continuations as code would silently hide their links from the check.
- */
 export function stripCode(text: string): string {
   const withoutComments = text
     .replace(/\r\n/g, "\n")
@@ -523,7 +465,6 @@ export function stripCode(text: string): string {
   let inList = false;
   return lines
     .map((line) => {
-      // A fence may be indented inside a list item, so indentation is allowed.
       const open = /^\s*(`{3,}|~{3,})/.exec(line);
       if (fence) {
         if (open && open[1][0] === fence[0] && open[1].length >= fence.length) fence = null;
@@ -541,14 +482,11 @@ export function stripCode(text: string): string {
       } else {
         prevBlank = true;
       }
-      // Remove inline code spans, including multi-backtick spans, so their
-      // contents are not read as links.
       return line.replace(/(`+).*?\1/g, (span) => " ".repeat(span.length));
     })
     .join("\n");
 }
 
-/** Parse an inline link destination starting at the '(' index; supports balanced parens and titles. */
 function readDestination(text: string, open: number): { dest: string; end: number } | null {
   let i = open + 1;
   let depth = 1;
@@ -574,7 +512,6 @@ function readDestination(text: string, open: number): { dest: string; end: numbe
     dest += ch;
   }
   if (i >= text.length) return null;
-  // Skip a title, then require the closing paren.
   while (i < text.length && text[i] !== ")") {
     if (text[i] === "(") {
       let tDepth = 1;
@@ -592,7 +529,6 @@ function readDestination(text: string, open: number): { dest: string; end: numbe
   return { dest: dest.trim(), end: i };
 }
 
-/** Index of the ']' that closes the '[' at `open`, honouring nesting. */
 function matchBracket(text: string, open: number): number {
   let depth = 0;
   for (let i = open; i < text.length; i += 1) {
@@ -609,14 +545,11 @@ export function extractLinks(text: string): string[] {
   const body = stripCode(text);
   const links: string[] = [];
 
-  // Reference definitions: [id]: dest, with an optional <angle-bracket> target.
   const defs = new Map<string, string>();
   for (const m of body.matchAll(/^\s{0,3}\[([^\]]+)\]:\s*(<[^>]*>|\S+)/gm)) {
     defs.set(m[1].trim().toLowerCase(), m[2]);
   }
 
-  // HTML anchors and images. Parse attributes by name so a string like
-  // alt="src=missing.png" is not mistaken for an attribute.
   for (const tag of body.matchAll(/<(?:a|img)\b[^>]*>/gi)) {
     for (const attr of tag[0].matchAll(
       /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g,
@@ -628,8 +561,6 @@ export function extractLinks(text: string): string[] {
     }
   }
 
-  // Links, images, and reference uses. Brackets may nest, as in
-  // [![alt](image)](destination), so each '[' is matched to its own ']'.
   for (let i = 0; i < body.length; i += 1) {
     if (body[i] !== "[" || body[i - 1] === "\\") continue;
     const close = matchBracket(body, i);
@@ -647,7 +578,6 @@ export function extractLinks(text: string): string[] {
         if (dest) links.push(dest);
       }
     } else {
-      // Shortcut reference: [id]
       const dest = defs.get(text.trim().toLowerCase());
       if (dest) links.push(dest);
     }
@@ -656,16 +586,12 @@ export function extractLinks(text: string): string[] {
   return links;
 }
 
-// --- links ---------------------------------------------------------------
-
 export function slug(heading: string): string {
   let cleaned = heading
     .trim()
     .toLowerCase()
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-  // Reapply tag removal until it reaches a fixed point: removing an outer tag
-  // can expose a nested one, and the result flows back into the next call.
   let previous: string;
   do {
     previous = cleaned;
@@ -706,7 +632,6 @@ export function headings(text: string): Set<string> {
       previous = "";
       continue;
     }
-    // Setext heading: a paragraph line underlined by === or ---.
     if (
       /^\s{0,3}(=+|-+)\s*$/.test(line) &&
       previous.trim() !== "" &&
@@ -770,56 +695,6 @@ export function checkLinks(
   return results;
 }
 
-// --- coverage ------------------------------------------------------------
-
-export function checkCoverage(
-  philosophy: string,
-  coverage: string,
-  pin?: string,
-): Result[] {
-  const results: Result[] = [];
-  const bullets = philosophy
-    .split("## The philosophy")[1]
-    ?.split("## Rill extensions")[0]
-    ?.match(/^- \*\*.+?\.\*\* Trigger:/gm)?.length ?? 0;
-  const rowLinks = [
-    ...coverage.matchAll(
-      /^\| \[[^\]]+\]\((https:\/\/github\.com\/cursor\/plugins\/blob\/[0-9a-f]+\/pstack\/skills\/principle-[a-z-]+\/SKILL\.md)\) \|/gm,
-    ),
-  ].map((m) => m[1]);
-  const rows = rowLinks.length;
-  if (bullets === 0) results.push({ ok: false, message: "philosophy section has no principles" });
-  if (rows === 0) results.push({ ok: false, message: "coverage table has no principle rows" });
-  const distinct = new Set(rowLinks).size;
-  if (distinct !== rows) {
-    results.push({
-      ok: false,
-      message: `coverage table repeats ${rows - distinct} principle row(s)`,
-    });
-  }
-  if (pin) {
-    const offPin = rowLinks.filter((url) => !url.includes(`/blob/${pin}/`)).length;
-    if (offPin > 0) {
-      results.push({
-        ok: false,
-        message: `coverage table has ${offPin} row(s) not at the pinned upstream revision ${pin}`,
-      });
-    }
-  }
-  if (bullets !== 0 && rows !== 0 && bullets !== rows) {
-    results.push({
-      ok: false,
-      message: `philosophy has ${bullets} principles but coverage has ${rows} rows`,
-    });
-  }
-  if (results.length === 0) {
-    results.push({ ok: true, message: `coverage: ${bullets} principles match ${rows} rows` });
-  }
-  return results;
-}
-
-// --- source-of-truth map -------------------------------------------------
-
 export function globExists(pattern: string): boolean {
   const segments = pattern.split("/").filter(Boolean);
   const walk = (dir: string, i: number): boolean => {
@@ -841,7 +716,6 @@ export function globExists(pattern: string): boolean {
       if (isLast && !entry.isFile()) return false;
       return walk(join(dir, seg), i + 1);
     }
-    // Simple glob: * and ? within a single segment.
     const re = new RegExp(
       "^" + seg.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$",
     );
@@ -849,132 +723,6 @@ export function globExists(pattern: string): boolean {
   };
   return walk(ROOT, 0);
 }
-
-/** Blank out fenced code blocks only, preserving line structure and inline code. */
-function stripFences(text: string): string {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  let fence: string | null = null;
-  return lines
-    .map((line) => {
-      const open = /^\s*(`{3,}|~{3,})/.exec(line);
-      if (fence) {
-        if (open && open[1][0] === fence[0] && open[1].length >= fence.length) fence = null;
-        return "";
-      }
-      if (open) {
-        fence = open[1];
-        return "";
-      }
-      return line;
-    })
-    .join("\n");
-}
-
-/** Find a heading's section body, ignoring headings inside code fences. */
-export function sectionBody(text: string, heading: string): string | null {
-  const lines = stripFences(text).split("\n");
-  // The heading may sit at any level: the compiler renders consumer-authored
-  // sections and their children at the level the input document declares.
-  const start = lines.findIndex((l) => /^#{2,4}\s/.test(l.trim()) && l.trim().replace(/^#+\s*/, "") === heading);
-  if (start === -1) return null;
-  const level = /^(#+)/.exec(lines[start].trim())![1].length;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => /^#{1,4}\s/.test(l.trim()) && /^(#+)/.exec(l.trim())![1].length <= level);
-  return (end === -1 ? rest : rest.slice(0, end)).join("\n");
-}
-
-/** Split a markdown table row on unescaped pipes. */
-function splitCells(row: string): string[] {
-  const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
-  const cells: string[] = [];
-  let cell = "";
-  for (let i = 0; i < inner.length; i += 1) {
-    const ch = inner[i];
-    if (ch === "\\" && inner[i + 1] === "|") {
-      cell += "|";
-      i += 1;
-    } else if (ch === "|") {
-      cells.push(cell.trim());
-      cell = "";
-    } else {
-      cell += ch;
-    }
-  }
-  cells.push(cell.trim());
-  return cells;
-}
-
-export function checkSourceMap(
-  readme: string,
-  section: string,
-  exists: (path: string) => boolean,
-  expectedColumns: readonly string[] = [],
-): Result[] {
-  const body = sectionBody(readme, section);
-  if (body === null) {
-    return [{ ok: false, message: `README has no "## ${section}" section` }];
-  }
-  // Locate the table by its separator row so a valid table without outer
-  // pipes is still found, and stop at the first non-row line.
-  const lines = body.split("\n");
-  const separator = lines.findIndex((l) =>
-    /^\s*\|?\s*:?-{3,}\s*(\|\s*:?-{3,}\s*)+\|?\s*$/.test(l),
-  );
-  if (separator < 1) {
-    return [{ ok: false, message: `"## ${section}" has no table` }];
-  }
-  const dataRows: string[] = [];
-  for (let i = separator + 1; i < lines.length; i += 1) {
-    if (lines[i].trim() === "" || !lines[i].includes("|")) break;
-    dataRows.push(lines[i]);
-  }
-  if (dataRows.length === 0) {
-    return [{ ok: false, message: `"## ${section}" has no table rows` }];
-  }
-  const results: Result[] = [];
-  const header = splitCells(lines[separator - 1]);
-  if (
-    expectedColumns.length > 0 &&
-    (header.length !== expectedColumns.length ||
-      header.some((name, i) => name !== expectedColumns[i]))
-  ) {
-    results.push({
-      ok: false,
-      message: `"## ${section}" header is ${header.join(" | ")}, expected ${expectedColumns.join(" | ")}`,
-    });
-  }
-  const columns = header.length;
-  for (const row of dataRows) {
-    const cells = splitCells(row);
-    if (cells.length !== columns) {
-      results.push({ ok: false, message: `"## ${section}" row has ${cells.length} cells, expected ${columns}` });
-      continue;
-    }
-    const paths = [...cells[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
-    if (paths.length === 0) {
-      results.push({ ok: false, message: `"## ${section}" row names no artifact path` });
-      continue;
-    }
-    for (const p of paths) {
-      if (/[*?]/.test(p)) {
-        if (!globExists(p)) {
-          results.push({ ok: false, message: `source-of-truth map glob ${p} matches no file` });
-        }
-      } else if (!exists(p)) {
-        results.push({ ok: false, message: `source-of-truth map names missing path ${p}` });
-      }
-    }
-    if (cells[cells.length - 1].length === 0) {
-      results.push({ ok: false, message: `"## ${section}" row for ${paths[0]} has no validation` });
-    }
-  }
-  if (results.length === 0) {
-    results.push({ ok: true, message: `source-of-truth map: ${dataRows.length} rows valid` });
-  }
-  return results;
-}
-
-// --- heritage ------------------------------------------------------------
 
 /** An integration target must be a real file (or a glob matching one), not a directory. */
 export function integrationExists(path: string): boolean {
@@ -999,7 +747,6 @@ export function checkHeritage(
   data: unknown,
   resolves: (path: string) => boolean,
   directDependencies: readonly string[] = [],
-  upstreamPin?: string,
 ): Result[] {
   const { valid, errors } = validateAgainstSchema(schema, data);
   if (!valid) {
@@ -1037,16 +784,9 @@ export function checkHeritage(
         message: `heritage entry "${id}" decided date "${String(entry.decided)}" is not a real date`,
       });
     }
-    if (
-      upstreamPin &&
-      String(source.url).includes("github.com/cursor/plugins") &&
-      String(source.url).includes("pstack") &&
-      source.revision !== upstreamPin
-    ) {
-      results.push({
-        ok: false,
-        message: `heritage entry "${id}" revision "${String(source.revision)}" differs from the README pin "${upstreamPin}"`,
-      });
+    if (id === "pstack" && (!source.revision || !/^[a-f0-9]{40}$/.test(source.revision) ||
+      !source.url?.includes(`/tree/${source.revision}/pstack`))) {
+      results.push({ ok: false, message: "pstack source URL must use the full registered commit SHA" });
     }
     const versionSource = String(entry.version_source ?? "");
     if (
@@ -1085,8 +825,6 @@ export function checkHeritage(
   }
   return results;
 }
-
-// --- main ----------------------------------------------------------------
 
 type Loaded<T> = { value: T } | { error: Result };
 
@@ -1127,7 +865,6 @@ function main(): void {
     path.slice("skills/".length, path.length - "/SKILL.md".length),
   );
   for (const path of listFiles("evals", (n) => n.endsWith(".json") && !n.endsWith(".schema.json"))) {
-    // Generated reports are evidence, not a checked contract.
     if (path.startsWith("evals/results/") || path.startsWith("evals/mutation/")) continue;
     const schemaPath = path.replace(/\.json$/, ".schema.json");
     if (!existsSync(join(ROOT, schemaPath))) {
@@ -1140,9 +877,9 @@ function main(): void {
     else if ("error" in data) evalResults.push(data.error);
     else if (Array.isArray(schema.value) || Array.isArray(data.value)) {
       evalResults.push({ ok: false, message: `${path} or its schema is not a JSON object` });
-    } else if ((data.value as { kind?: string }).kind === "scenarios") {
+    } else {
       evalResults.push(...checkScenarios(schema.value as object, data.value, skillNames));
-    } else evalResults.push(...checkEvals(schema.value as object, data.value));
+    }
   }
   groups.push(["evals", evalResults]);
 
@@ -1151,29 +888,9 @@ function main(): void {
 
   const linkFiles = listFiles(".", (n) => n.endsWith(".md"))
     .filter((p) => !isDependencyPath(p))
-    // Template sources hold render expressions, not prose links; the compiler's
-    // own tests verify rendered output instead.
     .filter((p) => !p.includes("/templates/"))
     .map((path) => ({ path, text: read(path) }));
   groups.push(["links", checkLinks(linkFiles)]);
-
-  const pin = /revision `([0-9a-f]{40})`/.exec(read("README.md"))?.[1];
-  groups.push([
-    "coverage",
-    pin
-      ? checkCoverage(read("skills/rill/SKILL.md"), read("skills/rill/references/principles.md"), pin)
-      : [{ ok: false, message: "README pins no upstream revision" }],
-  ]);
-
-  groups.push([
-    "source map",
-    checkSourceMap(
-      read("README.md"),
-      "Canonical sources",
-      (p) => existsSync(join(ROOT, p)),
-      ["Artifact", "Kind", "Authority", "Consumers", "Change impact", "Validation"],
-    ),
-  ]);
 
   const heritageResults: Result[] = [];
   const pkg = safe(() => readJson("package.json") as Record<string, unknown>, "package.json");
@@ -1199,7 +916,6 @@ function main(): void {
         heritageData.value,
         integrationExists,
         dependencies,
-        pin,
       ),
     );
   }

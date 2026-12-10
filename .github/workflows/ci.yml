@@ -16,8 +16,6 @@ name: ci
 #   - One tool version, not a matrix: the pinned Bun is the only version CI
 #     runs. A neighbouring version is not a safety net, so a failure on the
 #     pinned version is fixed rather than avoided by pinning an older one.
-#   - `paths-ignore` keeps documentation-only and asset-only edits from running
-#     at all, which is where most of a late-stage repository's commits go.
 #   - The security job's fastest path comes from its container image and from
 #     diff-aware scanning on pull requests, both free of extra install time.
 #
@@ -29,23 +27,18 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, labeled]
-    paths-ignore:
-      # Documentation and assets that no check can refute. The generated
-      # READMEs and the input documents that drive them are NOT ignored:
-      # `bun run check` fails on a hand edit to a generated file, so excluding
-      # them here would remove the only automated guard on that invariant.
-      - "docs/**"
-      - "assets/**"
-      - "examples/**"
-      - "evals/fixtures/**"
-      - "**/*.png"
-      - ".agents/**"
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!assets/**"
+      - "!examples/**"
+      - "!evals/fixtures/**"
+      - "!**/*.png"
+      - "!**.md"
       - "skills/**"
-      - "**.md"
-      - "!README.md"
-      - "!packages/rill-compiler/README.md"
-      - "!rill-compiler.json"
-      - "!packages/rill-compiler/rill-compiler.json"
+      - "agents/**"
+      - "README.md"
+      - "packages/rill-compiler/README.md"
   workflow_dispatch:
   push:
     # Release tags only: a security scan of what is actually published is worth

@@ -1,7 +1,7 @@
 {
   "name": "rill-framework",
   "version": "0.4.1",
-  "description": "Spec-driven engineering skills for product discovery, implementation, verification, and delivery.",
+  "description": "Goal-first Poteto skills for building, verifying, and delivering software with agents.",
   "author": { "name": "hughzadora" },
   "repository": "https://github.com/hughzadora/rill-framework",
   "license": "MIT"

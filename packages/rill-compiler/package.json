@@ -1,7 +1,7 @@
 {
   "name": "rill-compiler",
   "version": "0.4.1",
-  "description": "Contract-driven project compiler: validated inputs in, deterministic README/manual and derived artifacts out.",
+  "description": "Generate and check a canonical README from validated project data.",
   "license": "MIT",
   "repository": "https://github.com/hughzadora/rill-framework",
   "type": "module",
@@ -23,7 +23,6 @@
     "test": "bun test"
   },
   "dependencies": {
-    "ajv": "8.20.0",
-    "eta": "4.6.1"
+    "ajv": "8.20.0"
   }
 }

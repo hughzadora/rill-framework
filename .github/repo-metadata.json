@@ -3,14 +3,13 @@
   "schema_version": 1,
   "repository": "hughzadora/rill-framework",
   "writable": {
-    "description": "A spec-driven engineering method and host-native skills for building and evolving software with agents.",
+    "description": "Goal-first Poteto skills for building, verifying, and delivering software with agents.",
     "homepage": "",
     "topics": [
       "agent-skills",
       "ai-agents",
       "engineering-method",
-      "plugins",
-      "spec-driven-development"
+      "plugins"
     ]
   },
   "identity": {

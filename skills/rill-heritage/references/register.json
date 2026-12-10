@@ -3,70 +3,75 @@
   "entries": [
     {
       "id": "pstack",
-      "name": "pstack (Poteto principles)",
+      "name": "pstack Poteto Mode",
       "category": "idea",
       "relation": "adapted",
       "status": "active",
-      "purpose": "Source of the 24 engineering principles and the structure of Rill's philosophy.",
+      "purpose": "Source of the goal-first agent operating model, task playbooks, worker rules, principle skills, helpers, and agent roles.",
       "source": {
-        "url": "https://github.com/cursor/plugins/tree/main/pstack",
-        "revision": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
-        "retrieved": "2026-12-07"
+        "url": "https://github.com/cursor/plugins/tree/ec2ee9f09a3165bd40808da23ae20ac6290fdc15/pstack",
+        "revision": "ec2ee9f09a3165bd40808da23ae20ac6290fdc15",
+        "retrieved": "2026-12-10"
       },
       "license": {
         "spdx": "MIT",
-        "notice": "skills/rill/references/principles.md retains the upstream notice"
+        "notice": "The imported skills and agent role files retain the upstream MIT license notice."
       },
       "integration": [
-        "skills/rill/SKILL.md",
-        "skills/rill/references/principles.md"
+        "skills/poteto-mode/SKILL.md",
+        "skills/poteto-mode/LICENSE",
+        "agents/*.md",
+        "skills/architect/SKILL.md",
+        "skills/arena/SKILL.md",
+        "skills/automate-me/SKILL.md",
+        "skills/benchmark-checklist/SKILL.md",
+        "skills/blast-radius/SKILL.md",
+        "skills/correct/SKILL.md",
+        "skills/figure-it-out/SKILL.md",
+        "skills/how/SKILL.md",
+        "skills/in-your-own-words/SKILL.md",
+        "skills/interrogate/SKILL.md",
+        "skills/ketchup/SKILL.md",
+        "skills/no-comments/SKILL.md",
+        "skills/no-prose/SKILL.md",
+        "skills/poteto-help/SKILL.md",
+        "skills/principle-attack-the-premise/SKILL.md",
+        "skills/principle-boundary-discipline/SKILL.md",
+        "skills/principle-build-the-lever/SKILL.md",
+        "skills/principle-encode-lessons-in-structure/SKILL.md",
+        "skills/principle-exhaust-the-design-space/SKILL.md",
+        "skills/principle-experience-first/SKILL.md",
+        "skills/principle-explain-the-number/SKILL.md",
+        "skills/principle-fix-root-causes/SKILL.md",
+        "skills/principle-foundational-thinking/SKILL.md",
+        "skills/principle-guard-the-context-window/SKILL.md",
+        "skills/principle-laziness-protocol/SKILL.md",
+        "skills/principle-make-operations-idempotent/SKILL.md",
+        "skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md",
+        "skills/principle-minimize-reader-load/SKILL.md",
+        "skills/principle-model-the-domain/SKILL.md",
+        "skills/principle-never-block-on-the-human/SKILL.md",
+        "skills/principle-outcome-oriented-execution/SKILL.md",
+        "skills/principle-prove-it-works/SKILL.md",
+        "skills/principle-redesign-from-first-principles/SKILL.md",
+        "skills/principle-separate-before-serializing-shared-state/SKILL.md",
+        "skills/principle-sequence-verifiable-units/SKILL.md",
+        "skills/principle-subtract-before-you-add/SKILL.md",
+        "skills/principle-test-behavior-not-implementation/SKILL.md",
+        "skills/principle-type-system-discipline/SKILL.md",
+        "skills/recall/SKILL.md",
+        "skills/reflect/SKILL.md",
+        "skills/reframe/SKILL.md",
+        "skills/sharpen/SKILL.md",
+        "skills/show-me-your-work/SKILL.md",
+        "skills/swarm/SKILL.md",
+        "skills/tdd/SKILL.md",
+        "skills/technical-writing/SKILL.md",
+        "skills/unslop/SKILL.md",
+        "skills/why/SKILL.md"
       ],
-      "version_source": "Pinned revision in README.md and skills/rill/references/principles.md",
-      "follow_up": "Review upstream pstack before moving the pin; the coverage table and the README must move with it."
-    },
-    {
-      "id": "superpowers-brainstorming",
-      "name": "superpowers brainstorming",
-      "category": "idea",
-      "relation": "adapted",
-      "status": "active",
-      "purpose": "Basis for the brainstorming skill's question-driven design dialogue.",
-      "source": {
-        "url": "https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/brainstorming/SKILL.md",
-        "revision": "22f0b463e7a5e579904dd6211a520321035526f7",
-        "retrieved": "2026-12-07"
-      },
-      "license": {
-        "spdx": "MIT",
-        "notice": "skills/brainstorming/SKILL.md retains the upstream notice"
-      },
-      "integration": [
-        "skills/brainstorming/SKILL.md"
-      ],
-      "version_source": "Revision pinned in the source URL",
-      "follow_up": "Re-read upstream only when the skill changes materially; do not track upstream edits as requirements."
-    },
-    {
-      "id": "grilling",
-      "name": "mattpocock/skills grilling",
-      "category": "idea",
-      "relation": "adapted",
-      "status": "active",
-      "purpose": "Basis for the grilling skill's adversarial plan review.",
-      "source": {
-        "url": "https://github.com/mattpocock/skills/blob/58af1d77d729302e277e034758973e42561a63f8/skills/productivity/grilling/SKILL.md",
-        "revision": "58af1d77d729302e277e034758973e42561a63f8",
-        "retrieved": "2026-12-07"
-      },
-      "license": {
-        "spdx": "MIT",
-        "notice": "skills/grilling/SKILL.md retains the upstream notice"
-      },
-      "integration": [
-        "skills/grilling/SKILL.md"
-      ],
-      "version_source": "Revision pinned in the source URL",
-      "follow_up": "Re-read upstream only when the skill changes materially."
+      "version_source": "Pinned revision in this register",
+      "follow_up": "Review the pinned upstream revision before changing adapted skill behavior."
     },
     {
       "id": "ajv",
@@ -126,7 +131,7 @@
         "notice": "The specification is referenced, not redistributed; its terms were not verified."
       },
       "integration": [
-        "evals/workflow-routing.schema.json",
+        "evals/scenarios.schema.json",
         "skills/rill-heritage/references/register.schema.json"
       ],
       "version_source": "$schema URI in each schema file",
@@ -197,89 +202,25 @@
       "follow_up": "Recheck the entry format when the agent catalog changes."
     },
     {
-      "id": "eta",
-      "name": "Eta",
-      "category": "tool",
-      "relation": "direct",
-      "status": "active",
-      "purpose": "Renders the README template from validated repository metadata and package manifests.",
-      "source": {
-        "url": "https://github.com/bgub/eta",
-        "revision": "f1119dee575a28bc52a181d274cfe0e9e4a5f878",
-        "retrieved": "2026-12-07"
-      },
-      "license": {
-        "spdx": "MIT"
-      },
-      "integration": [
-        "packages/rill-compiler/src/templates/*"
-      ],
-      "version_source": "packages/rill-compiler/package.json dependencies and its bun.lock",
-      "follow_up": "Upgrade with the compiler package's lockfile, then run bun test, bun run check, and bun run readme:build."
-    },
-    {
       "id": "readme-md-generator",
       "name": "readme-md-generator",
       "category": "tool",
       "relation": "inspired",
       "status": "active",
-      "purpose": "Inspired the use of a data-driven EJS-compatible README template; its CLI is not used.",
+      "purpose": "Inspired the use of a data-driven README generator; its CLI is not used.",
       "source": {
         "url": "https://github.com/kefranabg/readme-md-generator",
         "revision": "f0370c8efe602bfc1e1334ea556214de4c1b0f04",
-        "retrieved": "2026-12-07",
-        "note": "The project's latest upstream commit is from 2019; Rill adopts only the template/data-source idea and uses Eta."
+        "retrieved": "2026-12-07"
       },
       "license": {
         "spdx": "MIT"
       },
       "integration": [
-        "packages/rill-compiler/src/templates/*"
+        "packages/rill-compiler/src/compile.ts"
       ],
       "version_source": "Pinned source revision",
-      "follow_up": "Do not depend on or install its CLI; retain its inspiration attribution while the data-driven template approach remains."
-    },
-    {
-      "id": "stripe-openapi",
-      "name": "stripe-openapi",
-      "category": "standard",
-      "relation": "direct",
-      "status": "active",
-      "purpose": "Canonical OpenAPI contract for API/SDK design, versioning, and compatibility; reference for resource/error conventions, typed request/response, explicit version negotiation, additive compatibility, idempotency, deprecation/migration, generated SDK/CLI/docs.",
-      "source": {
-        "url": "https://github.com/stripe/openapi",
-        "revision": "v2603",
-        "retrieved": "2026-12-07"
-      },
-      "license": {
-        "spdx": "MIT"
-      },
-      "integration": [
-        "skills/rill/references/contracts.md"
-      ],
-      "version_source": "GitHub release tag v2603",
-      "follow_up": "Review upstream releases before moving the pin; ensure OpenAPI schema changes are validated against contracts.md principles; future compiler tooling will integrate here."
-    },
-    {
-      "id": "stripe-cli",
-      "name": "stripe-cli",
-      "category": "tool",
-      "relation": "direct",
-      "status": "active",
-      "purpose": "Reference for CLI UX, command structure, release automation with goreleaser, npm publishing; demonstrates reproducible releases and generated CLI from OpenAPI.",
-      "source": {
-        "url": "https://github.com/stripe/stripe-cli",
-        "revision": "v1.56.0",
-        "retrieved": "2026-12-07"
-      },
-      "license": {
-        "spdx": "Apache-2.0"
-      },
-      "integration": [
-        "skills/rill/references/contracts.md"
-      ],
-      "version_source": "GitHub release tag v1.56.0",
-      "follow_up": "Review upstream releases before moving the pin; track goreleaser and npm publishing patterns for reproducible releases; future CLI tooling and release workflow will integrate here."
+      "follow_up": "Do not depend on or install its CLI; retain its inspiration attribution while the data-driven rendering approach remains."
     },
     {
       "id": "oasdiff",
@@ -297,7 +238,6 @@
         "spdx": "Apache-2.0"
       },
       "integration": [
-        "skills/rill/references/contracts.md",
         "packages/rill-compiler/src/quality/contracts.ts"
       ],
       "version_source": "GitHub release tag v1.42.0",
@@ -344,7 +284,7 @@
         "notice": "Referenced as a design direction only; no source is redistributed."
       },
       "integration": [
-        "packages/rill-compiler/src/templates/*",
+        "packages/rill-compiler/src/compile.ts",
         "rill-compiler.json"
       ],
       "version_source": "Pinned source revision",
@@ -367,7 +307,7 @@
         "notice": "Referenced as a document-shape standard only; the tool is not redistributed with Rill."
       },
       "integration": [
-        "packages/rill-compiler/src/templates/*"
+        "packages/rill-compiler/src/compile.ts"
       ],
       "version_source": "Pinned source revision",
       "follow_up": "Re-read upstream only when the compiler's manual structure changes materially."
@@ -439,7 +379,7 @@
       },
       "integration": [
         "packages/rill-compiler/src/badges.ts",
-        "skills/rill-deliver/references/portal.md",
+        "skills/rill-portal/SKILL.md",
         "rill-compiler.json",
         "packages/rill-compiler/rill-compiler.json"
       ],

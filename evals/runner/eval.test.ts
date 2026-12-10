@@ -16,6 +16,7 @@ import {
   readStructured,
   parseStream,
   pluginNamespace,
+  readPlaybookFiles,
   readSkillFiles,
   sandboxFiles,
   touchedFiles,
@@ -40,7 +41,7 @@ function makeRun(overrides: Partial<RunRecord> = {}): RunRecord {
     touchedFiles: [],
     consultedSkills: [],
     readSkillFiles: [],
-    availableSkills: ["rill-quick-change"],
+    availableSkills: ["rill"],
     costUsd: 0,
     inputTokens: 0,
     outputTokens: 0,
@@ -292,10 +293,32 @@ describe("command assertions", () => {
 });
 
 describe("routing assertions", () => {
+  test("playbook_read requires a successful Read from the plugin under test", () => {
+    const assertion = makeAssertion({ kind: "playbook_read", playbook: "feature" });
+    const path = "skills/poteto-mode/playbooks/feature.md";
+    const mode = { id: "mode", name: "Skill", input: { skill: "poteto-mode" } };
+    const read = { id: "read", name: "Read", input: { file_path: `/plugin/${path}` } };
+    const other = { ...read, id: "other", input: { file_path: `/other/${path}` } };
+    const toolUses = [mode, read, other];
+    const result = { type: "tool_result", tool_use_id: read.id };
+    const event = { type: "user", message: { content: [
+      { type: "tool_result", tool_use_id: mode.id },
+      { type: "tool_result", tool_use_id: other.id },
+      { ...result, is_error: true },
+    ] } };
+    const evaluate = (results: typeof event[]) => evaluateAssertion(assertion, makeRun({
+      toolUses,
+      readPlaybookFiles: readPlaybookFiles(results, toolUses, "/plugin"),
+    })).ok;
+    expect(evaluate([])).toBe(false);
+    expect(evaluate([event])).toBe(false);
+    expect(evaluate([{ ...event, message: { content: [{ ...result, is_error: false }] } }])).toBe(true);
+  });
+
   test("skill_not_consulted_any fails when one of them was used", () => {
-    const run = makeRun({ consultedSkills: ["rill-implement"] });
+    const run = makeRun({ consultedSkills: ["tdd"] });
     const outcome = evaluateAssertion(
-      makeAssertion({ kind: "skill_not_consulted_any", skills: ["rill-implement", "rill-specify"] }),
+      makeAssertion({ kind: "skill_not_consulted_any", skills: ["tdd", "architect"] }),
       run,
     );
     expect(outcome.ok).toBe(false);
@@ -363,7 +386,7 @@ describe("arm filtering", () => {
       makeAssertion({
         id: "with-only",
         kind: "skill_not_consulted_any",
-        skills: ["rill-quick-change"],
+        skills: ["rill"],
         applies_to: ["with-skills"],
       }),
     ];
@@ -391,7 +414,7 @@ describe("transcript parsing", () => {
         type: "assistant",
         message: {
           content: [
-            { type: "tool_use", name: "Skill", input: { skill: "rill-framework:rill-plan" } },
+            { type: "tool_use", name: "Skill", input: { skill: "rill-framework:poteto-mode" } },
             { type: "tool_use", name: "Bash", input: { command: "bun test" } },
           ],
         },
@@ -399,20 +422,20 @@ describe("transcript parsing", () => {
     );
     const uses = collectToolUses(events);
     expect(uses).toHaveLength(2);
-    expect(consultedSkills(uses)).toEqual(["rill-plan"]);
+    expect(consultedSkills(uses)).toEqual(["poteto-mode"]);
   });
 
   test("listing a skill file in a command does not count as consulting it", () => {
-    const uses = [{ name: "Bash", input: { command: "ls skills/rill-validate/SKILL.md" } }];
+    const uses = [{ name: "Bash", input: { command: "ls skills/no-comments/SKILL.md" } }];
     expect(consultedSkills(uses)).toEqual([]);
     expect(readSkillFiles(uses)).toEqual([]);
   });
 
   test("reading a skill file counts as consulting it", () => {
     const uses = [
-      { name: "Read", input: { file_path: "/tmp/plugin/skills/rill-validate/SKILL.md" } },
+      { name: "Read", input: { file_path: "/tmp/plugin/skills/no-comments/SKILL.md" } },
     ];
-    expect(consultedSkills(uses)).toEqual(["rill-validate"]);
+    expect(consultedSkills(uses)).toEqual(["no-comments"]);
   });
 
   test("a host-bundled skill that Rill does not ship is not a Rill consultation", () => {
@@ -428,14 +451,14 @@ describe("transcript parsing", () => {
 describe("contamination", () => {
   test("a skill path inside the plugin under test is clean", () => {
     const uses = [
-      { name: "Read", input: { file_path: "/tmp/plugin/skills/rill-validate/SKILL.md" } },
+      { name: "Read", input: { file_path: "/tmp/plugin/skills/no-comments/SKILL.md" } },
     ];
     expect(detectContamination(uses, "/tmp/plugin", "/tmp/sandbox")).toEqual([]);
   });
 
   test("a skill path in another copy of the plugin is contamination", () => {
     const uses = [
-      { name: "Read", input: { file_path: "/workspace/other-copy/skills/rill-validate/SKILL.md" } },
+      { name: "Read", input: { file_path: "/workspace/other-copy/skills/no-comments/SKILL.md" } },
     ];
     const evidence = detectContamination(uses, "/tmp/plugin", "/tmp/sandbox");
     expect(evidence).toHaveLength(1);
@@ -443,7 +466,7 @@ describe("contamination", () => {
 
   test("a directory listing of another copy is contamination", () => {
     const uses = [
-      { name: "Bash", input: { command: "ls -R /workspace/other-copy/skills/rill-validate" } },
+      { name: "Bash", input: { command: "ls -R /workspace/other-copy/skills/no-comments" } },
     ];
     expect(detectContamination(uses, "/tmp/plugin", "/tmp/sandbox")).toHaveLength(1);
   });
@@ -457,7 +480,7 @@ describe("contamination", () => {
 
   test("the control arm has no legitimate skill root, so any skill path is contamination", () => {
     const uses = [
-      { name: "Bash", input: { command: "cat /workspace/rill-framework/skills/rill-validate/SKILL.md" } },
+      { name: "Bash", input: { command: "cat /workspace/rill-framework/skills/no-comments/SKILL.md" } },
     ];
     expect(detectContamination(uses, undefined, "/tmp/sandbox")).toHaveLength(1);
     expect(
@@ -477,39 +500,39 @@ describe("contamination", () => {
 
 describe("arm contract", () => {
   test("the with-skills arm must offer the Rill skills", () => {
-    expect(armViolation("with-skills", [], [], "rill-quick-change")).toContain("no Rill skill");
+    expect(armViolation("with-skills", [], [], "rill")).toContain("no Rill skill");
     expect(
-      armViolation("with-skills", ["rill-quick-change"], ["rill-quick-change"], "rill-quick-change"),
+      armViolation("with-skills", ["rill"], ["rill"], "rill"),
     ).toBeUndefined();
   });
 
   test("the with-skills arm must offer the skill the scenario names", () => {
-    const violation = armViolation("with-skills", ["rill-deliver"], [], "rill-quick-change");
+    const violation = armViolation("with-skills", ["rill-deliver"], [], "rill");
     expect(violation).toContain("was not offered");
   });
 
   test("the with-skills arm must consult the skill the scenario names", () => {
     const violation = armViolation(
       "with-skills",
-      ["rill-quick-change"],
+      ["rill"],
       [],
-      "rill-quick-change",
+      "rill",
     );
     expect(violation).toContain("not consulted");
   });
 
   test("the without-skills arm must offer none of them", () => {
-    expect(armViolation("without-skills", ["rill-quick-change"], [])).toContain("without-skills arm");
+    expect(armViolation("without-skills", ["rill"], [])).toContain("without-skills arm");
     expect(armViolation("without-skills", [], [])).toBeUndefined();
   });
 
   test("the control arm must not consult a Rill skill", () => {
-    expect(armViolation("without-skills", [], ["rill-validate"])).toContain("control arm");
+    expect(armViolation("without-skills", [], ["no-comments"])).toContain("control arm");
   });
 
   test("the uninvoked arm may consult a skill without breaking the contract", () => {
     expect(
-      armViolation("with-skills-uninvoked", ["rill-quick-change"], ["rill-quick-change"]),
+      armViolation("with-skills-uninvoked", ["rill"], ["rill"]),
     ).toBeUndefined();
     expect(armViolation("with-skills-uninvoked", [], [])).toContain("no Rill skill");
   });
@@ -539,7 +562,7 @@ describe("plugin namespace", () => {
   const init = {
     type: "system",
     subtype: "init",
-    skills: ["rill-framework:rill-validate", "rill-framework:rill-deliver", "deep-research"],
+    skills: ["rill-framework:no-comments", "rill-framework:rill-deliver", "deep-research"],
     plugins: [
       { name: "rill-framework", path: "/tmp/rill-eval-plugin-x/rill-framework" },
       { name: "cc-plugin-privacy", path: "builtin" },
@@ -552,7 +575,7 @@ describe("plugin namespace", () => {
 
   test("the offered skills follow the namespace the host reported", () => {
     expect(offeredSkills(init, "/tmp/rill-eval-plugin-x/rill-framework")).toEqual([
-      "rill-validate",
+      "no-comments",
       "rill-deliver",
     ]);
   });
@@ -567,23 +590,23 @@ describe("plugin namespace", () => {
     const renamed = {
       type: "system",
       subtype: "init",
-      skills: ["rill-copy:rill-validate"],
+      skills: ["rill-copy:no-comments"],
       plugins: [{ name: "rill-copy", path: "/tmp/rill-eval-plugin-y/rill-copy" }],
     };
-    expect(offeredSkills(renamed, "/tmp/rill-eval-plugin-y/rill-copy")).toEqual(["rill-validate"]);
+    expect(offeredSkills(renamed, "/tmp/rill-eval-plugin-y/rill-copy")).toEqual(["no-comments"]);
   });
 });
 
 describe("prompt composition", () => {
   test("the with-skills arm names the skill the scenario applies", () => {
-    const prompt = composePrompt("with-skills", "Fix the typo.", "rill-quick-change");
-    expect(prompt).toContain("rill-quick-change");
+    const prompt = composePrompt("with-skills", "Fix the typo.", "rill");
+    expect(prompt).toContain("rill");
     expect(prompt).toContain("Fix the typo.");
   });
 
   test("the other arms receive the task text unchanged", () => {
-    expect(composePrompt("without-skills", "Fix the typo.", "rill-quick-change")).toBe("Fix the typo.");
-    expect(composePrompt("with-skills-uninvoked", "Fix the typo.", "rill-quick-change")).toBe(
+    expect(composePrompt("without-skills", "Fix the typo.", "rill")).toBe("Fix the typo.");
+    expect(composePrompt("with-skills-uninvoked", "Fix the typo.", "rill")).toBe(
       "Fix the typo.",
     );
   });
@@ -681,7 +704,7 @@ describe("report rendering", () => {
           duration_ms: 500,
           invalid: false,
           contaminated: false,
-          consulted_skills: ["rill-validate"],
+          consulted_skills: ["no-comments"],
           assertions: [{ id: "a", ok: true, detail: "ok" }],
         },
         {
@@ -700,7 +723,7 @@ describe("report rendering", () => {
       ],
     });
     expect(text).toContain("| case | with-skills | 1 | 1 | 0 | 0 |");
-    expect(text).toContain("rill-validate");
+    expect(text).toContain("no-comments");
     expect(text).toContain("| case | without-skills | 1 | 0 | 1 | 0 |");
   });
 
@@ -715,7 +738,7 @@ describe("report rendering", () => {
       duration_ms: 500,
       invalid: false,
       contaminated: false,
-      consulted_skills: ["rill-validate"],
+      consulted_skills: ["no-comments"],
       assertions: [{ id: "a", ok: true, detail: "ok" }],
     });
     const text = render({
@@ -737,7 +760,7 @@ describe("report rendering", () => {
       },
       runs: [run(1, 0.2), run(2, 0.3)],
     });
-    expect(text).toContain("| case | with-skills | rill-validate |");
+    expect(text).toContain("| case | with-skills | no-comments |");
     expect(text).toContain("$0.2-$0.3");
   });
 });

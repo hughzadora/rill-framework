@@ -1,30 +1,3 @@
-/**
- * Deliberate defects prove the properties can fail.
- *
- * Issue #55 requires a reproducible counterexample from a deliberate defect
- * for each property: a property that passes on broken code proves nothing.
- *
- * The method is a paired implementation. Each property in `predicates.ts` is
- * a function of the implementation it takes, and this file runs the same
- * predicate twice — once against the real module (where it must hold) and
- * once against a deliberately broken local implementation written out in
- * full (where it must be rejected). The defect is visible rather than
- * patched onto the live module, and the same assertion logic and generators
- * cover both cases, so a defect that slips through is a signal about the
- * predicate rather than a difference in test data.
- *
- * Why no `mock.module` on the real module: probed, and it does not serve
- * this purpose in this runner. A module mock's factory is evaluated once, a
- * second `mock.module` of the same module merges into the earlier record
- * rather than replacing it (a `touchesRelease` mock then makes a later
- * property return vacuously), `mock.restore()` does not reset it, and
- * different specifier spellings for one file share a single registry. Each
- * attempt to route around that produced a test that hung or passed for the
- * wrong reason, so the paired-implementation form is the honest one.
- *
- * Every run is seeded, so the counterexample reported here reproduces with
- * the seed Bun prints on failure.
- */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import {
@@ -34,14 +7,12 @@ import {
   formatSemVer,
   touchesRelease as realTouchesRelease,
 } from "../../scripts/release/version";
-import { compileDocsIndex, compileReadme } from "../../packages/rill-compiler/src/compile";
+import { compileReadme } from "../../packages/rill-compiler/src/compile";
 import {
   allocationSucceeds,
   breakingIsBreaking,
   breakingReleasedCommits,
   commit,
-  documents,
-  documentsCompleteAndOrdered,
   deterministic,
   kindMatchesBump,
   noReleaseNoAllocate,
@@ -68,7 +39,6 @@ import {
   type TouchesRelease,
 } from "./predicates";
 
-/** Run a seeded property and return the counterexample message, if any. */
 function counterexample(check: () => void): string | undefined {
   try {
     check();
@@ -79,24 +49,14 @@ function counterexample(check: () => void): string | undefined {
 }
 
 function rejects(message: string | undefined, what: string): void {
-  // The message is printed as part of the assertion: if it is not a
-  // counterexample, the reason the property accepted the defect matters more
-  // than a generic failed-to-contain response.
   expect(message !== undefined && message.includes("Counterexample"), `${what}: ${String(message)}`).toBe(true);
 }
 
-/* ------------------------------------------------------------------ *
- * The deliberate defects: complete local implementations with one thing
- * broken, written out so a reader can see exactly what was injected.
- * ------------------------------------------------------------------ */
-
-/** Never allocates — the vacuity trap the positive property exists to catch. */
 const allocateAlwaysRefusing: Allocate = (previous) => ({
   ok: false,
   reason: `deliberate defect: refuse to allocate over ${previous}`,
 });
 
-/** Allocates the previous version unchanged — the re-publish failure. */
 const allocateReusingPrevious: Allocate = (previous: string): ReturnType<Allocate> => ({
   ok: true,
   version: previous,
@@ -105,7 +65,6 @@ const allocateReusingPrevious: Allocate = (previous: string): ReturnType<Allocat
   reason: "deliberate defect: reuse the previous version",
 });
 
-/** Bumps PATCH by one but labels the release `major`. */
 const allocateMislabelled: Allocate = (previous: string): ReturnType<Allocate> => {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(previous)!;
   return {
@@ -117,7 +76,6 @@ const allocateMislabelled: Allocate = (previous: string): ReturnType<Allocate> =
   };
 };
 
-/** Allocates unconditionally, even when no released path changed. */
 const allocateAlwaysReleasing: Allocate = (previous: string): ReturnType<Allocate> => {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(previous)!;
   return {
@@ -129,44 +87,27 @@ const allocateAlwaysReleasing: Allocate = (previous: string): ReturnType<Allocat
   };
 };
 
-/** Reports every path as released. */
 const touchesReleaseAlwaysTrue: TouchesRelease = () => true;
 
-/** Classifies every range as routine. */
 const classifyAlwaysRoutine: Classify = () => "routine";
 
-/** Classifies every range as breaking. */
 const classifyAlwaysBreaking: Classify = () => "breaking";
 
-/** Formats without the PATCH component. */
 const formatDroppingPatch: FormatSemVer = (parts) => versionOf(parts.major, parts.minor, 0).split(".").slice(0, 2).join(".");
 
-/** Compares formatted strings, not components. */
 const compareByString: CompareSemVer = (a, b) => {
   const left = formatSemVer(a);
   const right = formatSemVer(b);
   return left < right ? -1 : left > right ? 1 : 0;
 };
 
-/** Appends a per-call counter, so two renders of one input differ. */
 const renderWithPerCallValue: typeof compileReadme = (() => {
   let calls = 0;
   return (input, facts) => `${compileReadme(input, facts)}\n<!-- render number ${++calls} -->`;
 })();
 
-/** Appends literal placeholders, as a missing context key would leave. */
 const renderDroppingContext: typeof compileReadme = (input, facts) =>
   `${compileReadme(input, facts)}\n{name} {version} {maturity}`;
-
-/** Drops the last declared document from the index. */
-const docsIndexDroppingLast: typeof compileDocsIndex = (header, declared) =>
-  compileDocsIndex(header, declared.slice(0, -1));
-
-/* ------------------------------------------------------------------ *
- * Each predicate must reject its defect. The final test confirms that the
- * same predicates accept the real implementation, so a predicate that
- * rejected everything could not pass the defect tests vacuously.
- * ------------------------------------------------------------------ */
 
 describe("each property rejects its deliberate defect", () => {
   test("the positive allocation property rejects an allocator that always refuses", () => {
@@ -278,19 +219,7 @@ describe("each property rejects its deliberate defect", () => {
     );
   });
 
-  test("the docs-index property rejects a renderer that drops a document", () => {
-    rejects(
-      counterexample(() =>
-        fc.assert(fc.property(documents(), documentsCompleteAndOrdered(docsIndexDroppingLast)), { numRuns: 50, seed: 31 }),
-      ),
-      "compileDocsIndex dropped a declared document",
-    );
-  });
-
   test("every predicate still accepts the real implementation", () => {
-    // The counterpart assertion: a predicate that rejected everything would
-    // also pass the defect tests above vacuously. Each predicate is asserted
-    // here against the real module, where it must hold.
     fc.assert(fc.property(version(), allocationSucceeds(realAllocate)), { numRuns: 100 });
     fc.assert(fc.property(version(), strictlyGreater(realAllocate)), { numRuns: 100 });
     fc.assert(fc.property(version(), kindMatchesBump(realAllocate)), { numRuns: 100 });
@@ -310,6 +239,5 @@ describe("each property rejects its deliberate defect", () => {
     );
     fc.assert(fc.property(webInput(), deterministic(compileReadme)), { numRuns: 20 });
     fc.assert(fc.property(webInput(), substitutesPlaceholders(compileReadme)), { numRuns: 60 });
-    fc.assert(fc.property(documents(), documentsCompleteAndOrdered(compileDocsIndex)), { numRuns: 100 });
   });
 });

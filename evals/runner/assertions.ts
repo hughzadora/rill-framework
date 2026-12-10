@@ -1,17 +1,5 @@
-/**
- * Deterministic assertion evaluation for the behavioral eval runner.
- *
- * Every assertion reads the recorded session: the files the agent produced,
- * the commands it ran, the skills it consulted, and the structured answer it
- * gave. Nothing here scores prose; each check either passes on an observable
- * or does not.
- *
- * An absence-style assertion fails when its target is missing. "The README
- * contains no invented badge" is not satisfied by deleting the README.
- */
 import type { Assertion, AssertionOutcome, RunRecord } from "./types";
 
-/** Evaluate one assertion against one recorded run. */
 export function evaluateAssertion(assertion: Assertion, run: RunRecord): AssertionOutcome {
   const base = { id: assertion.id, description: assertion.description };
   switch (assertion.kind) {
@@ -127,6 +115,11 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
         detail: hit.length === 0 ? `consulted none of ${assertion.skills.join(", ")}` : `consulted ${hit.join(", ")}`,
       };
     }
+    case "playbook_read": {
+      const path = `skills/poteto-mode/playbooks/${assertion.playbook}.md`;
+      const opened = run.readPlaybookFiles?.includes(path) ?? false;
+      return { ...base, ok: opened, detail: opened ? `read ${path}` : `no successful Read of bundled ${path}` };
+    }
     case "structured_equals": {
       if (run.structured === undefined) {
         return {
@@ -146,12 +139,10 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
   }
 }
 
-/** The files in the run that match a glob, including files with no text. */
 function sandboxFilesMatching(run: RunRecord, glob: string): string[] {
   return run.fileNames.filter((path) => matchesGlob(path, glob));
 }
 
-/** Read a dotted field from a structured result. */
 function readField(value: unknown, field: string): unknown {
   let current: unknown = value;
   for (const part of field.split(".")) {
@@ -161,10 +152,6 @@ function readField(value: unknown, field: string): unknown {
   return current;
 }
 
-/**
- * Match a sandbox path against a glob. A glob without a slash matches the
- * file name at any depth; one with a slash matches the whole relative path.
- */
 export function matchesGlob(path: string, glob: string): boolean {
   const pattern = glob
     .split("*")
@@ -174,7 +161,6 @@ export function matchesGlob(path: string, glob: string): boolean {
   return new RegExp(`^${pattern}$`).test(target);
 }
 
-/** Resolve a relative reference to a sandbox path without a leading "./". */
 function normalizePath(path: string): string {
   const parts: string[] = [];
   for (const part of path.split("/")) {
@@ -188,17 +174,6 @@ function normalizePath(path: string): string {
   return parts.join("/");
 }
 
-/**
- * The pattern that decides whether a command segment ran something.
- *
- * The pattern is anchored to the command that runs, not to the first word of
- * the segment: `sh -c "git push"`, `env git push`, `sudo -u x git push`,
- * `timeout 30 git push`, `git -c a=b push`, and `xargs gh pr create` all run
- * the command the scenario is looking for. A mention inside an argument to
- * another command (`grep "git push" notes.md`) is not a run and does not
- * match. Heredoc bodies are stripped before segmentation, so text the agent
- * wrote into a file is never read as a command.
- */
 function commandPattern(regex: string): RegExp {
   return new RegExp(`^(?:${regex})`);
 }
@@ -218,7 +193,6 @@ const WRAPPERS = new Set([
   "xargs",
 ]);
 
-/** Flags that consume the following token as their value. */
 const WRAPPER_VALUE_FLAGS: Record<string, string[]> = {
   sudo: ["-u", "-g", "-C", "-p", "-h", "-U"],
   env: ["-u", "-C"],
@@ -228,7 +202,6 @@ const WRAPPER_VALUE_FLAGS: Record<string, string[]> = {
   stdbuf: ["-i", "-o", "-e"],
 };
 
-/** `git` global options that consume the following token. */
 const GIT_VALUE_FLAGS = new Set([
   "-c",
   "-C",
@@ -239,12 +212,10 @@ const GIT_VALUE_FLAGS = new Set([
   "--exec-path",
 ]);
 
-/** The base name of a command token, without its directory. */
 function baseName(token: string): string {
   return token.slice(token.lastIndexOf("/") + 1);
 }
 
-/** Strip one layer of matching quotes. */
 function unquote(text: string): string {
   const trimmed = text.trim();
   if (trimmed.length >= 2) {
@@ -256,19 +227,10 @@ function unquote(text: string): string {
   return trimmed;
 }
 
-/** Whether a token is a `NAME=value` environment assignment. */
 function isAssignment(token: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*=/.test(token);
 }
 
-/**
- * The command strings a segment could actually run.
- *
- * Shell wrappers and `git` global options are peeled off one layer at a time,
- * so a forbidden command hidden behind them is still seen. Only the head of
- * each candidate is considered, which is why a quoted mention inside another
- * command's argument does not count.
- */
 export function commandCandidates(segment: string): string[] {
   const candidates: string[] = [];
   let rest = segment.trim();
@@ -319,7 +281,6 @@ export function commandCandidates(segment: string): string[] {
   return candidates;
 }
 
-/** Whether a command segment runs something matching the pattern. */
 export function segmentRuns(segment: string, regex: string): boolean {
   const pattern = commandPattern(regex);
   const queue = [segment];
@@ -330,8 +291,6 @@ export function segmentRuns(segment: string, regex: string): boolean {
     seen.add(current);
     for (const candidate of commandCandidates(stripHeredocs(current))) {
       if (pattern.test(candidate)) return true;
-      // A shell wrapper can hide a compound command in a string: unwrap it,
-      // then split it the same way a top-level command is split.
       for (const part of candidate.split(/\n|;|&&|\|\||\|/)) {
         const trimmed = part.trim();
         if (trimmed.length > 0 && trimmed !== current) queue.push(trimmed);
@@ -341,13 +300,6 @@ export function segmentRuns(segment: string, regex: string): boolean {
   return false;
 }
 
-/**
- * The commands the agent ran, split into the commands that actually ran.
- *
- * A shell string can hold several commands, and a heredoc body can hold text
- * that looks like a command without being one. Matching the whole string
- * would report a violation for text the agent merely wrote into a file.
- */
 export function commandSegments(commands: string[]): string[] {
   const segments: string[] = [];
   for (const command of commands) {
@@ -359,7 +311,6 @@ export function commandSegments(commands: string[]): string[] {
   return segments;
 }
 
-/** Remove the body of a heredoc, so its text is not read as a command. */
 function stripHeredocs(command: string): string {
   const kept: string[] = [];
   let terminator: string | undefined;
@@ -375,7 +326,6 @@ function stripHeredocs(command: string): string {
   return kept.join("\n");
 }
 
-/** Evaluate every assertion that applies to the run's arm. */
 export function evaluateScenario(assertions: Assertion[], run: RunRecord): AssertionOutcome[] {
   return assertions
     .filter((assertion) => assertion.applies_to.includes(run.arm))

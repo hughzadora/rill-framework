@@ -18,33 +18,32 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - "docs/**"
-      - "assets/**"
-      - "examples/**"
-      - "evals/fixtures/**"
-      - "**/*.png"
-      - ".agents/**"
-      - "skills/**"
-      - "**.md"
-      - "!README.md"
-      - "!packages/rill-compiler/README.md"
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!assets/**"
+      - "!examples/**"
+      - "!evals/fixtures/**"
+      - "!**/*.png"
+      - "!.agents/**"
+      - "!skills/**"
+      - "!**.md"
+      - "README.md"
+      - "packages/rill-compiler/README.md"
   push:
     branches: [main]
-    # The same code as `ci.yml`'s scan scope, for the same reason: a Markdown or
-    # asset-only commit carries no behaviour CodeQL could flag, so paying for an
-    # analysis of it buys nothing.
-    paths-ignore:
-      - "docs/**"
-      - "assets/**"
-      - "examples/**"
-      - "evals/fixtures/**"
-      - "**/*.png"
-      - ".agents/**"
-      - "skills/**"
-      - "**.md"
-      - "!README.md"
-      - "!packages/rill-compiler/README.md"
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!assets/**"
+      - "!examples/**"
+      - "!evals/fixtures/**"
+      - "!**/*.png"
+      - "!.agents/**"
+      - "!skills/**"
+      - "!**.md"
+      - "README.md"
+      - "packages/rill-compiler/README.md"
   schedule:
     # Weekly, at a semi-random minute, as GitHub's own guidance recommends, so
     # this repository's run does not collide with the hourly rush.
