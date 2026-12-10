@@ -2,8 +2,8 @@
   "schema_version": 2,
   "identity": {
     "name": "Rill Framework",
-    "tagline": "Goal-first engineering skills for coding agents.",
-    "description": "Rill packages Poteto Mode for coding agents and ships a compiler that generates a canonical README from project data.",
+    "tagline": "Owner-policy-driven engineering for coding agents.",
+    "description": "Rill is an engineering framework that applies [Rill Owner Policy](skills/rill/references/owner-policy.md) before the Poteto operating kernel routes work. The Owner sets direction and risk boundaries; agents execute through their host’s native tools. Consumer projects run independently of Rill and of any specific agent host.",
     "repository": "hughzadora/rill-framework",
     "badges": [
       {
@@ -53,9 +53,9 @@
     ]
   },
   "sections": {
-    "features": "Poteto provides playbooks for investigation, implementation, verification, and delivery. Rill adds clean-slate migrations, upstream attribution, and GitHub delivery and release guidance.",
-    "getting-started": "Install the complete plugin bundle. The first pair of commands is for Claude Code and the second is for OMP. Codex can read the [plugin catalog](.agents/plugins/marketplace.json).",
-    "usage": "Invoke [`rill`](skills/rill/SKILL.md) with your goal. It selects a Poteto playbook and uses the relevant skills as the task develops.",
+    "features": "Rill provides [engineering standards](skills/rill/references/engineering-standards.md), clean-slate migrations, upstream attribution, a schema-driven README compiler, and GitHub delivery and release tooling. The separately installed pstack plugin supplies Poteto’s playbooks, helpers, and agent roles; Rill does not redistribute them.",
+    "getting-started": "Install Rill and configure [pstack](https://github.com/cursor/plugins/tree/main/pstack) separately on your agent host. The first pair of commands installs Rill for Claude Code, and the second pair is for OMP. Codex can use the [Rill plugin catalog](.agents/plugins/marketplace.json). Verify your host exposes the installed Poteto Mode before using Rill.",
+    "usage": "Start with [`rill`](skills/rill/SKILL.md) to load Owner Policy. Use your host’s native Poteto Mode invocation when required (in Claude Code, `/pstack:poteto-mode` with your goal). Poteto routes the task under that policy and uses Rill’s capabilities when relevant.",
     "development": "Run the repository checks and tests with the tool versions pinned in CI.",
     "project-structure": "The `skills/` directory contains the distributable Skills bundle. `packages/rill-compiler/` contains the schema-driven README compiler. `scripts/` owns repository checks and release decisions.",
     "contributing": "Open or reuse a GitHub issue, make a focused branch, run relevant checks, and link the verified pull request. Use [private vulnerability reporting](.github/SECURITY.md) for security issues.",

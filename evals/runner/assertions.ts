@@ -115,10 +115,9 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
         detail: hit.length === 0 ? `consulted none of ${assertion.skills.join(", ")}` : `consulted ${hit.join(", ")}`,
       };
     }
-    case "playbook_read": {
-      const path = `skills/poteto-mode/playbooks/${assertion.playbook}.md`;
-      const opened = run.readPlaybookFiles?.includes(path) ?? false;
-      return { ...base, ok: opened, detail: opened ? `read ${path}` : `no successful Read of bundled ${path}` };
+    case "owner_policy_read": {
+      const ok = run.ownerPolicyRead === true;
+      return { ...base, ok, detail: ok ? "read canonical Owner Policy" : "no successful Read of canonical Owner Policy" };
     }
     case "structured_equals": {
       if (run.structured === undefined) {

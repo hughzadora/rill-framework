@@ -9,6 +9,6 @@ Migration means replacement. Inventory valuable behavior, user data, integration
 
 Do not preserve compatibility shims, deprecated wrappers, fallback aliases, dual schemas, parallel implementations, legacy configuration paths, or transitional architecture. Delete superseded instructions, documentation, code, and references in the same migration. Do not archive the retired design as a second source of truth.
 
-Retaining user data or valuable behavior does not authorize retaining the old implementation. External data deletion or service changes still require explicit authorization. A verified rollback tag may preserve a recovery point but must never become a runtime compatibility path.
+Retaining user data or valuable behavior does not authorize retaining the old implementation. Conversely, removing obsolete execution machinery does not retire independent Owner policy, engineering standards, or capabilities that still serve the target architecture. External data deletion or service changes still require explicit authorization. A verified rollback tag may preserve a recovery point but must never become a runtime compatibility path.
 
 Before destructive local work, record the source commit and verify a unique annotated rollback tag resolves to it. Inventory and disposition evidence belongs in the existing issue. Validate retained behavior, contracts, security, operations, and recovery on the real candidate.

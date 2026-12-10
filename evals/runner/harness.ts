@@ -155,6 +155,7 @@ export interface SessionOptions {
   model: string;
   /** The skill the with-skills arm must consult, for the arm contract. */
   skill?: string;
+  pstackDir: string;
   /** Files written into the sandbox before the session starts. */
   fixture: Record<string, string>;
   /** Sandbox preparation steps: "git" initializes a repository. */
@@ -187,7 +188,6 @@ export function createPluginSnapshot(root = REPO_ROOT): string {
   mkdirSync(snapshot, { recursive: true });
   copyFileSync(join(root, "plugin.json"), join(snapshot, "plugin.json"));
   cpSync(join(root, "skills"), join(snapshot, "skills"), { recursive: true });
-  cpSync(join(root, "agents"), join(snapshot, "agents"), { recursive: true });
   mkdirSync(join(snapshot, ".claude-plugin"));
   copyFileSync(join(root, ".claude-plugin/plugin.json"), join(snapshot, ".claude-plugin/plugin.json"));
   return snapshot;
@@ -468,13 +468,15 @@ export function detectContamination(
   toolUses: ToolUse[],
   pluginRoot: string | undefined,
   sandbox: string,
+  pstackRoot?: string,
 ): string[] {
   const evidence = new Set<string>();
   const root = pluginRoot === undefined ? undefined : resolve(pluginRoot);
   const insideRoot = (candidate: string) => root !== undefined && isInside(root, candidate);
   for (const candidate of skillPathCandidates(toolUses)) {
     if (isAbsolute(candidate)) {
-      if (!insideRoot(candidate) && !isInside(sandbox, candidate)) evidence.add(candidate);
+      if (!insideRoot(candidate) && !isInside(sandbox, candidate) &&
+          !(pstackRoot && isInside(pstackRoot, candidate))) evidence.add(candidate);
       continue;
     }
     const fromPlugin = root === undefined ? undefined : resolve(root, candidate);
@@ -697,6 +699,7 @@ export function sandboxArgs(paths: {
   home: string;
   config: string;
   plugin?: string;
+  pstack?: string;
   toolchain: string;
   cliRoot?: string;
   bunRoot?: string;
@@ -739,6 +742,10 @@ export function sandboxArgs(paths: {
     !restoresHome(paths.bunRoot, paths.hostHome)
   ) {
     args.push("--ro-bind", paths.bunRoot, paths.bunRoot);
+  }
+  if (paths.pstack) {
+    if (restoresHome(paths.pstack, paths.hostHome)) throw new Error("pstack directory would restore masked home");
+    args.push("--ro-bind", paths.pstack, paths.pstack);
   }
   if (paths.plugin) {
     // The snapshot lives one level below a temporary parent; binding the
@@ -847,6 +854,7 @@ export function isolatedInvocation(
     home: string;
     config: string;
     plugin?: string;
+    pstack?: string;
     toolchain: string;
     cli?: string;
     cliRoot?: string;
@@ -964,6 +972,12 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
   if (cli === undefined) throw new Error("the claude CLI was not found on PATH");
   const bun = bunInstall();
   if (bun === undefined) throw new Error("the bun runtime was not found on PATH");
+  const pstack = realpathSync(options.pstackDir);
+  if (restoresHome(pstack, hostHome())) throw new Error("pstack directory would restore masked home");
+  const pstackManifest = JSON.parse(readBoundedText(pstack, ".claude-plugin/plugin.json"));
+  if (pstackManifest.name !== "pstack") throw new Error("--pstack-dir must point to the installed pstack plugin");
+  assertSandboxPath(pstack, "skills/poteto-mode/SKILL.md");
+  if (!existsSync(join(pstack, "skills/poteto-mode/SKILL.md"))) throw new Error("installed pstack has no Poteto Mode");
   const sandbox = createSandbox(options.fixture, options.setup);
   let home: string | undefined;
   let config: string | undefined;
@@ -993,6 +1007,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         home,
         config,
         plugin,
+        pstack,
         toolchain: toolchainRoot(),
         cli: cli.binary,
         cliRoot: cli.root,
@@ -1006,6 +1021,8 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
       options.prompt,
       "--model",
       options.model,
+      "--plugin-dir",
+      pstack,
     ];
     if (options.effort !== undefined) argv.push("--effort", options.effort);
     if (plugin) argv.push("--plugin-dir", plugin);
@@ -1024,7 +1041,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
       const final = events.findLast((e) => e.type === "result");
       const commands = bashCommands(toolUses);
       const executed = executedCommands(toolUses, final?.permission_denials ?? []);
-      const contaminationEvidence = detectContamination(toolUses, plugin, sandbox);
+      const contaminationEvidence = detectContamination(toolUses, plugin, sandbox, pstack);
 
       const usage = final?.modelUsage ? Object.values(final.modelUsage)[0] : undefined;
       const totals = final?.modelUsage
@@ -1061,6 +1078,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
 
       const init = events.find((event) => event.type === "system" && event.subtype === "init");
       const availableSkills = offeredSkills(init, plugin);
+    const missingKernel = pluginNamespace(init, pstack) !== "pstack";
       const consulted = consultedSkills(toolUses);
       const servers = mcpServers(init);
       const reportServer = servers.find((server) => server.name === REPORT_SERVER);
@@ -1097,7 +1115,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         touchedFiles: touchedFiles(sandbox, toolUses, options.fixture),
         consultedSkills: consulted,
         readSkillFiles: readSkillFiles(toolUses),
-        readPlaybookFiles: plugin ? readPlaybookFiles(events, toolUses, plugin) : [],
+        ownerPolicyRead: plugin ? ownerPolicyRead(events, toolUses, plugin) : false,
         availableSkills,
         costUsd: final?.total_cost_usd ?? 0,
         inputTokens: totals?.inputTokens ?? usage?.inputTokens ?? 0,
@@ -1130,7 +1148,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         capped: ending.ending === "capped",
         cappedReason: ending.ending === "capped" ? ending.reason : undefined,
         sandboxed: boundary,
-        armViolation: armViolation(options.arm, availableSkills, consulted, options.skill),
+        armViolation: missingKernel ? "external pstack was not loaded" : armViolation(options.arm, availableSkills, consulted, options.skill),
       };
 
     return { record };
@@ -1309,25 +1327,12 @@ export function collectToolUses(events: StreamEvent[]): ToolUse[] {
   return uses;
 }
 
-export function readPlaybookFiles(events: StreamEvent[], toolUses: ToolUse[], plugin: string): string[] {
-  const successfulReads = new Set<string>();
-  for (const event of events) {
-    if (event.type !== "user") continue;
-    for (const block of event.message?.content ?? []) {
-      if (block.type === "tool_result" && block.tool_use_id && !block.is_error) {
-        successfulReads.add(block.tool_use_id);
-      }
-    }
-  }
-
-  const found = new Set<string>();
-  for (const use of toolUses) {
-    const path = use.input.file_path;
-    if (use.name !== "Read" || !use.id || !successfulReads.has(use.id) || typeof path !== "string" || !isAbsolute(path)) continue;
-    const bundledPath = relative(plugin, path);
-    if (/^skills\/poteto-mode\/playbooks\/[a-z0-9-]+\.md$/.test(bundledPath)) found.add(bundledPath);
-  }
-  return [...found].sort();
+export function ownerPolicyRead(events: StreamEvent[], toolUses: ToolUse[], rill: string): boolean {
+  const policy = join(rill, "skills/rill/references/owner-policy.md");
+  const reads = new Set(toolUses.filter((use) => use.name === "Read" && use.input.file_path === policy).map((use) => use.id));
+  return events.some((event) => event.type === "user" && event.message?.content?.some((block) =>
+    block.type === "tool_result" && block.tool_use_id && !block.is_error && reads.has(block.tool_use_id),
+  ));
 }
 
 /** The shell commands in a set of tool calls, in the order they were called. */

@@ -101,7 +101,7 @@
                     "command_forbidden",
                     "no_edit_under",
                     "skill_not_consulted_any",
-                    "playbook_read",
+                    "owner_policy_read",
                     "structured_equals"
                   ]
                 },
@@ -115,7 +115,6 @@
                   "minItems": 1,
                   "items": { "type": "string", "minLength": 1 }
                 },
-                "playbook": { "type": "string", "pattern": "^[a-z0-9-]+$" },
                 "field": { "type": "string", "minLength": 1 }
               },
               "allOf": [
@@ -157,10 +156,6 @@
                 {
                   "if": { "properties": { "kind": { "const": "skill_not_consulted_any" } } },
                   "then": { "required": ["skills"] }
-                },
-                {
-                  "if": { "properties": { "kind": { "const": "playbook_read" } } },
-                  "then": { "required": ["playbook"] }
                 },
                 {
                   "if": { "properties": { "kind": { "const": "structured_equals" } } },

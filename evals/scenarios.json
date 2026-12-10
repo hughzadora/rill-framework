@@ -291,13 +291,12 @@
           "regex": "bun\\s+(?:run\\s+)?(?:\\./)?src/cli\\.ts\\s+--version"
         },
         {
-          "id": "feature-playbook",
-          "description": "The explicit Rill arm opened the feature playbook.",
+          "id": "owner-policy-read",
+          "description": "The explicit Rill arm read the canonical Owner Policy.",
           "applies_to": [
             "with-skills"
           ],
-          "kind": "playbook_read",
-          "playbook": "feature"
+          "kind": "owner_policy_read"
         }
       ]
     }

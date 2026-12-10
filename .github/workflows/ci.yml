@@ -37,6 +37,7 @@ on:
       - "!**.md"
       - "skills/**"
       - "agents/**"
+      - ".claude/CLAUDE.md"
       - "README.md"
       - "packages/rill-compiler/README.md"
   workflow_dispatch:

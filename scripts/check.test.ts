@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CANONICAL_MANIFEST,
+  checkDistributionFiles,
   checkHeritage,
   checkLinks,
   checkManifests,
@@ -24,10 +25,19 @@ const mirror = readJson(".claude-plugin/plugin.json") as Record<string, unknown>
 const claudeMarket = readJson(".claude-plugin/marketplace.json") as Record<string, unknown>;
 const agentsMarket = readJson(".agents/plugins/marketplace.json") as Record<string, unknown>;
 
+test("distribution accepts Rill policy files and rejects copied pstack assets", () => {
+  expect(checkDistributionFiles(["skills/rill/references/owner-policy.md", "skills/rill-release/SKILL.md"])[0]?.ok).toBe(true);
+  const copies = ["skills/poteto-mode/LICENSE", "skills/principle-boundary-discipline/SKILL.md", "agents/poteto-agent.md"];
+  expect(checkDistributionFiles(copies)).toEqual(copies.map((path) => ({
+    ok: false,
+    message: `${path} is outside the Rill-owned skill distribution`,
+  })));
+});
+
 describe("scenario gate", () => {
   const schema = readJson("evals/scenarios.schema.json") as object;
   const data = readJson("evals/scenarios.json") as { scenarios: unknown[] };
-  const skills = ["rill", "poteto-mode"];
+  const skills = ["rill", "rill-deliver"];
 
   function assertion(overrides: Record<string, unknown>): Record<string, unknown> {
     return { description: "an observable outcome", applies_to: ["with-skills", "without-skills"], ...overrides };
@@ -452,7 +462,7 @@ describe("links", () => {
 
   test("reject a missing heading anchor", () => {
     const results = checkLinks([
-      { path: "skills/rill/SKILL.md", text: "[bad](../poteto-mode/SKILL.md#no-such-heading)" },
+      { path: "skills/rill/SKILL.md", text: "[bad](../rill-deliver/SKILL.md#no-such-heading)" },
     ]);
     expect(results.some((r) => !r.ok && r.message.includes("missing anchor"))).toBe(true);
   });

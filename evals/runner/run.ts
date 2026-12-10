@@ -3,15 +3,9 @@
  * Behavioral eval runner for the Rill Skills.
  *
  * Runs each scenario against a real agent session in an isolated sandbox, in
- * two arms: with the Rill plugin loaded and without it. Assertions read only
- * observable outcomes — the files produced, the commands run, the skills
- * consulted, and the structured answer given.
+ * every arm with the same independently installed pstack as the kernel.
  *
- *   bun evals/runner/run.ts                       # every scenario, both arms
- *   bun evals/runner/run.ts --scenario quick-change-typo
- *   bun evals/runner/run.ts --repeats 3 --model group/smart
- *   bun evals/runner/run.ts --arm with-skills-uninvoked
- *   bun evals/runner/run.ts --out evals/results/latest.json
+ *   bun evals/runner/run.ts --pstack-dir <installed-pstack> --scenario goal-first-routing
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -35,6 +29,7 @@ interface Options {
   arms: Arm[];
   repeats: number;
   model: string;
+  pstackDir?: string;
   effort?: string;
   out: string;
   timeoutMs: number;
@@ -69,6 +64,7 @@ export function parseArgs(argv: string[]): Options {
       options.arms.push(value);
     } else if (arg === "--repeats") options.repeats = Number(next());
     else if (arg === "--model") options.model = next();
+    else if (arg === "--pstack-dir") options.pstackDir = next();
     else if (arg === "--effort") options.effort = next();
     else if (arg === "--out") options.out = next();
     else if (arg === "--timeout") options.timeoutMs = Number(next());
@@ -101,13 +97,14 @@ export function parseArgs(argv: string[]): Options {
 async function runScenario(
   scenario: Scenario,
   arm: Arm,
-  options: Options,
+  options: Options & { pstackDir: string },
 ): Promise<{ outcomes: Record<string, unknown>[]; records: RunRecord[] }> {
+  const { pstackDir } = options;
   const outcomes: Record<string, unknown>[] = [];
   const records: RunRecord[] = [];
   for (let repeat = 1; repeat <= options.repeats; repeat += 1) {
     process.stderr.write(`  ${scenario.name} [${arm}] run ${repeat}/${options.repeats}\n`);
-    const prompt = composePrompt(arm, scenario.prompt, scenario.skill);
+    const prompt = `/pstack:poteto-mode ${composePrompt(arm, scenario.prompt, scenario.skill)}`;
     let record: RunRecord;
     try {
       record = (
@@ -119,6 +116,7 @@ async function runScenario(
           model: options.model,
           effort: options.effort,
           skill: scenario.skill,
+          pstackDir,
           fixture: scenario.fixture,
           setup: scenario.setup,
           structured: scenario.structured,
@@ -219,6 +217,7 @@ async function runScenario(
       consulted_skills: record.consultedSkills,
       available_skills: record.availableSkills,
       read_skill_files: record.readSkillFiles,
+      owner_policy_read: record.ownerPolicyRead ?? false,
       tool_sequence: record.toolUses.map((use) => use.name),
       commands: record.commands,
       touched_files: record.touchedFiles,
@@ -349,7 +348,9 @@ export function summarize(outcomes: Record<string, unknown>[]): Summary {
 }
 
 async function main(): Promise<void> {
-  const options = parseArgs(process.argv.slice(2));
+  const parsed = parseArgs(process.argv.slice(2));
+  if (!parsed.pstackDir) throw new Error("--pstack-dir must name a separate pstack installation for every arm");
+  const options = { ...parsed, pstackDir: parsed.pstackDir };
   const file = JSON.parse(readFileSync(resolve(REPO_ROOT, SCENARIOS), "utf8")) as ScenarioFile;
   const scenarios = file.scenarios
     .filter(
@@ -384,9 +385,8 @@ async function main(): Promise<void> {
       isolation: {
         home: "a throwaway HOME directory",
         config: "a throwaway CLAUDE_CONFIG_DIR directory",
-        plugin: "a snapshot copy of plugin.json and skills/, so the scenario file is not reachable",
-        filesystem:
-          "bubblewrap: the host is read-only, /tmp is empty, and the user's home is masked except for the toolchain, the CLI binary, and the bun runtime",
+        plugin: "a Rill snapshot for treatment arms; the same read-only pstack for all arms",
+        filesystem: "bubblewrap with masked host home and explicit read-only toolchain and plugin mounts",
         cli_flags: [
           '--setting-sources ""',
           "--strict-mcp-config",

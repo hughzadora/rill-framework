@@ -3,24 +3,24 @@
 
 <div align="center">
   <h1>Rill Framework</h1>
-  <p><strong>Goal-first engineering skills for coding agents.</strong></p>
+  <p><strong>Owner-policy-driven engineering for coding agents.</strong></p>
   <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.4.1-blue" alt="Version 0.4.1 from the declared version source" /></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow (manual dispatch available) status" /></a> <a href="https://github.com/hughzadora/rill-framework/releases/tag/v0.4.1"><img src="https://img.shields.io/github/v/release/hughzadora/rill-framework?label=GitHub+release" alt="GitHub Release for declared version 0.4.1; the image shows the latest release; not an npm publication claim" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/platform-Claude_Code_%7C_OMP_%7C_Codex_catalog-blue" alt="Declared platforms: Claude Code, OMP, Codex catalog" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/OS-macOS_%7C_Linux_%7C_Windows-blue" alt="Operating systems: macOS, Linux, Windows" /></a></p>
   <p><a href="https://github.com/hughzadora/rill-framework/issues">Report a bug or request a feature</a></p>
 </div>
 
 ## Overview
 
-Rill packages Poteto Mode for coding agents and ships a compiler that generates a canonical README from project data.
+Rill is an engineering framework that applies [Rill Owner Policy](skills/rill/references/owner-policy.md) before the Poteto operating kernel routes work. The Owner sets direction and risk boundaries; agents execute through their host’s native tools. Consumer projects run independently of Rill and of any specific agent host.
 
 **Status:** Experimental, version 0.4.1.
 
 ## Features
 
-Poteto provides playbooks for investigation, implementation, verification, and delivery. Rill adds clean-slate migrations, upstream attribution, and GitHub delivery and release guidance.
+Rill provides [engineering standards](skills/rill/references/engineering-standards.md), clean-slate migrations, upstream attribution, a schema-driven README compiler, and GitHub delivery and release tooling. The separately installed pstack plugin supplies Poteto’s playbooks, helpers, and agent roles; Rill does not redistribute them.
 
 ## Getting Started
 
-Install the complete plugin bundle. The first pair of commands is for Claude Code and the second is for OMP. Codex can read the [plugin catalog](.agents/plugins/marketplace.json).
+Install Rill and configure [pstack](https://github.com/cursor/plugins/tree/main/pstack) separately on your agent host. The first pair of commands installs Rill for Claude Code, and the second pair is for OMP. Codex can use the [Rill plugin catalog](.agents/plugins/marketplace.json). Verify your host exposes the installed Poteto Mode before using Rill.
 
 ```sh
 claude plugin marketplace add hughzadora/rill-framework
@@ -31,7 +31,7 @@ omp plugin install rill-framework@rill-framework
 
 ## Usage
 
-Invoke [`rill`](skills/rill/SKILL.md) with your goal. It selects a Poteto playbook and uses the relevant skills as the task develops.
+Start with [`rill`](skills/rill/SKILL.md) to load Owner Policy. Use your host’s native Poteto Mode invocation when required (in Claude Code, `/pstack:poteto-mode` with your goal). Poteto routes the task under that policy and uses Rill’s capabilities when relevant.
 
 ## Development
 

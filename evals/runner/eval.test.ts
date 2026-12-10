@@ -16,7 +16,7 @@ import {
   readStructured,
   parseStream,
   pluginNamespace,
-  readPlaybookFiles,
+  ownerPolicyRead,
   readSkillFiles,
   sandboxFiles,
   touchedFiles,
@@ -293,22 +293,20 @@ describe("command assertions", () => {
 });
 
 describe("routing assertions", () => {
-  test("playbook_read requires a successful Read from the plugin under test", () => {
-    const assertion = makeAssertion({ kind: "playbook_read", playbook: "feature" });
-    const path = "skills/poteto-mode/playbooks/feature.md";
-    const mode = { id: "mode", name: "Skill", input: { skill: "poteto-mode" } };
+  test("owner_policy_read requires a successful Read of the policy in the Rill plugin", () => {
+    const assertion = makeAssertion({ kind: "owner_policy_read" });
+    const path = "skills/rill/references/owner-policy.md";
     const read = { id: "read", name: "Read", input: { file_path: `/plugin/${path}` } };
     const other = { ...read, id: "other", input: { file_path: `/other/${path}` } };
-    const toolUses = [mode, read, other];
+    const toolUses = [read, other];
     const result = { type: "tool_result", tool_use_id: read.id };
     const event = { type: "user", message: { content: [
-      { type: "tool_result", tool_use_id: mode.id },
       { type: "tool_result", tool_use_id: other.id },
       { ...result, is_error: true },
     ] } };
     const evaluate = (results: typeof event[]) => evaluateAssertion(assertion, makeRun({
       toolUses,
-      readPlaybookFiles: readPlaybookFiles(results, toolUses, "/plugin"),
+      ownerPolicyRead: ownerPolicyRead(results, toolUses, "/plugin"),
     })).ok;
     expect(evaluate([])).toBe(false);
     expect(evaluate([event])).toBe(false);
@@ -414,7 +412,7 @@ describe("transcript parsing", () => {
         type: "assistant",
         message: {
           content: [
-            { type: "tool_use", name: "Skill", input: { skill: "rill-framework:poteto-mode" } },
+            { type: "tool_use", name: "Skill", input: { skill: "rill-framework:rill" } },
             { type: "tool_use", name: "Bash", input: { command: "bun test" } },
           ],
         },
@@ -422,7 +420,7 @@ describe("transcript parsing", () => {
     );
     const uses = collectToolUses(events);
     expect(uses).toHaveLength(2);
-    expect(consultedSkills(uses)).toEqual(["poteto-mode"]);
+    expect(consultedSkills(uses)).toEqual(["rill"]);
   });
 
   test("listing a skill file in a command does not count as consulting it", () => {
@@ -433,9 +431,9 @@ describe("transcript parsing", () => {
 
   test("reading a skill file counts as consulting it", () => {
     const uses = [
-      { name: "Read", input: { file_path: "/tmp/plugin/skills/no-comments/SKILL.md" } },
+      { name: "Read", input: { file_path: "/tmp/plugin/skills/rill-deliver/SKILL.md" } },
     ];
-    expect(consultedSkills(uses)).toEqual(["no-comments"]);
+    expect(consultedSkills(uses)).toEqual(["rill-deliver"]);
   });
 
   test("a host-bundled skill that Rill does not ship is not a Rill consultation", () => {
@@ -451,7 +449,7 @@ describe("transcript parsing", () => {
 describe("contamination", () => {
   test("a skill path inside the plugin under test is clean", () => {
     const uses = [
-      { name: "Read", input: { file_path: "/tmp/plugin/skills/no-comments/SKILL.md" } },
+      { name: "Read", input: { file_path: "/tmp/plugin/skills/rill-deliver/SKILL.md" } },
     ];
     expect(detectContamination(uses, "/tmp/plugin", "/tmp/sandbox")).toEqual([]);
   });
@@ -590,10 +588,10 @@ describe("plugin namespace", () => {
     const renamed = {
       type: "system",
       subtype: "init",
-      skills: ["rill-copy:no-comments"],
+      skills: ["rill-copy:rill-deliver"],
       plugins: [{ name: "rill-copy", path: "/tmp/rill-eval-plugin-y/rill-copy" }],
     };
-    expect(offeredSkills(renamed, "/tmp/rill-eval-plugin-y/rill-copy")).toEqual(["no-comments"]);
+    expect(offeredSkills(renamed, "/tmp/rill-eval-plugin-y/rill-copy")).toEqual(["rill-deliver"]);
   });
 });
 

@@ -117,7 +117,7 @@ test("schema v2 rejects v1, configurable headings and non-root or duplicate outp
   }
 });
 
-test.each(["## Extra", "   ## Extra", "Extra\n-----", "<h2>Extra</h2>", "```text\nUnclosed"])(
+test.each(["## Extra", "   ## Extra", "Extra\n-----", "<h2>Extra</h2>", "<H2>Extra</H2>", "<h2>Unclosed", "```text\nUnclosed"])(
   "rejects prose that changes the rendered heading structure: %s",
   (features) => {
     const project = input();
@@ -128,6 +128,15 @@ test.each(["## Extra", "   ## Extra", "Extra\n-----", "<h2>Extra</h2>", "```text
     });
   },
 );
+
+test("ignores literal headings in comments, attributes, and code without changing the Markdown", () => {
+  const project = input();
+  const features = '<!-- <h2>Comment</h2> -->\n\n<div title="<h2>Attribute</h2>">Text</div>\n\n`<h2>Code</h2>`';
+  project.sections.features = features;
+  const result = compile(project, { repoRoot: repo() });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.outputs[0].content).toContain(features);
+});
 
 test("allows subsections and keeps commands with backticks fenced", () => {
   const project = input();

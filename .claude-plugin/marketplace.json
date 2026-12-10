@@ -6,7 +6,7 @@
     {
       "name": "rill-framework",
       "source": "./",
-      "description": "Goal-first Poteto skills for building, verifying, and delivering software with agents."
+      "description": "Owner-policy-driven engineering framework that works with independently installed pstack."
     }
   ]
 }

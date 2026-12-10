@@ -3,7 +3,7 @@
   "schema_version": 1,
   "repository": "hughzadora/rill-framework",
   "writable": {
-    "description": "Goal-first Poteto skills for building, verifying, and delivering software with agents.",
+    "description": "Owner-policy-driven engineering framework that works with independently installed pstack.",
     "homepage": "",
     "topics": [
       "agent-skills",

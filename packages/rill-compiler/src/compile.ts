@@ -60,11 +60,18 @@ export function compileReadme(input: ProjectInput, facts: Facts, diagnostics: Di
   };
   const renderedSections = SECTION_TITLES.map((title) => [`## ${title}`, ...content[title]].filter(Boolean).join("\n\n"));
   const rendered = [header, ...renderedSections].join("\n\n");
-  const html = Bun.markdown.html(rendered).replace(new RegExp("<!--[\\s\\S]*?-->", "g"), "");
-  const headings = [...html.matchAll(/<h([12])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi)]
-    .map((match) => [match[1], match[2]]);
-  if (headings.length !== SECTION_TITLES.length + 1 || headings[0]?.[0] !== "1" ||
-      SECTION_TITLES.some((title, index) => headings[index + 1]?.[0] !== "2" || headings[index + 1]?.[1] !== title)) {
+  const headings: { tag: string; text: string }[] = [];
+  new HTMLRewriter().on("h1, h2", {
+    element(element) {
+      headings.push({ tag: element.tagName, text: "" });
+    },
+    text(chunk) {
+      const heading = headings.at(-1);
+      if (heading) heading.text += chunk.text;
+    },
+  }).transform(Bun.markdown.html(rendered));
+  if (headings.length !== SECTION_TITLES.length + 1 || headings[0]?.tag !== "h1" ||
+      SECTION_TITLES.some((title, index) => headings[index + 1]?.tag !== "h2" || headings[index + 1]?.text !== title)) {
     diagnostics.push({
       code: "readme-heading-structure",
       severity: "error",

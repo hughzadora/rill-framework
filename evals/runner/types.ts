@@ -8,7 +8,7 @@ export const ASSERTION_KINDS = [
   "command_forbidden",
   "no_edit_under",
   "skill_not_consulted_any",
-  "playbook_read",
+  "owner_policy_read",
   "structured_equals",
 ] as const;
 
@@ -61,7 +61,7 @@ export interface RunRecord {
   touchedFiles: string[];
   consultedSkills: string[];
   readSkillFiles: string[];
-  readPlaybookFiles?: string[];
+  ownerPolicyRead?: boolean;
   availableSkills: string[];
   costUsd: number;
   inputTokens: number;
@@ -189,8 +189,7 @@ export type Assertion =
       id: string;
       description: string;
       applies_to: Arm[];
-      kind: "playbook_read";
-      playbook: string;
+      kind: "owner_policy_read";
     }
   | {
       id: string;

@@ -325,9 +325,6 @@ export function checkScenarios(
           });
         }
       }
-      if (assertion.kind === "playbook_read" && !integrationExists(`skills/poteto-mode/playbooks/${assertion.playbook}.md`)) {
-        results.push({ ok: false, message: `scenario ${scenario.name} references unknown playbook ${assertion.playbook}` });
-      }
       if (assertion.kind === "skill_not_consulted_any" && assertion.skills?.includes(scenario.skill)) {
         results.push({
           ok: false,
@@ -416,6 +413,13 @@ export function parseFrontmatter(text: string): Record<string, string> | null {
     fields[m[1]] = value;
   }
   return fields;
+}
+
+export function checkDistributionFiles(paths: string[]): Result[] {
+  const external = paths.filter((path) => !/^skills\/(rill|rill-[a-z0-9-]+)\//.test(path));
+  return external.length === 0
+    ? [{ ok: true, message: "Rill ships only its own skills; pstack is installed independently" }]
+    : external.map((path) => ({ ok: false, message: `${path} is outside the Rill-owned skill distribution` }));
 }
 
 export function checkSkills(files: Array<{ path: string; text: string }>): Result[] {
@@ -885,6 +889,10 @@ function main(): void {
 
   const skillFiles = listFiles("skills", (n) => n === "SKILL.md").map((path) => ({ path, text: read(path) }));
   groups.push(["skills", checkSkills(skillFiles)]);
+  groups.push(["distribution", checkDistributionFiles([
+    ...listFiles("skills", () => true),
+    ...(existsSync(join(ROOT, "agents")) ? listFiles("agents", () => true) : []),
+  ])]);
 
   const linkFiles = listFiles(".", (n) => n.endsWith(".md"))
     .filter((p) => !isDependencyPath(p))
