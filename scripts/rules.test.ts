@@ -305,14 +305,7 @@ describe("anti-bypass rule fixtures", () => {
   });
 
   test("source enumeration includes test files Semgrep's default ignore drops", () => {
-    const files = sourceFiles(ROOT, [
-      "node_modules",
-      ".git",
-      "scripts/rules/fixtures",
-      "dist",
-      "coverage",
-      ".turbo",
-    ]);
+    const files = sourceFiles(ROOT, ["scripts/rules/fixtures"]);
     expect(files.some((file) => file.endsWith("packages/rill-compiler/test/compiler.test.ts"))).toBe(true);
   });
 
@@ -321,9 +314,18 @@ describe("anti-bypass rule fixtures", () => {
     const temp = mkdtempSync(join(tmpdir(), "rill-rules-fake-"));
     try {
       const fake = join(temp, "semgrep");
+      // The runner reads the report from the `--output` file rather than from
+      // stdout, so the fake honours that flag: it writes a report claiming one
+      // scanned file, exactly as the old stdout shape did.
       writeFileSync(
         fake,
-        `#!/bin/sh\nprintf '%s' '{"version":"1.188.0","results":[],"errors":[],"paths":{"scanned":["scripts/rules.ts"]},"skipped_rules":[]}'\n`,
+        [
+          "#!/bin/sh",
+          `out=""; prev=""; for arg in "$@"; do if [ "$prev" = "--output" ]; then out="$arg"; fi; prev="$arg"; done`,
+          'printf \'%s\' \'{"version":"1.188.0","results":[],"errors":[],"paths":{"scanned":["scripts/rules.ts"]},"skipped_rules":[]}\' > "$out"',
+          "exit 0",
+          "",
+        ].join("\n"),
       );
       chmodSync(fake, 0o755);
       const results = checkRepository(true, { command: fake });

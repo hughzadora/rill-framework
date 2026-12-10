@@ -16,10 +16,31 @@
  * and each finding has the documented shape. A nonzero exit, a nonempty
  * `errors` array, an empty `paths.scanned`, or a result that contradicts the
  * exit status is a failure, never an empty pass.
+ *
+ * ## Why targets come from Git
+ *
+ * The scan targets the tracked and untracked-but-not-ignored files Git reports,
+ * never a filesystem walk. Two things that walk got wrong, both proven:
+ *
+ *   - A filesystem walk feeds generated build output (`dist`, `.output`,
+ *     `.turbo`, `coverage`) to the scanner. Those files are gitignored because
+ *     they are not source, and their findings are noise that can overflow the
+ *     scanner's report and break the gate on a healthy tree.
+ *   - Passing the root directory to the scanner instead is not the fix: its own
+ *     enumeration honours `.gitignore` but silently drops `test/` directories,
+ *     which would remove every test file from a gate whose job includes
+ *     catching a weakened test. On this repository that is a 46-file scan
+ *     against 50 real source files, with the four `test/*.test.ts` files the
+ *     difference.
+ *
+ * `git ls-files --cached --others --exclude-standard` scoped to the root gives
+ * both properties at once, and a Git failure is a failure rather than a
+ * fallback to the walk that caused the defect.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
 import { extname, join, resolve, sep } from "node:path";
-import { spawnSync } from "node:child_process";
 
 const PACKAGE_ROOT = resolve(import.meta.dir, "../..");
 
@@ -259,54 +280,160 @@ export function interpretScan(
  * `--error` makes a finding exit 1, so the exit status and the JSON results
  * must agree. `--exclude` is passed separately from the targets so scope
  * validation only checks paths that were actually requested.
+ *
+ * The report is read from a file rather than from stdout. A scanner report
+ * scales with the number of findings, and Node caps an inherited `spawnSync`
+ * buffer at 1 MB: collecting it through the pipe turns a large-but-valid report
+ * into `ENOBUFS`, which reports a scanner that never ran instead of the
+ * findings that fired. `--json --output` writes the report to disk, leaves
+ * stdout empty, and keeps the exit status it would have produced either way, so
+ * nothing about the interpretation is lost. The report file is always removed.
  */
 export function scan(targets: string[], options: ScanOptions = {}): ScanOutcome {
   const root = options.root ?? process.cwd();
-  const args = [
-    "scan",
-    "--config",
-    options.config ?? DEFAULT_RULES_CONFIG,
-    "--json",
-    "--quiet",
-    "--error",
-    "--disable-version-check",
-    ...(options.exclude ?? []).flatMap((path) => ["--exclude", path]),
-    ...targets,
-  ];
-  const res = spawnSync(options.command ?? "semgrep", args, {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, SEMGREP_SEND_METRICS: "off", ...options.env },
-  });
-  if (res.error) return { findings: [], error: res.error.message };
-  return interpretScan(res.status, res.stdout ?? "", res.stderr ?? "", targets, { ...options, root });
+  const reportDir = mkdtempSync(join(tmpdir(), "rill-quality-"));
+  const report = join(reportDir, "semgrep.json");
+  try {
+    const args = [
+      "scan",
+      "--config",
+      options.config ?? DEFAULT_RULES_CONFIG,
+      "--json",
+      "--output",
+      report,
+      "--quiet",
+      "--error",
+      "--disable-version-check",
+      ...(options.exclude ?? []).flatMap((path) => ["--exclude", path]),
+      ...targets,
+    ];
+    const res = spawnSync(options.command ?? "semgrep", args, {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, SEMGREP_SEND_METRICS: "off", ...options.env },
+      // Stderr is the diagnostic channel and is bounded; the findings go to the
+      // report file, so nothing unbounded is read through this pipe.
+      maxBuffer: MAX_STDERR_BYTES,
+    });
+    if (res.error) return { findings: [], error: res.error.message };
+    const stdout = res.stdout ?? "";
+    let body: string;
+    try {
+      body = readFileSync(report, "utf8");
+    } catch (error) {
+      return {
+        findings: [],
+        error: `scanner wrote no report (exit ${res.status ?? "unknown"}): ${(error as Error).message}${
+          stdout.trim() || res.stderr?.trim() ? `; output: ${(stdout.trim() || res.stderr?.trim() || "").slice(0, REPORT_SNIPPET_BYTES)}` : ""
+        }`,
+      };
+    }
+    return interpretScan(res.status, body, res.stderr ?? "", targets, { ...options, root });
+  } finally {
+    rmSync(reportDir, { recursive: true, force: true });
+  }
 }
 
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
 
 /**
- * Enumerate source files under `root`, skipping the given repository-relative
- * directories. Explicit files are passed to Semgrep so its default ignore
- * patterns cannot silently drop a test directory from the scan.
+ * The largest scanner stderr captured before the process is reported as failed.
+ *
+ * Stderr carries the diagnostic message, which is quoted in full in an error.
+ * A scanner whose diagnostics exceed this is still a failure; the message says
+ * which and keeps a snippet, rather than being truncated silently.
+ */
+const MAX_STDERR_BYTES = 1024 * 1024;
+
+/** How much scanner output an error message quotes verbatim. */
+const REPORT_SNIPPET_BYTES = 500;
+
+/** What the enumeration needs from Git: tracked and unignored files, NUL-separated. */
+const GIT_LIST = ["ls-files", "--cached", "--others", "--exclude-standard", "-z"];
+
+/** The exit status Git uses for "not a work tree", and the reason quoted to the caller. */
+const GIT_NOT_A_REPOSITORY = 128;
+
+/**
+ * Whether a path is a source file the rules apply to.
+ *
+ * A generated file the project already tracks is still source for this gate: the
+ * rules fire on what the repository keeps, and a tracked generated file whose
+ * contents trip a rule is a real finding the project must resolve.
+ */
+function isSourceFile(path: string): boolean {
+  return SOURCE_EXTENSIONS.has(extname(path));
+}
+
+/**
+ * Enumerate the source files under `root`, skipping the given
+ * repository-relative directories. Explicit files are passed to Semgrep so its
+ * default ignore patterns cannot silently drop a test directory from the scan.
+ *
+ * The set comes from Git scoped to `root`, so gitignored build output is
+ * excluded and tests are included (see the module comment for why each half
+ * matters). A `root` outside a work tree is a failure: falling back to a
+ * filesystem walk is what reintroduced the build-output defect, so the caller
+ * is told to point `--root` at a checkout or pass explicit targets instead.
  */
 export function sourceFiles(root: string, exclude: string[] = []): string[] {
-  const excluded = exclude.map((path) => resolve(root, path));
+  const rootAbs = resolve(root);
+  const excluded = exclude.map((path) => resolve(rootAbs, path));
+  const listed = listGitFiles(rootAbs);
   const files: string[] = [];
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const abs = join(dir, entry.name);
-      if (excluded.some((path) => abs === path || abs.startsWith(`${path}${sep}`))) continue;
-      if (entry.isDirectory()) {
-        if (entry.name === "node_modules" || entry.name === ".git") continue;
-        walk(abs);
-      } else if (entry.isFile() && SOURCE_EXTENSIONS.has(extname(entry.name))) {
-        files.push(abs);
-      }
-    }
-  };
-  walk(resolve(root));
+  for (const absolute of listed) {
+    if (excluded.some((path) => absolute === path || absolute.startsWith(`${path}${sep}`))) continue;
+    if (isSourceFile(absolute)) files.push(absolute);
+  }
   return files.sort();
 }
+
+/**
+ * The files Git reports at `root`, as absolute paths, or an error.
+ *
+ * Spawning `git` from within `rootAbs` makes every relative path it prints
+ * resolve against that root, whatever the invoking process's own working
+ * directory is: an absolute root therefore lists the root's own files, and a
+ * consumer running the packaged CLI from outside the project still resolves
+ * paths inside it. The pathspec scopes the listing to `root`, so a root that is
+ * a subdirectory of a larger work tree reports only its own files.
+ */
+function listGitFiles(rootAbs: string): string[] {
+  let raw: string;
+  try {
+    raw = execFileSync("git", [...GIT_LIST, "--", rootAbs], {
+      cwd: rootAbs,
+      encoding: "utf8",
+      // A large repository produces a large listing; the enumeration fails
+      // loudly rather than truncating the scan scope.
+      maxBuffer: MAX_LISTING_BYTES,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    const stderr = String((error as { stderr?: Buffer | string }).stderr ?? "").trim();
+    if (status === GIT_NOT_A_REPOSITORY) {
+      throw new Error(
+        `${rootAbs} is not a git work tree, so the repository's own ignore rules cannot decide what is source; ` +
+          "point --root at a checkout, or pass explicit source files as scan targets",
+      );
+    }
+    throw new Error(`git could not list files under ${rootAbs}: ${stderr || (error as Error).message}`);
+  }
+  // Git prints every path relative to the directory it ran in, which is `root`
+  // rather than the invoking process's directory. Resolving against the
+  // invoking cwd instead puts the project's files in the wrong place — the
+  // Framework's tree, in the case that found this — and the scan then targets
+  // files that do not exist, which is reported as an invalid scanning root.
+  return raw
+    .split("\0")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => resolve(rootAbs, entry));
+}
+
+/** The largest source-file listing captured before enumeration fails. */
+const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 
 /** Rule ids declared by a Semgrep config file, in file order. */
 export function readRuleIds(configPath: string, options: Pick<ScanOptions, "root"> = {}): string[] {
@@ -351,7 +478,15 @@ export function ruleConfigMismatch(
   };
 }
 
-/** Scan a project's own source, excluding dependencies and build output. */
+/**
+ * Scan a project's own source.
+ *
+ * The target set already excludes generated output, dependencies, and ignored
+ * files, because it is what Git reports: only an explicit exclusion the caller
+ * passes removes anything further. A submodule is reported rather than skipped:
+ * Git lists the gitlink and not the files inside it, so silently dropping it
+ * would make an unscanned tree read as a clean one.
+ */
 export function checkRepository(
   available = semgrepAvailable(),
   options: ScanOptions = {},
@@ -371,14 +506,7 @@ export function checkRepository(
   if (mismatch) return [mismatch];
   let files: string[];
   try {
-    files = sourceFiles(root, [
-      "node_modules",
-      ".git",
-      "dist",
-      "coverage",
-      ".turbo",
-      ...(options.exclude ?? []),
-    ]);
+    files = sourceFiles(root, options.exclude ?? []);
   } catch (error) {
     return [{ ok: false, message: `cannot enumerate source files under ${root}: ${(error as Error).message}` }];
   }

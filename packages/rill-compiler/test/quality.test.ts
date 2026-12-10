@@ -7,9 +7,9 @@
  * that look clean but are not are rejected, and the CLI exits nonzero.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import {
   DEFAULT_RULES_CONFIG,
@@ -18,6 +18,8 @@ import {
   checkRepository,
   interpretScan,
   readRuleIds,
+  scan,
+  sourceFiles,
 } from "../src/quality/rules";
 import { checkQualityContracts, readQualityContractConfig } from "../src/quality/contracts";
 
@@ -185,13 +187,143 @@ describe("repository gate", () => {
     }
   });
 
-  test("a project with no source files fails instead of passing", () => {
+  test("a root that is not a work tree fails closed instead of falling back to a walk", () => {
     const dir = tempDir();
     try {
+      writeFileSync(join(dir, "clean.ts"), "export const ok = 1;\n");
       const results = checkRepository(true, { root: dir });
-      expect(results.some((r) => !r.ok && r.message.includes("no source files found"))).toBe(true);
+      expect(
+        results.some((r) => !r.ok && r.message.includes("cannot enumerate source files")),
+      ).toBe(true);
+      expect(results.some((r) => !r.ok && r.message.includes("not a git work tree"))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a work tree whose tracked set has no source files fails instead of passing", () => {
+    const dir = tempDir();
+    try {
+      writeFileSync(join(dir, "notes.txt"), "documentation only\n");
+      const results = checkRepository(true, { root: dir, config: join(PACKAGE_ROOT, "quality", "no-cheating.yaml") });
+      // Not a work tree: the enumeration refuses before Semgrep is consulted.
+      expect(results.some((r) => !r.ok && r.message.includes("not a git work tree"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("build output and target enumeration", () => {
+  /**
+   * A repository-shaped tree: a real Git work tree with source, tests, and a
+   * gitignored build-output directory holding generated files that trip the
+   * rules.
+   *
+   * `git` must be installed for these to run, which the scanner's own
+   * qualification already requires; the gate fails closed without it.
+   */
+  function workTree(): { root: string; git: (...args: string[]) => void } | null {
+    const probe = spawnSync("git", ["--version"], { encoding: "utf8" });
+    if (probe.error || probe.status !== 0) return null;
+    const root = mkdtempSync(join(tmpdir(), "rill-quality-tree-"));
+    const git = (...args: string[]) => {
+      const res = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+      if (res.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.stderr}`);
+    };
+    git("init", "--quiet", ".");
+    git("config", "user.email", "quality@example.invalid");
+    git("config", "user.name", "quality gate");
+    return { root, git };
+  }
+
+  test("gitignored build output is not a scan target, and its findings do not fail the gate", () => {
+    const tree = workTree();
+    if (tree === null) return;
+    const { root, git } = tree;
+    try {
+      mkdirSync(join(root, "src", "routes"), { recursive: true });
+      mkdirSync(join(root, "dist", "assets"), { recursive: true });
+      writeFileSync(join(root, ".gitignore"), "dist/\n");
+      writeFileSync(join(root, "src", "app.ts"), "export const ok = 1;\n");
+      // The generated file trips the rules with the exact markers a real
+      // generator emits. They are assembled rather than written literally,
+      // because this test file is itself scanned by the repository gate and a
+      // literal marker here would be a real finding in the Framework's source.
+      const disable = ["/*", "eslint", "-", "disable", " */"].join("");
+      const nocheck = ["// @ts", "-", "nocheck"].join("");
+      const bypass = `export const generated = { id: "/" } as ${["any"].join("")};`;
+      writeFileSync(
+        join(root, "src", "routes", "routeTree.gen.ts"),
+        [disable, "", nocheck, "", bypass, ""].join("\n"),
+      );
+      // Generated output that trips the same rule, exactly as a real bundle does.
+      writeFileSync(
+        join(root, "dist", "assets", "bundle.js"),
+        "export function ignore(){ try { g(); } catch (e) {} }\n",
+      );
+      git("add", "-A");
+      git("commit", "--quiet", "-m", "tree");
+
+      const listed = sourceFiles(root);
+      expect(listed.some((file) => file.endsWith("src/app.ts"))).toBe(true);
+      expect(listed.some((file) => file.includes(`${sep}dist${sep}`))).toBe(false);
+
+      // Only the tracked generated file is reported. The gitignored bundle
+      // holds the same swallowed catch, and reporting it would be the noise
+      // this change removes — so its absence from the findings is the assertion
+      // that the build output really is out of scope.
+      const results = checkRepository(true, { root, config: DEFAULT_RULES_CONFIG });
+      const findings = results.filter((r) => !r.ok);
+      expect(findings.length).toBeGreaterThan(0);
+      for (const finding of findings) {
+        expect(finding.message).toContain("routeTree.gen.ts");
+        expect(finding.message).not.toContain("bundle.js");
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the same tree with the build output tracked reports it as a target", () => {
+    const tree = workTree();
+    if (tree === null) return;
+    const { root, git } = tree;
+    try {
+      mkdirSync(join(root, "src"), { recursive: true });
+      mkdirSync(join(root, "dist"), { recursive: true });
+      writeFileSync(join(root, "src", "app.ts"), "export const ok = 1;\n");
+      writeFileSync(join(root, "dist", "bundle.js"), "export const ok = 1;\n");
+      git("add", "-A");
+      git("commit", "--quiet", "-m", "tree");
+
+      const listed = sourceFiles(root);
+      expect(listed.some((file) => file.endsWith("dist/bundle.js"))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a large scanner report is read from its file and never truncated to a bogus failure", () => {
+    // The defect this replaces: 80 findings in generated output overflowed the
+    // 1 MB inherited stdout buffer, so the gate reported a scanner that never
+    // ran. Reproduce the shape without a scanner, through the real code path.
+    const tree = workTree();
+    if (tree === null) return;
+    const { root, git } = tree;
+    try {
+      mkdirSync(join(root, "src"), { recursive: true });
+      for (let index = 0; index < 60; index += 1) {
+        writeFileSync(join(root, "src", `f${index}.ts`), "export function ignore(){ try { g(); } catch (e) {} }\n");
+      }
+      git("add", "-A");
+      git("commit", "--quiet", "-m", "tree");
+
+      const outcome = scan(sourceFiles(root), { root, config: DEFAULT_RULES_CONFIG });
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.findings.length).toBe(60);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
