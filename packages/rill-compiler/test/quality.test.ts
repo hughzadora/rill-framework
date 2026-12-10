@@ -7,7 +7,7 @@
  * that look clean but are not are rejected, and the CLI exits nonzero.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -27,6 +27,19 @@ const PACKAGE_ROOT = resolve(import.meta.dir, "..");
 const BIN = join(PACKAGE_ROOT, "bin", "rill-quality.ts");
 const TARGET = "src/clean.ts";
 
+/**
+ * Enumeration tests need a real Git work tree. Skip them honestly when Git is
+ * absent instead of returning early inside the test, which would read as a pass
+ * with zero assertions.
+ */
+const HAS_GIT = (() => {
+  const probe = spawnSync("git", ["--version"], { encoding: "utf8" });
+  return !probe.error && probe.status === 0;
+})();
+const testGit = test.skipIf(!HAS_GIT);
+/** Symlink and shell-script fixtures also need a POSIX host. */
+const testGitPosix = test.skipIf(!HAS_GIT || process.platform === "win32");
+
 const body = (overrides: Record<string, unknown> = {}) =>
   JSON.stringify({
     version: SEMGREP_VERSION,
@@ -39,6 +52,24 @@ const body = (overrides: Record<string, unknown> = {}) =>
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), "rill-quality-"));
+}
+
+/** A fresh Git work tree; the caller removes it. */
+function workTree(): { root: string; git: (...args: string[]) => void } {
+  const root = mkdtempSync(join(tmpdir(), "rill-quality-tree-"));
+  const git = (...args: string[]) => {
+    const res = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    if (res.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.stderr}`);
+  };
+  try {
+    git("init", "--quiet", ".");
+    git("config", "user.email", "quality@example.invalid");
+    git("config", "user.name", "quality gate");
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+  return { root, git };
 }
 
 describe("bundled assets", () => {
@@ -201,46 +232,24 @@ describe("repository gate", () => {
     }
   });
 
-  test("a work tree whose tracked set has no source files fails instead of passing", () => {
-    const dir = tempDir();
+  testGit("a work tree with no source files fails instead of passing", () => {
+    const tree = workTree();
+    const { root, git } = tree;
     try {
-      writeFileSync(join(dir, "notes.txt"), "documentation only\n");
-      const results = checkRepository(true, { root: dir, config: join(PACKAGE_ROOT, "quality", "no-cheating.yaml") });
-      // Not a work tree: the enumeration refuses before Semgrep is consulted.
-      expect(results.some((r) => !r.ok && r.message.includes("not a git work tree"))).toBe(true);
+      writeFileSync(join(root, "notes.txt"), "documentation only\n");
+      git("add", "-A");
+      git("commit", "--quiet", "-m", "tree");
+      const results = checkRepository(true, { root, config: DEFAULT_RULES_CONFIG });
+      expect(results.some((r) => !r.ok && r.message.includes("no source files found to scan"))).toBe(true);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
 
 describe("build output and target enumeration", () => {
-  /**
-   * A repository-shaped tree: a real Git work tree with source, tests, and a
-   * gitignored build-output directory holding generated files that trip the
-   * rules.
-   *
-   * `git` must be installed for these to run, which the scanner's own
-   * qualification already requires; the gate fails closed without it.
-   */
-  function workTree(): { root: string; git: (...args: string[]) => void } | null {
-    const probe = spawnSync("git", ["--version"], { encoding: "utf8" });
-    if (probe.error || probe.status !== 0) return null;
-    const root = mkdtempSync(join(tmpdir(), "rill-quality-tree-"));
-    const git = (...args: string[]) => {
-      const res = spawnSync("git", args, { cwd: root, encoding: "utf8" });
-      if (res.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.stderr}`);
-    };
-    git("init", "--quiet", ".");
-    git("config", "user.email", "quality@example.invalid");
-    git("config", "user.name", "quality gate");
-    return { root, git };
-  }
-
-  test("gitignored build output is not a scan target, and its findings do not fail the gate", () => {
-    const tree = workTree();
-    if (tree === null) return;
-    const { root, git } = tree;
+  testGit("gitignored build output is not a scan target, and its findings do not fail the gate", () => {
+    const { root, git } = workTree();
     try {
       mkdirSync(join(root, "src", "routes"), { recursive: true });
       mkdirSync(join(root, "dist", "assets"), { recursive: true });
@@ -285,10 +294,8 @@ describe("build output and target enumeration", () => {
     }
   });
 
-  test("the same tree with the build output tracked reports it as a target", () => {
-    const tree = workTree();
-    if (tree === null) return;
-    const { root, git } = tree;
+  testGit("the same tree with the build output tracked reports it as a target", () => {
+    const { root, git } = workTree();
     try {
       mkdirSync(join(root, "src"), { recursive: true });
       mkdirSync(join(root, "dist"), { recursive: true });
@@ -304,24 +311,133 @@ describe("build output and target enumeration", () => {
     }
   });
 
-  test("a large scanner report is read from its file and never truncated to a bogus failure", () => {
-    // The defect this replaces: 80 findings in generated output overflowed the
-    // 1 MB inherited stdout buffer, so the gate reported a scanner that never
-    // ran. Reproduce the shape without a scanner, through the real code path.
-    const tree = workTree();
-    if (tree === null) return;
-    const { root, git } = tree;
+  testGitPosix("a tracked symbolic link is not a scan target and does not fail the gate", () => {
+    const { root, git } = workTree();
     try {
       mkdirSync(join(root, "src"), { recursive: true });
-      for (let index = 0; index < 60; index += 1) {
-        writeFileSync(join(root, "src", `f${index}.ts`), "export function ignore(){ try { g(); } catch (e) {} }\n");
-      }
+      writeFileSync(join(root, "src", "real.ts"), "export const ok = 1;\n");
+      symlinkSync("real.ts", join(root, "src", "alias.ts"));
       git("add", "-A");
       git("commit", "--quiet", "-m", "tree");
 
-      const outcome = scan(sourceFiles(root), { root, config: DEFAULT_RULES_CONFIG });
+      const listed = sourceFiles(root);
+      expect(listed.some((file) => file.endsWith("src/real.ts"))).toBe(true);
+      expect(listed.some((file) => file.endsWith("src/alias.ts"))).toBe(false);
+
+      // Semgrep refuses a symlink as a scanning root, so targeting the link
+      // would fail a clean tree; the gate passes because it never does.
+      const results = checkRepository(true, { root, config: DEFAULT_RULES_CONFIG });
+      expect(results.every((r) => r.ok)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  testGit("a gitlink is reported instead of silently skipped, and an exclusion waives it", () => {
+    const { root, git } = workTree();
+    const nested = join(root, "nested");
+    try {
+      writeFileSync(join(root, "main.ts"), "export const ok = 1;\n");
+      mkdirSync(nested);
+      const nestedGit = (...args: string[]) => {
+        const res = spawnSync("git", args, { cwd: nested, encoding: "utf8" });
+        if (res.status !== 0) throw new Error(`nested git ${args.join(" ")} failed: ${res.stderr}`);
+      };
+      nestedGit("init", "--quiet", ".");
+      nestedGit("config", "user.email", "quality@example.invalid");
+      nestedGit("config", "user.name", "quality gate");
+      writeFileSync(join(nested, "inner.ts"), "export const inner = 1;\n");
+      nestedGit("add", "-A");
+      nestedGit("commit", "--quiet", "-m", "inner");
+      // Git records the nested repository as a gitlink and none of its files.
+      git("add", "-A");
+      git("commit", "--quiet", "-m", "outer");
+
+      const results = checkRepository(true, { root, config: DEFAULT_RULES_CONFIG });
+      expect(results.some((r) => !r.ok && r.message.includes("separate repository"))).toBe(true);
+      expect(results.some((r) => !r.ok && r.message.includes("nested"))).toBe(true);
+
+      // Excluding the path records that the separate repository is out of scope.
+      const waived = checkRepository(true, { root, config: DEFAULT_RULES_CONFIG, exclude: ["nested"] });
+      expect(waived.every((r) => r.ok)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  testGit("an untracked embedded repository is reported too", () => {
+    const { root, git } = workTree();
+    const nested = join(root, "nested");
+    try {
+      writeFileSync(join(root, "main.ts"), "export const ok = 1;\n");
+      mkdirSync(nested);
+      const nestedGit = (...args: string[]) => {
+        const res = spawnSync("git", args, { cwd: nested, encoding: "utf8" });
+        if (res.status !== 0) throw new Error(`nested git ${args.join(" ")} failed: ${res.stderr}`);
+      };
+      nestedGit("init", "--quiet", ".");
+      nestedGit("config", "user.email", "quality@example.invalid");
+      nestedGit("config", "user.name", "quality gate");
+      writeFileSync(join(nested, "inner.ts"), "export const inner = 1;\n");
+      nestedGit("add", "-A");
+      nestedGit("commit", "--quiet", "-m", "inner");
+      // Only the outer file is tracked; Git lists the nested repository as a
+      // bare `nested/` entry and none of its files.
+      git("add", "main.ts");
+      git("commit", "--quiet", "-m", "outer");
+
+      const results = checkRepository(true, { root, config: DEFAULT_RULES_CONFIG });
+      expect(results.some((r) => !r.ok && r.message.includes("separate repository"))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  testGitPosix("a report larger than the inherited stdout buffer is read from its file", () => {
+    // The defect: a large-but-valid report overflowed the 1 MB inherited stdout
+    // buffer, so the gate reported a scanner that never ran. The fake scanner
+    // writes its report only to the `--output` file and nothing to stdout, so a
+    // runner that still read stdout would get an empty body and fail; the real
+    // runner reads the file and parses every finding.
+    const { root, git } = workTree();
+    try {
+      mkdirSync(join(root, "src"), { recursive: true });
+      const target = join(root, "src", "app.ts");
+      writeFileSync(target, "export const ok = 1;\n");
+      git("add", "-A");
+      git("commit", "--quiet", "-m", "tree");
+
+      const marker = join(root, "report-bytes.txt");
+      const fake = join(root, "fake-semgrep");
+      const count = 3000;
+      writeFileSync(
+        fake,
+        [
+          "#!/bin/sh",
+          'out=""; prev=""; for arg in "$@"; do if [ "$prev" = "--output" ]; then out="$arg"; fi; prev="$arg"; done',
+          "pad=$(printf '%0700d' 0)",
+          "{",
+          `  printf '{"version":"${SEMGREP_VERSION}","errors":[],"paths":{"scanned":["%s"]},"skipped_rules":[],"results":[' "${target}"`,
+          "  i=0",
+          `  while [ $i -lt ${count} ]; do`,
+          "    [ $i -gt 0 ] && printf ','",
+          `    printf '{"check_id":"x.rill-no-swallowed-error","path":"%s","start":{"line":1},"extra":{"message":"%s"}}' "${target}" "$pad"`,
+          "    i=$((i+1))",
+          "  done",
+          "  printf ']}'",
+          '} > "$out"',
+          `wc -c < "$out" > "${marker}"`,
+          "exit 1",
+          "",
+        ].join("\n"),
+      );
+      chmodSync(fake, 0o755);
+
+      const outcome = scan(sourceFiles(root), { root, command: fake, config: DEFAULT_RULES_CONFIG });
       expect(outcome.error).toBeUndefined();
-      expect(outcome.findings.length).toBe(60);
+      expect(outcome.findings.length).toBe(count);
+      // Prove the scenario: the report really did exceed the 1 MB pipe cap.
+      expect(Number(readFileSync(marker, "utf8").trim())).toBeGreaterThan(1024 * 1024);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

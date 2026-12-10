@@ -146,7 +146,7 @@ describe("Semgrep result interpretation", () => {
 
   test("a directory target fails instead of accepting any scanned descendant", () => {
     const outcome = interpretScan(0, body(), "", ["scripts"]);
-    expect(outcome.error).toContain("must be a file");
+    expect(outcome.error).toContain("must be a regular file");
   });
 
   test("a result without a rule id fails", () => {

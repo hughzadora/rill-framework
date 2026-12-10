@@ -36,11 +36,23 @@
  * `git ls-files --cached --others --exclude-standard` scoped to the root gives
  * both properties at once, and a Git failure is a failure rather than a
  * fallback to the walk that caused the defect.
+ *
+ * Two entries Git lists are not scan targets, and both are handled explicitly
+ * rather than dropped:
+ *
+ *   - A symbolic link is skipped. Git lists the link and Semgrep refuses a
+ *     symlink as a scanning root, so passing it would fail a clean tree; the
+ *     file it points to is itself a target, so the link adds no coverage.
+ *   - A submodule or embedded repository fails the gate. Git lists it as a
+ *     gitlink (tracked) or as a bare `dir/` entry (untracked) and never the
+ *     files inside it, so treating it as absent would let an unscanned tree
+ *     read as a clean one. The path must be excluded deliberately to record
+ *     that it is out of scope.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
-import { extname, join, resolve, sep } from "node:path";
+import { extname, join, relative, resolve, sep } from "node:path";
 
 const PACKAGE_ROOT = resolve(import.meta.dir, "../..");
 
@@ -257,10 +269,10 @@ export function interpretScan(
     if (!existsSync(targetAbs)) {
       return { findings: [], error: `scan target does not exist: ${target}` };
     }
-    if (!statSync(targetAbs).isFile()) {
+    if (lstatSync(targetAbs).isFile() !== true) {
       return {
         findings: [],
-        error: `scan target must be a file, not a directory: ${target}; enumerate its source files`,
+        error: `scan target must be a regular file, not a directory or symbolic link: ${target}; enumerate its source files`,
       };
     }
     if (!scannedAbs.includes(targetAbs)) {
@@ -374,22 +386,47 @@ function isSourceFile(path: string): boolean {
  * excluded and tests are included (see the module comment for why each half
  * matters). A `root` outside a work tree is a failure: falling back to a
  * filesystem walk is what reintroduced the build-output defect, so the caller
- * is told to point `--root` at a checkout or pass explicit targets instead.
+ * is told to point `--root` at a Git checkout instead.
+ *
+ * Symbolic links are not returned: Semgrep refuses a symlink as a scanning
+ * root, and the file it points to is a target in its own right.
  */
 export function sourceFiles(root: string, exclude: string[] = []): string[] {
-  const rootAbs = resolve(root);
-  const excluded = exclude.map((path) => resolve(rootAbs, path));
-  const listed = listGitFiles(rootAbs);
-  const files: string[] = [];
-  for (const absolute of listed) {
-    if (excluded.some((path) => absolute === path || absolute.startsWith(`${path}${sep}`))) continue;
-    if (isSourceFile(absolute)) files.push(absolute);
-  }
-  return files.sort();
+  return enumerate(resolve(root), exclude).files;
 }
 
 /**
- * The files Git reports at `root`, as absolute paths, or an error.
+ * What the gate needs from Git at one root: the source files it can scan and
+ * the separate repositories it cannot.
+ *
+ * A nested repository is listed as a gitlink when tracked and as a bare `dir/`
+ * entry when untracked; neither carries the files behind it, so both are
+ * returned as `repositories` rather than silently disappearing into the
+ * extension filter.
+ */
+function enumerate(
+  rootAbs: string,
+  exclude: string[],
+): { files: string[]; repositories: string[] } {
+  const excluded = exclude.map((path) => resolve(rootAbs, path));
+  const isExcluded = (absolute: string) =>
+    excluded.some((path) => absolute === path || absolute.startsWith(`${path}${sep}`));
+  const listed = listGitFiles(rootAbs);
+  const files: string[] = [];
+  for (const absolute of listed.files) {
+    if (isExcluded(absolute) || !isSourceFile(absolute)) continue;
+    if (lstatSync(absolute, { throwIfNoEntry: false })?.isFile() !== true) continue;
+    files.push(absolute);
+  }
+  const repositories = [...listed.repositories, ...listGitLinks(rootAbs)].filter(
+    (absolute) => !isExcluded(absolute),
+  );
+  return { files: files.sort(), repositories: [...new Set(repositories)].sort() };
+}
+
+/**
+ * The entries Git reports at `root`, split into scannable files and separate
+ * repositories, as absolute paths.
  *
  * Spawning `git` from within `rootAbs` makes every relative path it prints
  * resolve against that root, whatever the invoking process's own working
@@ -397,8 +434,12 @@ export function sourceFiles(root: string, exclude: string[] = []): string[] {
  * consumer running the packaged CLI from outside the project still resolves
  * paths inside it. The pathspec scopes the listing to `root`, so a root that is
  * a subdirectory of a larger work tree reports only its own files.
+ *
+ * An untracked embedded repository is the one entry Git collapses to a bare
+ * `dir/`; every ordinary untracked directory is listed file by file, so a
+ * trailing slash identifies a separate repository precisely.
  */
-function listGitFiles(rootAbs: string): string[] {
+function listGitFiles(rootAbs: string): { files: string[]; repositories: string[] } {
   let raw: string;
   try {
     raw = execFileSync("git", [...GIT_LIST, "--", rootAbs], {
@@ -415,7 +456,7 @@ function listGitFiles(rootAbs: string): string[] {
     if (status === GIT_NOT_A_REPOSITORY) {
       throw new Error(
         `${rootAbs} is not a git work tree, so the repository's own ignore rules cannot decide what is source; ` +
-          "point --root at a checkout, or pass explicit source files as scan targets",
+          "point --root at a Git checkout",
       );
     }
     throw new Error(`git could not list files under ${rootAbs}: ${stderr || (error as Error).message}`);
@@ -425,15 +466,55 @@ function listGitFiles(rootAbs: string): string[] {
   // invoking cwd instead puts the project's files in the wrong place — the
   // Framework's tree, in the case that found this — and the scan then targets
   // files that do not exist, which is reported as an invalid scanning root.
-  return raw
-    .split("\0")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)
-    .map((entry) => resolve(rootAbs, entry));
+  // `-z` makes the NUL split exact, so the path is used verbatim: trimming it
+  // would rewrite a legal leading or trailing space into a different file.
+  const files: string[] = [];
+  const repositories: string[] = [];
+  for (const entry of raw.split("\0")) {
+    if (entry.length === 0) continue;
+    if (entry.endsWith("/")) repositories.push(resolve(rootAbs, entry));
+    else files.push(resolve(rootAbs, entry));
+  }
+  return { files, repositories };
 }
 
 /** The largest source-file listing captured before enumeration fails. */
 const MAX_LISTING_BYTES = 64 * 1024 * 1024;
+
+/** What the gitlink enumeration needs from Git: tracked entries with their mode. */
+const GIT_STAGE = ["ls-files", "--stage", "-z"];
+
+/** The Git file mode that marks a gitlink rather than a blob. */
+const GITLINK_MODE = "160000";
+
+/**
+ * The gitlinks Git reports at `root`, as absolute paths.
+ *
+ * A submodule and an embedded repository are both recorded as a gitlink: Git
+ * tracks the link and none of the content behind it. The gate cannot scan that
+ * content, so it reports the path instead of letting an unscanned tree pass.
+ */
+function listGitLinks(rootAbs: string): string[] {
+  let raw: string;
+  try {
+    raw = execFileSync("git", [...GIT_STAGE, "--", rootAbs], {
+      cwd: rootAbs,
+      encoding: "utf8",
+      maxBuffer: MAX_LISTING_BYTES,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    throw new Error(`git could not list submodules under ${rootAbs}: ${(error as Error).message}`);
+  }
+  const links: string[] = [];
+  for (const entry of raw.split("\0")) {
+    // Each entry is `<mode> <object> <stage>\t<path>`; `-z` disables quoting.
+    const tab = entry.indexOf("\t");
+    if (tab < 0 || entry.slice(0, GITLINK_MODE.length) !== GITLINK_MODE) continue;
+    links.push(resolve(rootAbs, entry.slice(tab + 1)));
+  }
+  return links.sort();
+}
 
 /** Rule ids declared by a Semgrep config file, in file order. */
 export function readRuleIds(configPath: string, options: Pick<ScanOptions, "root"> = {}): string[] {
@@ -483,9 +564,10 @@ export function ruleConfigMismatch(
  *
  * The target set already excludes generated output, dependencies, and ignored
  * files, because it is what Git reports: only an explicit exclusion the caller
- * passes removes anything further. A submodule is reported rather than skipped:
- * Git lists the gitlink and not the files inside it, so silently dropping it
- * would make an unscanned tree read as a clean one.
+ * passes removes anything further. A gitlink is a failure rather than a silent
+ * skip: Git lists the link and not the files inside it, so dropping it would
+ * make an unscanned tree read as a clean one. Excluding the path records that
+ * the separate repository is out of this gate's scope.
  */
 export function checkRepository(
   available = semgrepAvailable(),
@@ -501,15 +583,30 @@ export function checkRepository(
     ];
   }
   const root = options.root ?? process.cwd();
+  const rootAbs = resolve(root);
   const config = options.config ?? DEFAULT_RULES_CONFIG;
   const mismatch = ruleConfigMismatch(config, { root });
   if (mismatch) return [mismatch];
-  let files: string[];
+  let listed: { files: string[]; repositories: string[] };
   try {
-    files = sourceFiles(root, options.exclude ?? []);
+    listed = enumerate(rootAbs, options.exclude ?? []);
   } catch (error) {
     return [{ ok: false, message: `cannot enumerate source files under ${root}: ${(error as Error).message}` }];
   }
+  // A separate repository is reported before the empty check, so a tree that
+  // holds only a submodule names the real reason rather than "no source files".
+  if (listed.repositories.length > 0) {
+    return listed.repositories.map((absolute) => {
+      const path = relative(rootAbs, absolute);
+      return {
+        ok: false,
+        message:
+          `${path} is a separate repository (a submodule or embedded checkout); this gate cannot vouch for content it did not scan. ` +
+          `Run the gate in that repository, or pass --exclude ${path} to record it as out of scope`,
+      };
+    });
+  }
+  const files = listed.files;
   if (files.length === 0) {
     return [{ ok: false, message: "no source files found to scan" }];
   }
