@@ -505,7 +505,7 @@ export function pluginNamespace(
   const entries = init?.plugins ?? [];
   const entry = plugin
     ? entries.find((candidate) => candidate.path === plugin)
-    : entries.find((candidate) => candidate.path !== "builtin");
+    : entries.find((candidate) => candidate.name === "rill-framework");
   return entry?.name;
 }
 

@@ -578,10 +578,14 @@ describe("plugin namespace", () => {
     ]);
   });
 
-  test("a session with no plugin offers no Rill skill", () => {
-    expect(offeredSkills({ type: "system", subtype: "init", skills: ["deep-research"] }, undefined)).toEqual(
-      [],
-    );
+  test("a control session with external pstack offers no Rill skill", () => {
+    const control = {
+      type: "system",
+      subtype: "init",
+      skills: ["deep-research", "pstack:setup-pstack"],
+      plugins: [{ name: "pstack", path: "/opt/plugins/pstack" }],
+    };
+    expect(offeredSkills(control, undefined)).toEqual([]);
   });
 
   test("a snapshot under a different directory name is still recognised", () => {
