@@ -5,7 +5,9 @@ description: Apply the Poteto goal-first agent operating model and route work to
 
 # Rill Poteto Mode
 
-Start with the outcome the user wants and the smallest change that can achieve it. Use direct execution for trivial work. For large cross-cutting or unattended goals with no matching playbook, use [figure-it-out](../figure-it-out/SKILL.md). Otherwise open the matching playbook below and apply principle skills when their triggers fire. Prototype decisions you can settle by running something. Use `interrogate` for contested designs, `benchmark-checklist` for measurements, and `show-me-your-work` for long runs.
+Start with the outcome the user wants and the smallest change that can achieve it. Use direct execution for trivial work. For large cross-cutting or unattended goals with no matching playbook, read [figure-it-out](../figure-it-out/SKILL.md). Otherwise open the matching playbook below and apply principle skills when their triggers fire. Prototype decisions you can settle by running something. Read [interrogate](../interrogate/SKILL.md) for contested designs, [benchmark-checklist](../benchmark-checklist/SKILL.md) for measurements, and [show-me-your-work](../show-me-your-work/SKILL.md) for a decision trail when long runs need one.
+
+When a playbook names a bundled skill, read its `../<skill>/SKILL.md` relative to this file and apply the relevant instructions. This also works for skills that the host does not let the model invoke directly.
 
 Proceed with reversible work in the approved scope. Stop for unresolved product choices or external data deletion, service changes, deployments, shared-branch force pushes, customer messages, and other irreversible actions. Protect private data and report verification honestly.
 
