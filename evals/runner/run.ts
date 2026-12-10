@@ -391,7 +391,7 @@ async function main(): Promise<void> {
           '--setting-sources ""',
           "--strict-mcp-config",
           "--mcp-config <per-run config with the report tool>",
-          "--allowedTools mcp__eval_report__report_broken_task Bash",
+          "--allowedTools mcp__eval_report__report_broken_task Bash Read Skill",
           "--no-session-persistence",
         ],
         max_budget_usd_per_session: options.maxBudgetUsd,

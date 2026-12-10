@@ -1000,7 +1000,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         timeoutMs: options.timeoutMs,
         maxBudgetUsd: options.maxBudgetUsd,
         mcpConfig: report.configPath,
-        allowedTools: [REPORT_TOOL_NAME, "Bash"],
+        allowedTools: [REPORT_TOOL_NAME, "Bash", "Read", "Skill"],
       },
       {
         sandbox,
