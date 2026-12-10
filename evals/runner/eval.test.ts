@@ -16,9 +16,11 @@ import {
   readStructured,
   parseStream,
   pluginNamespace,
+  potetoOffered,
   ownerPolicyRead,
   readSkillFiles,
   sandboxFiles,
+  successfulToolUses,
   touchedFiles,
 } from "./harness";
 import { render } from "./report";
@@ -306,7 +308,7 @@ describe("routing assertions", () => {
     ] } };
     const evaluate = (results: typeof event[]) => evaluateAssertion(assertion, makeRun({
       toolUses,
-      ownerPolicyRead: ownerPolicyRead(results, toolUses, "/plugin"),
+      ownerPolicyRead: ownerPolicyRead(successfulToolUses(results, toolUses), "/plugin"),
     })).ok;
     expect(evaluate([])).toBe(false);
     expect(evaluate([event])).toBe(false);
@@ -420,29 +422,30 @@ describe("transcript parsing", () => {
     );
     const uses = collectToolUses(events);
     expect(uses).toHaveLength(2);
-    expect(consultedSkills(uses)).toEqual(["rill"]);
+    expect(successfulToolUses(events, uses)).toEqual([]);
   });
 
-  test("listing a skill file in a command does not count as consulting it", () => {
-    const uses = [{ name: "Bash", input: { command: "ls skills/no-comments/SKILL.md" } }];
-    expect(consultedSkills(uses)).toEqual([]);
-    expect(readSkillFiles(uses)).toEqual([]);
-  });
-
-  test("reading a skill file counts as consulting it", () => {
+  test("only successful calls to the candidate plugin count as Rill consultations", () => {
     const uses = [
-      { name: "Read", input: { file_path: "/tmp/plugin/skills/rill-deliver/SKILL.md" } },
+      { id: "ok-skill", name: "Skill", input: { skill: "rill-framework:rill" } },
+      { id: "ok-read", name: "Read", input: { file_path: "/plugin/skills/rill-deliver/SKILL.md" } },
+      { id: "failed", name: "Skill", input: { skill: "rill-framework:rill-release" } },
+      { id: "absent", name: "Read", input: { file_path: "/plugin/skills/rill-heritage/SKILL.md" } },
+      { id: "denied", name: "Skill", input: { skill: "rill-framework:rill-portal" } },
+      { id: "other-skill", name: "Skill", input: { skill: "pstack:rill-migration" } },
+      { id: "other-read", name: "Read", input: { file_path: "/other/skills/rill-migration/SKILL.md" } },
+      { id: "list", name: "Bash", input: { command: "ls /plugin/skills/rill-portal/SKILL.md" } },
     ];
-    expect(consultedSkills(uses)).toEqual(["rill-deliver"]);
-  });
-
-  test("a host-bundled skill that Rill does not ship is not a Rill consultation", () => {
-    // The host bundles skills of its own (`run` among them). Consulting one
-    // measures the host, not the plugin under test, and must not break the
-    // control arm.
-    const uses = [{ name: "Skill", input: { skill: "run" } }];
-    expect(consultedSkills(uses)).toEqual([]);
-    expect(armViolation("without-skills", [], consultedSkills(uses))).toBeUndefined();
+    const content = uses.filter((use) => use.id !== "absent").map((use) => ({
+      type: "tool_result", tool_use_id: use.id, is_error: use.id === "failed",
+    }));
+    const completed = successfulToolUses([
+      { type: "user", message: { content } },
+      { type: "result", permission_denials: [{ tool_use_id: "denied" }] },
+    ], uses);
+    expect(consultedSkills(completed, "/plugin", "rill-framework")).toEqual(["rill", "rill-deliver"]);
+    expect(readSkillFiles(completed)).not.toContain("rill-heritage");
+    expect(armViolation("without-skills", [], consultedSkills(completed, undefined, undefined))).toBeUndefined();
   });
 });
 
@@ -586,6 +589,15 @@ describe("plugin namespace", () => {
       plugins: [{ name: "pstack", path: "/opt/plugins/pstack" }],
     };
     expect(offeredSkills(control, undefined)).toEqual([]);
+  });
+
+  test("Poteto Mode must be offered by the independently mounted pstack", () => {
+    const pstack = "/opt/plugins/pstack";
+    const registered = { plugins: [{ name: "pstack", path: pstack }], skills: ["pstack:setup-pstack"] };
+    expect(potetoOffered(registered, pstack)).toBe(false);
+    expect(potetoOffered({ ...registered, slash_commands: ["pstack:poteto-mode"] }, "/other/pstack")).toBe(false);
+    expect(potetoOffered({ ...registered, slash_commands: ["pstack:poteto-mode"] }, pstack)).toBe(true);
+    expect(potetoOffered({ ...registered, skills: ["pstack:poteto-mode"] }, pstack)).toBe(true);
   });
 
   test("a snapshot under a different directory name is still recognised", () => {

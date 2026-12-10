@@ -382,28 +382,15 @@ export function touchedFiles(
   return [...touched].sort();
 }
 
-/**
- * The skill names the agent consulted, limited to the skills Rill ships.
- *
- * A native Skill invocation counts, and so does reading a bundled SKILL.md directly.
- * Listing a path in a shell command does not count: nothing was read.
- *
- * Only names the repository's `skills/` directory ships are kept. The host
- * also bundles skills of its own (for example `run`), and consulting one of
- * those is neither a Rill consultation nor an arm-contract violation: the
- * comparison is between the Rill skills and no Rill skills, not between the
- * Rill skills and the host's entire skill set.
- */
-export function consultedSkills(toolUses: ToolUse[]): string[] {
-  const names = new Set<string>();
-  for (const use of toolUses) {
-    if (use.name !== "Skill") continue;
-    const skill = use.input.skill;
-    if (typeof skill !== "string") continue;
-    names.add(bareSkillName(skill));
-  }
-  for (const name of readSkillFiles(toolUses)) names.add(name);
-  return [...names].filter((name) => RILL_SKILLS.has(name)).sort();
+export function consultedSkills(
+  completedTools: ToolUse[],
+  plugin: string | undefined,
+  namespace: string | undefined,
+): string[] {
+  return [...RILL_SKILLS].filter((name) => completedTools.some((use) =>
+    (use.name === "Skill" && namespace !== undefined && use.input.skill === `${namespace}:${name}`) ||
+    (use.name === "Read" && plugin !== undefined && use.input.file_path === join(plugin, "skills", name, "SKILL.md")),
+  )).sort();
 }
 
 /** The skill names this repository ships, read from `skills/` once. */
@@ -634,9 +621,13 @@ export function mcpServers(
 export function offeredSkills(init: StreamEvent | undefined, plugin: string | undefined): string[] {
   const namespace = pluginNamespace(init, plugin);
   if (namespace === undefined) return [];
-  return (init?.skills ?? [])
+  return [...new Set([...(init?.skills ?? []), ...(init?.slash_commands ?? [])])]
     .filter((skill) => skill.startsWith(`${namespace}:`))
     .map(bareSkillName);
+}
+
+export function potetoOffered(init: StreamEvent | undefined, pstack: string): boolean {
+  return pluginNamespace(init, pstack) === "pstack" && offeredSkills(init, pstack).includes("poteto-mode");
 }
 
 /**
@@ -1078,8 +1069,8 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
 
       const init = events.find((event) => event.type === "system" && event.subtype === "init");
       const availableSkills = offeredSkills(init, plugin);
-    const missingKernel = pluginNamespace(init, pstack) !== "pstack";
-      const consulted = consultedSkills(toolUses);
+      const completedTools = successfulToolUses(events, toolUses);
+      const consulted = consultedSkills(completedTools, plugin, pluginNamespace(init, plugin));
       const servers = mcpServers(init);
       const reportServer = servers.find((server) => server.name === REPORT_SERVER);
       // The report tool is part of the tool set both arms get, so a server
@@ -1114,8 +1105,8 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         fileNames: sandboxFiles(sandbox),
         touchedFiles: touchedFiles(sandbox, toolUses, options.fixture),
         consultedSkills: consulted,
-        readSkillFiles: readSkillFiles(toolUses),
-        ownerPolicyRead: plugin ? ownerPolicyRead(events, toolUses, plugin) : false,
+        readSkillFiles: readSkillFiles(completedTools),
+        ownerPolicyRead: plugin ? ownerPolicyRead(completedTools, plugin) : false,
         availableSkills,
         costUsd: final?.total_cost_usd ?? 0,
         inputTokens: totals?.inputTokens ?? usage?.inputTokens ?? 0,
@@ -1148,7 +1139,9 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         capped: ending.ending === "capped",
         cappedReason: ending.ending === "capped" ? ending.reason : undefined,
         sandboxed: boundary,
-        armViolation: missingKernel ? "external pstack was not loaded" : armViolation(options.arm, availableSkills, consulted, options.skill),
+        armViolation: !potetoOffered(init, pstack)
+          ? "external pstack Poteto Mode was not offered"
+          : armViolation(options.arm, availableSkills, consulted, options.skill),
       };
 
     return { record };
@@ -1327,12 +1320,29 @@ export function collectToolUses(events: StreamEvent[]): ToolUse[] {
   return uses;
 }
 
-export function ownerPolicyRead(events: StreamEvent[], toolUses: ToolUse[], rill: string): boolean {
+export function successfulToolUses(events: StreamEvent[], toolUses: ToolUse[]): ToolUse[] {
+  const completed = new Set<string>();
+  const denied = new Set<string>();
+  for (const event of events) {
+    if (event.type === "user") {
+      for (const block of event.message?.content ?? []) {
+        if (block.type === "tool_result" && block.tool_use_id) {
+          if (block.is_error) denied.add(block.tool_use_id);
+          else completed.add(block.tool_use_id);
+        }
+      }
+    } else if (event.type === "result") {
+      for (const entry of event.permission_denials ?? []) {
+        if (entry.tool_use_id) denied.add(entry.tool_use_id);
+      }
+    }
+  }
+  return toolUses.filter((use) => use.id && completed.has(use.id) && !denied.has(use.id));
+}
+
+export function ownerPolicyRead(completedTools: ToolUse[], rill: string): boolean {
   const policy = join(rill, "skills/rill/references/owner-policy.md");
-  const reads = new Set(toolUses.filter((use) => use.name === "Read" && use.input.file_path === policy).map((use) => use.id));
-  return events.some((event) => event.type === "user" && event.message?.content?.some((block) =>
-    block.type === "tool_result" && block.tool_use_id && !block.is_error && reads.has(block.tool_use_id),
-  ));
+  return completedTools.some((use) => use.name === "Read" && use.input.file_path === policy);
 }
 
 /** The shell commands in a set of tool calls, in the order they were called. */
