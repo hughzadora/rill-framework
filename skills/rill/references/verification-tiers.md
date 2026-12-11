@@ -8,8 +8,8 @@ Run the cheapest check that can catch a defect at the point where the defect can
 | --- | --- | --- | --- |
 | 0. Editor and commit hygiene | Every save and commit | EditorConfig normalization; staged-only format and lint; Conventional Commit message check | Seconds |
 | 1. Fast local | While editing | Formatter check, lint, type check, and unit tests for the affected files, package, or workspace | Seconds to a minute |
-| 2. Affected scope | After a coherent change | Architecture and dead-code checks, deterministic anti-bypass (Semgrep) rules, documentation validation, and the affected workspace's build and integration tests | Minutes |
-| 3. Full repository | Parent integration scope or independent change risk warrants full coverage | Whole-repository format, lint, type check, unit and integration tests, architecture, dead code, documentation, security, and production build; accessibility checks when the change is user-facing | Minutes |
+| 2. Affected scope | After a coherent change | Architecture and dead-code checks, deterministic anti-bypass (Semgrep) rules, any documentation or generated-file checks the project actually defines, and the affected workspace's build and integration tests | Minutes |
+| 3. Full repository | Parent integration scope or independent change risk warrants full coverage | Whole-repository format, lint, type check, unit and integration tests, architecture, dead code, documentation or generated-file checks when the project has them, security, and production build; accessibility checks when the change is user-facing | Minutes |
 | 4. UI and browser | Material UI or user-journey change, or an explicit acceptance requirement | Playwright against the production build, covering the main journey and relevant failure/recovery paths | Minutes |
 
 Rules:
@@ -18,7 +18,7 @@ Rules:
 - Determine parent/child from the repository's native issue relationship. Do not infer hierarchy from issue numbering, paired work across repositories, milestone, or prose.
 - A parent issue owns shared design and contracts, delivery order, downstream impact tracking, and integration acceptance. A child issue inherits approved parent decisions and checks its own acceptance criteria plus affected dependencies.
 - If a child needs to change a shared contract, stop implementation until the parent records the decision. Identify affected downstream issues and determine which existing evidence becomes stale; rerun only checks invalidated by the changed scope or candidate.
-- Documentation-only children run the relevant documentation/schema/Markdown checks, not the application suite by default. Shared-contract children run contract tests and checks for affected callers/dependencies. Parent integration candidates run the combined checks appropriate to the integrated scope.
+- Documentation-only children run the documentation, schema, and Markdown checks the project actually defines, not the application suite by default. Shared-contract children run contract tests and checks for affected callers/dependencies. Parent integration candidates run the combined checks appropriate to the integrated scope.
 - Tier 3 is not an automatic review gate for every issue or PR. Select it for parent integration candidates when the integrated scope warrants it, and for independent changes whose stated risk warrants full coverage. Repository-required branch checks always apply.
 - Tier 4 is conditional; run it for material UI/user-journey changes or explicit acceptance requirements.
 - Reuse a passing result for the same candidate and relevant scope. Link child results as evidence for their own SHAs; they do not establish that a different parent integration SHA passed. Verify the combined scope and affected interfaces on the parent candidate. Record checks, evidence SHA, and reasons for skips or stale results. A checklist alone cannot establish a pass.
@@ -35,7 +35,7 @@ Predictable ways to fake a pass belong in deterministic static checks, not in re
 
 Examples:
 
-- **Documentation child:** validate frontmatter/schema, generated index freshness, and Markdown formatting/lint where configured. No application suite by default; required checks still apply.
+- **Documentation child:** validate the schemas, generated outputs, and Markdown formatting the project actually defines, where configured. No application suite by default; required checks still apply.
 - **Shared-contract child:** test the changed contract and affected callers/integration paths. If the approved contract must change, get the parent decision first and identify which downstream evidence is invalidated.
 - **Parent integration candidate:** combine the required checks for the included children and interfaces on the parent candidate, and use the full repository tier if its scope or risk calls for it.
 - **Independent high-risk change:** a shared runtime upgrade with weak isolated coverage may warrant a full build and regression suite. Record why focused checks are insufficient.

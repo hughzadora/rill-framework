@@ -33,7 +33,7 @@
               "os": { "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": { "enum": ["macos", "linux", "windows"] } }
             },
             "allOf": [
-              { "if": { "properties": { "kind": { "const": "workflow" } } }, "then": { "required": ["workflow"], "properties": { "alt": { "pattern": "^Release workflow \\(manual dispatch available\\) status(?: for [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$" } } } },
+              { "if": { "properties": { "kind": { "const": "workflow" } } }, "then": { "required": ["workflow"], "properties": { "alt": { "pattern": "^(?:Release workflow \\(manual dispatch available\\) status(?: for [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?|Release workflow status for [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$" } } } },
               { "if": { "properties": { "kind": { "const": "platform" } } }, "then": { "required": ["platforms"], "properties": { "alt": { "pattern": "^Declared platforms:" } } } },
               { "if": { "properties": { "kind": { "const": "os" } } }, "then": { "required": ["os"], "properties": { "alt": { "pattern": "^Operating systems:" } } } },
               { "if": { "required": ["workflow"] }, "then": { "properties": { "kind": { "const": "workflow" } } } },

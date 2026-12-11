@@ -47,7 +47,7 @@
           "skill": {
             "type": "string",
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-            "description": "The Rill skill the with-skills arm applies to this task."
+            "description": "The Rill skill the active arm is expected to route to. The prompt never names it, and the runner never steers the run with it."
           },
           "prompt": {
             "type": "string",
@@ -98,9 +98,15 @@
                     "no_regex_in_files",
                     "markdown_refs_exist",
                     "command_matched",
+                    "command_count",
+                    "command_failed_then_succeeded",
                     "command_forbidden",
                     "no_edit_under",
                     "skill_not_consulted_any",
+                    "skill_consulted_any",
+                    "skill_consulted_before",
+                    "skill_consulted_order",
+                    "skill_consulted_pstack",
                     "structured_equals"
                   ]
                 },
@@ -108,7 +114,15 @@
                 "value": { "type": ["string", "boolean", "number", "null"] },
                 "regex": { "type": "string", "minLength": 1 },
                 "glob": { "type": "string", "minLength": 1 },
+                "fix_glob": { "type": "string", "minLength": 1 },
                 "path_prefix": { "type": "string", "minLength": 1 },
+                "min": { "type": "integer", "minimum": 1 },
+                "skill": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "One skill name, for an assertion about a single skill."
+                },
+                "before": { "type": "string", "minLength": 1 },
                 "skills": {
                   "type": "array",
                   "minItems": 1,
@@ -145,6 +159,14 @@
                   "then": { "required": ["regex"] }
                 },
                 {
+                  "if": { "properties": { "kind": { "const": "command_count" } } },
+                  "then": { "required": ["regex", "min"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "command_failed_then_succeeded" } } },
+                  "then": { "required": ["regex", "fix_glob"] }
+                },
+                {
                   "if": { "properties": { "kind": { "const": "command_forbidden" } } },
                   "then": { "required": ["regex"] }
                 },
@@ -154,6 +176,22 @@
                 },
                 {
                   "if": { "properties": { "kind": { "const": "skill_not_consulted_any" } } },
+                  "then": { "required": ["skills"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "skill_consulted_any" } } },
+                  "then": { "required": ["skills"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "skill_consulted_before" } } },
+                  "then": { "required": ["skill", "before"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "skill_consulted_order" } } },
+                  "then": { "required": ["skills"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "skill_consulted_pstack" } } },
                   "then": { "required": ["skills"] }
                 },
                 {

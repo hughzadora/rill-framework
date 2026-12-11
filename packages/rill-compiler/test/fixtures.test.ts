@@ -21,7 +21,9 @@ function stage(fixture: string): { root: string; config: string } {
   const root = mkdtempSync(join(tmpdir(), `rill-fixture-${fixture}-`));
   mkdirSync(join(root, ".git"), { recursive: true });
   writeFileSync(join(root, ".git", "config"), `[remote "origin"]\n\turl = ${ORIGINS[fixture]}\n`);
-  mkdirSync(join(root, ".github"), { recursive: true });
+  mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+  writeFileSync(join(root, ".github", "workflows", "release.yml"), "name: release\n");
+  writeFileSync(join(root, "LICENSE"), "fixture license\n");
   writeFileSync(join(root, "package.json"), readFileSync(join(source, "package.json")));
   writeFileSync(join(root, ".github/repo-metadata.json"), readFileSync(join(source, "repo-metadata.json")));
   const config = join(root, "rill-compiler.json");
@@ -125,5 +127,66 @@ describe("acceptance fixtures", () => {
     });
     expect(wrong.status).toBe(1);
     expect(wrong.stderr).toContain("wrong-repository");
+  });
+
+  test("a package build resolves targets above the package root without a .git directory", () => {
+    const source = join(PACKAGE_ROOT, "fixtures", "library");
+    const root = mkdtempSync(join(tmpdir(), "rill-archive-"));
+    mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+    mkdirSync(join(root, "packages", "rill-compiler"), { recursive: true });
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "archive-root" }));
+    writeFileSync(join(root, ".github", "workflows", "release.yml"), "name: release\n");
+    writeFileSync(join(root, "LICENSE"), "fixture license\n");
+    const packageRoot = join(root, "packages", "rill-compiler");
+    writeFileSync(join(packageRoot, "package.json"), readFileSync(join(source, "package.json")));
+    mkdirSync(join(packageRoot, "fixtures", "library"), { recursive: true });
+    writeFileSync(
+      join(packageRoot, "fixtures", "library", "repo-metadata.json"),
+      readFileSync(join(source, "repo-metadata.json")),
+    );
+    const config = join(packageRoot, "rill-compiler.json");
+    const input = JSON.parse(readFileSync(join(source, "rill-compiler.json"), "utf8")) as Record<string, any>;
+    input.sections.license.path = "../../LICENSE";
+    input.references["repo-metadata"] = "fixtures/library/repo-metadata.json";
+    input.identity.badges = [{ kind: "workflow", workflow: "release.yml" }];
+    writeFileSync(config, JSON.stringify(input));
+
+    const run = spawnSync("bun", [CLI, "build", "--config", config, "--root", packageRoot], {
+      cwd: PACKAGE_ROOT, encoding: "utf8",
+    });
+    expect(run.stderr).not.toContain("readme-target-missing");
+    expect(run.status).toBe(0);
+  });
+
+  test("a nested checkout owns its workflow and cannot reference the parent's license", () => {
+    const source = join(PACKAGE_ROOT, "fixtures", "library");
+    const parent = mkdtempSync(join(tmpdir(), "rill-parent-repo-"));
+    const root = join(parent, "nested");
+    mkdirSync(join(parent, ".github", "workflows"), { recursive: true });
+    mkdirSync(join(root, ".git"), { recursive: true });
+    mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(parent, "package.json"), JSON.stringify({ name: "parent-project" }));
+    writeFileSync(join(parent, "LICENSE"), "parent license\n");
+    writeFileSync(join(parent, ".github", "workflows", "ci.yml"), "name: parent\n");
+    writeFileSync(join(root, ".github", "workflows", "ci.yml"), "name: child\n");
+    writeFileSync(join(root, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n');
+    writeFileSync(join(root, "package.json"), readFileSync(join(source, "package.json")));
+    writeFileSync(join(root, ".github", "repo-metadata.json"), readFileSync(join(source, "repo-metadata.json")));
+    const input = JSON.parse(readFileSync(join(source, "rill-compiler.json"), "utf8")) as Record<string, any>;
+    input.sections.license.path = "../LICENSE";
+    input.references["repo-metadata"] = ".github/repo-metadata.json";
+    input.identity.badges = [{ kind: "workflow", workflow: "ci.yml" }];
+    const config = join(root, "rill-compiler.json");
+    writeFileSync(config, JSON.stringify(input));
+
+    const loaded = readInput(config, PACKAGE_ROOT);
+    expect(loaded.valid).toBe(true);
+    if (!loaded.valid) return;
+    const result = compile(loaded.input, { repoRoot: root });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ["readme-target-missing", "sections.license.path"],
+    ]);
   });
 });

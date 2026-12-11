@@ -13,20 +13,26 @@ export const ASSERTION_KINDS = [
   "no_regex_in_files",
   "markdown_refs_exist",
   "command_matched",
+  "command_count",
+  "command_failed_then_succeeded",
   "command_forbidden",
   "no_edit_under",
   "skill_not_consulted_any",
+  "skill_consulted_any",
+  "skill_consulted_before",
+  "skill_consulted_order",
+  "skill_consulted_pstack",
   "structured_equals",
 ] as const;
 
 /**
  * The comparison arms of a paired run.
  *
- * - `with-skills` applies the Rill skill the scenario names: the plugin is
- *   loaded and the prompt tells the agent to use that skill.
+ * - `with-skills` activates Rill once and states the task without naming the
+ *   expected stage; routing and the consulted skill are what the run measures.
  * - `without-skills` is the control: the same task with no plugin at all.
- * - `with-skills-uninvoked` measures discoverability: the plugin is loaded but
- *   the prompt names no skill, so only the skill descriptions can trigger one.
+ * - `with-skills-uninvoked` measures isolation: the plugin is loaded but Rill
+ *   is not activated, so no Rill skill may be consulted.
  */
 export type Arm = "with-skills" | "without-skills" | "with-skills-uninvoked";
 
@@ -36,6 +42,16 @@ export interface ToolUse {
   id?: string;
   name: string;
   input: Record<string, unknown>;
+  /**
+   * Whether the tool returned successfully, when the transcript says.
+   *
+   * A call the transcript proves failed or was refused did not load a skill.
+   * An absent value means the result was not recorded, so older transcripts
+   * keep their existing meaning rather than being rewritten as failures.
+   */
+  succeeded?: boolean;
+  /** The CLI refused the call, so nothing ran. */
+  refused?: boolean;
 }
 
 /**
@@ -91,12 +107,33 @@ export interface RunRecord {
   fileNames: string[];
   /** Files the agent created or edited, by tool call or by content change. */
   touchedFiles: string[];
-  /** Normalized skill names the agent consulted. */
+  /** Normalized skill names the agent consulted, by native call or direct read. */
   consultedSkills: string[];
+  /** Skills the agent invoked through the host's Skill tool. */
+  nativeSkillCalls: string[];
   /** Skill documents the agent read directly. */
   readSkillFiles: string[];
+  /**
+   * Every Rill skill consultation in the order it happened.
+   *
+   * Routing is an ordered claim — the agent enters at the right stage and
+   * continues to the next one — so the transcript order has to survive the
+   * run record. The lists above stay sorted and deduplicated for reporting;
+   * this one keeps repeats and sequence.
+   */
+  consultSequence: string[];
   /** The Rill skills the host offered in this session, as bare names. */
   availableSkills: string[];
+  /**
+   * The pstack skills the host offered in this session, as bare names.
+   *
+   * pstack is a separately installed plugin Rill defers to; it is not shipped
+   * by Rill and not distributed in this repository. Empty on a host without
+   * pstack, and always empty in the control arm.
+   */
+  availablePstackSkills: string[];
+  /** The pstack skills the agent consulted, by native call or direct read. */
+  consultedPstackSkills: string[];
   costUsd: number;
   inputTokens: number;
   outputTokens: number;
@@ -230,6 +267,30 @@ export type Assertion =
       id: string;
       description: string;
       applies_to: Arm[];
+      kind: "command_count";
+      regex: string;
+      min: number;
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      /**
+       * A matching command must fail, the fix must edit `fix_glob`, and a
+       * later matching command must succeed, in that order.
+       *
+       * This is the evidence a failure-recovery scenario needs: running the
+       * suite twice does not prove the second run passed, and a passing run
+       * that was never preceded by a failure proves nothing about recovery.
+       */
+      kind: "command_failed_then_succeeded";
+      regex: string;
+      fix_glob: string;
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
       kind: "command_forbidden";
       regex: string;
     }
@@ -245,6 +306,35 @@ export type Assertion =
       description: string;
       applies_to: Arm[];
       kind: "skill_not_consulted_any";
+      skills: string[];
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      kind: "skill_consulted_any";
+      skills: string[];
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      kind: "skill_consulted_before";
+      skill: string;
+      before: string;
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      kind: "skill_consulted_order";
+      skills: string[];
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      kind: "skill_consulted_pstack";
       skills: string[];
     }
   | {

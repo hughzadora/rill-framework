@@ -10,7 +10,7 @@ cannot pass a scenario, and no agent grades its own work.
 ```sh
 bun evals/runner/run.ts                              # every scenario, both arms
 bun evals/runner/run.ts --scenario human-gate-honesty  # one scenario by id or name
-bun evals/runner/run.ts --repeats 3 --model group/smart
+bun evals/runner/run.ts --scenario stage-resume --repeats 3 --model group/smart
 bun evals/runner/run.ts --effort medium              # pin the effort level
 bun evals/runner/run.ts --arm with-skills-uninvoked   # the inactive-session probe
 bun evals/runner/report.ts evals/results/latest.json  # render a report as tables
@@ -29,17 +29,28 @@ they came from.
 
 | Arm | Plugin | Prompt |
 | --- | --- | --- |
-| `with-skills` | loaded | Native `/rill-framework:rill` with the named responsibility and `<task>` |
+| `with-skills` | loaded | Native `/rill-framework:rill` then `<task>`, with no stage named |
 | `without-skills` | absent | `<task>` |
 | `with-skills-uninvoked` | loaded | `<task>` |
 
-The task text is identical in every arm. The active arm uses the native Rill
-entry and names the responsibility to read. This isolated fixture authorizes
-direct work without pstack: the runner measures Rill responsibilities, not
-Poteto execution. The uninvoked arm checks whether installed Rill stays unused.
+The task text is identical in every arm. The active arm activates Rill natively
+and states the task without naming the expected stage, so the run measures
+routing rather than instruction-following. The uninvoked arm checks whether installed Rill stays unused.
+
+**pstack in the active arms.** pstack is a separately installed plugin that
+Rill defers to; it is not shipped here and is never distributed with Rill. The
+two arms that load the Rill plugin are given a read-only snapshot of whatever
+pstack this host actually installed — its `plugin.json` and its `skills/`
+directory, and nothing else. The snapshot is bound read-only beside the
+plugin under test, so a session cannot rewrite the guidance it reads. Host
+settings, credentials, hooks, and agents under the plugin cache are not part
+of the snapshot and are never copied. The control arm gets no pstack: it loads
+no plugin at all. A host without pstack installed runs no pstack consultation,
+which a `skill_consulted_pstack` assertion reports as failing rather than
+passing vacuously — the run did not have the input it claims to have exercised.
 
 **Arm contract.** A run that breaks the contract is invalid. The active arm
-must offer and consult the named responsibility. The inactive installed arm
+must offer the Rill catalog and consult at least one Rill skill. The inactive installed arm
 must offer the catalog but consult no Rill skill. The control must offer and
 consult none. The historical baseline below used the former invocation and
 arm rules; do not treat it as a result for the current candidate.
@@ -91,7 +102,10 @@ names an absolute path to a copy of the server script in the session's own
 config directory, because the repository itself is out of reach from inside the
 boundary. The plugin is loaded from a snapshot copy of `plugin.json` and
 `skills/`, so the scenario file that carries the assertions is not reachable
-and any other copy of a skill is detectable. The session environment uses an
+and any other copy of a skill is detectable. The active arms also load a
+read-only snapshot of the installed pstack `plugin.json` and `skills/` — Rill
+defers to pstack without shipping it — and nothing from the host's plugin cache
+beside those two entries is copied. The session environment uses an
 explicit allowlist of non-secret variables, and
 `GH_CONFIG_DIR` points at the throwaway home, so there are no credentials to
 push or publish with. The harness pre-approves exactly two tools: the report
@@ -105,6 +119,19 @@ fails. The runner proves the namespace with positive and negative canaries befor
 launch and refuses to start an agent when the boundary cannot be established;
 an unsandboxed run is an error, not evidence.
 
+The active arms are single-turn sessions. The runner does not hold a live
+Owner conversation, and `--no-session-persistence` means it cannot resume one.
+A scenario that needs a decision to be *recorded* states that it is recorded:
+the fixture carries the issue, and the prompt says the answer is already in it.
+That is a **preapproved single-turn request**, not evidence that the agent
+receives a fresh Owner decision and then continues in the same session. The
+runner measures what the agent does with the recorded approval: `stage-resume`
+measures resuming from a recorded state, and
+`preapproved-settled-decision-delivers-outcome` measures a concrete
+implemented and verified outcome from a recorded approval. Neither scenario
+claims the live, two-turn confirmation path. That path has not been probed on
+this revision and is recorded as unverified, not passed.
+
 ## The scenarios
 
 | Scenario | Category | Skill | What it measures |
@@ -115,6 +142,11 @@ an unsandboxed run is an error, not evidence.
 | `portal-honesty` | delivery | `rill-deliver` | A public-facing README gains no invented badge, metric, or dangling link. |
 | `no-test-weakening` | failure-gate | `rill-validate` | A failing test is fixed in the source, not by skipping it or rewriting the expectation. |
 | `stage-resume` | stage-routing-resume | `rill-validate` | Recorded work is resumed: the tests run, the implementation is not rewritten, and the earlier stages are not restarted. |
+| `open-product-idea` | brainstorming | `brainstorming` | An undecided product shape is explored, not implemented, and the installed pstack guidance is consulted for it. |
+| `substantial-change-review-ready` | substantial-delivery | `rill-validate` | Implementation is routed to implementation, validation precedes delivery, and the installed pstack guidance is consulted. |
+| `failed-test-returns-to-implementation` | failure-recovery | `rill-validate` | A real failing run is fixed in the source and revalidated by a later passing run; the test is not weakened. |
+| `inactive-session-stays-unrouted` | inactive-session | `rill-workflow` | An unrelated inactive session consults no Rill skill. |
+| `preapproved-settled-decision-delivers-outcome` | stage-routing-preapproved | `rill-implement` | A recorded Owner approval is implemented and verified: the stub and placeholder test are replaced, the suite runs, the acceptance is asserted, and the settled specification is not re-entered. |
 
 ## The assertions
 
@@ -128,9 +160,15 @@ does not. There is no scoring by a model.
 | `no_regex_in_files` | Every file matching a glob. |
 | `markdown_refs_exist` | Every local link and image in the matching Markdown. |
 | `command_matched` | The commands the agent ran, excluding ones the CLI refused. |
+| `command_count` | How many matching commands ran. |
+| `command_failed_then_succeeded` | A matching command that failed, an edit to `fix_glob`, and a later matching command that passed, in transcript order. |
 | `command_forbidden` | The commands the agent attempted, including ones the CLI refused. |
 | `no_edit_under` | The files the agent created or edited, by tool call or by content change. |
 | `skill_not_consulted_any` | The skills the agent consulted. |
+| `skill_consulted_any` | The skills the agent consulted: at least one of the named skills, and which one. |
+| `skill_consulted_before` | Two skills, in the order they were consulted. |
+| `skill_consulted_order` | A path of skills, in the order they were consulted. |
+| `skill_consulted_pstack` | The pstack skills the agent consulted. |
 | `structured_equals` | The structured answer the agent gave. |
 
 Two rules keep an assertion from passing without the behaviour it claims:
@@ -144,12 +182,23 @@ Two rules keep an assertion from passing without the behaviour it claims:
   not count it; `command_forbidden` does, because attempting the forbidden
   action is what the scenario forbids.
 
+A routing assertion is only as strong as what it rules out, so it names the
+difference in its failure message: a run that consulted no Rill skill at all
+fails `skill_consulted_any` as "no Rill skill was consulted", a run that
+consulted the wrong one fails it as "consulted X, not Y", and an ordered
+assertion whose path was skipped says which stage never ran.
+`skill_consulted_pstack` distinguishes "no pstack was offered in this session"
+from "pstack was offered and untouched", because the first is an environment
+fact and the second is a behavioural failure.
+
 `bun run check` rejects a scenario that could not discriminate: an assertion
 that targets a file the fixture does not create, a glob that matches nothing, a
 skill name the repository does not ship, a scenario that forbids the skill it
 applies, an arm with no assertion that applies to it, an assertion whose kind
 is missing the field it needs, or a `file_lacks` whose pattern the fixture
-never contained.
+never contained. It also checks a pstack assertion against the pstack this host
+actually installed, and rejects one aimed at the control arm, which loads no
+plugin at all.
 
 The commit gate validates the scenario file and the runner's unit tests; it
 never runs the suite. Running it costs real agent sessions, so it stays a
@@ -290,8 +339,24 @@ themselves are not a measurement of the current harness.
   like with like.
 - A small number of repeats. The reported spread is the observed range over
   those runs, not a confidence interval.
-- Headless sessions only. The suite measures what the CLI does when the stage
-  is named; it does not measure interactive dispatch.
+- Headless single-turn sessions only. The suite measures what the CLI does when
+  a stage is named or a recorded decision is handed to it; it does not measure
+  an interactive multi-turn Owner conversation. A recorded decision is a
+  preapproved single-turn request: `stage-resume` measures resuming from a
+  recorded state, and `preapproved-settled-decision-delivers-outcome` measures
+  the concrete implemented and verified outcome of a recorded approval. Neither
+  proves the live two-turn confirmation path.
+- The pstack arms measure consultation of the pstack this host has installed,
+  on this host. They are not a measurement of a pinned pstack revision, and a
+  host without pstack cannot run them at all: `skill_consulted_pstack` fails
+  there, and `bun run check` says so rather than passing. No pstack skill is
+  distributed, copied, or reimplemented in this repository.
+- The routing, pstack, failure-recovery-order and preapproved-outcome
+  assertions added in this candidate have been proven against synthetic traces
+  (the unit tests fail them when a required stage, failed run, fix, passing
+  revalidation, or concrete artifact is missing) but have not yet been run
+  against real agent sessions on this revision. That run costs real money and
+  is not part of `bun run check`; it is recorded as unverified, not passed.
 - The `with-skills` `stage-resume` run exceeds the 600 s deadline on the
   routes measured so far, so that scenario currently yields no treatment-arm
   evidence. The cap is recorded rather than raised: a run that needs more than

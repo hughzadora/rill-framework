@@ -41,6 +41,17 @@ interface Options {
   maxBudgetUsd: number;
 }
 
+function selectRuns(options: Options) {
+  const file = JSON.parse(readFileSync(resolve(REPO_ROOT, SCENARIOS), "utf8")) as ScenarioFile;
+  return file.scenarios
+    .filter(({ id, name }) => options.scenarios.length === 0 ||
+      options.scenarios.includes(String(id)) || options.scenarios.includes(name))
+    .map((scenario) => ({
+      scenario: { ...scenario, id: String(scenario.id) },
+      arms: options.arms.filter((arm) => scenario.arms.includes(arm)),
+    }));
+}
+
 /** Parse the command line. */
 export function parseArgs(argv: string[]): Options {
   const options: Options = {
@@ -84,17 +95,22 @@ export function parseArgs(argv: string[]): Options {
   if (!Number.isFinite(options.maxBudgetUsd) || options.maxBudgetUsd <= 0) {
     throw new Error("--max-budget-usd must be a finite positive number");
   }
-  const scenarioCount = argv.filter((arg) => arg === "--scenario").length || 6;
-  const armCount = options.arms.length || 2;
-  const suiteBudget = scenarioCount * armCount * options.repeats * options.maxBudgetUsd;
+  if (options.arms.length === 0) options.arms = ["with-skills", "without-skills"];
+  options.arms = [...new Set(options.arms)];
+  return options;
+}
+
+export function planRuns(options: Options) {
+  const plan = selectRuns(options);
+  const armCount = plan.reduce((count, { arms }) => count + arms.length, 0);
+  if (armCount === 0) throw new Error("no runs match the requested scenarios and arms");
+  const suiteBudget = armCount * options.repeats * options.maxBudgetUsd;
   if (suiteBudget > MAX_SUITE_BUDGET_USD) {
     throw new Error(
       `requested total suite budget $${suiteBudget.toFixed(2)} exceeds $${MAX_SUITE_BUDGET_USD}`,
     );
   }
-  if (options.arms.length === 0) options.arms = ["with-skills", "without-skills"];
-  options.arms = [...new Set(options.arms)];
-  return options;
+  return plan;
 }
 
 /** Run one scenario in one arm, repeated as configured. */
@@ -107,7 +123,7 @@ async function runScenario(
   const records: RunRecord[] = [];
   for (let repeat = 1; repeat <= options.repeats; repeat += 1) {
     process.stderr.write(`  ${scenario.name} [${arm}] run ${repeat}/${options.repeats}\n`);
-    const prompt = composePrompt(arm, scenario.prompt, scenario.skill);
+    const prompt = composePrompt(arm, scenario.prompt);
     let record: RunRecord;
     try {
       record = (
@@ -118,7 +134,6 @@ async function runScenario(
           scenarioId: scenario.name,
           model: options.model,
           effort: options.effort,
-          skill: scenario.skill,
           fixture: scenario.fixture,
           setup: scenario.setup,
           structured: scenario.structured,
@@ -163,7 +178,10 @@ async function runScenario(
         cache_creation_input_tokens: 0,
         duration_ms: 0,
         consulted_skills: [],
+        consulted_sequence: [],
         available_skills: [],
+        available_pstack_skills: [],
+        consulted_pstack_skills: [],
         read_skill_files: [],
         tool_sequence: [],
         commands: [],
@@ -217,7 +235,11 @@ async function runScenario(
       model: record.model,
       served_model: record.servedModel,
       consulted_skills: record.consultedSkills,
+      consulted_sequence: record.consultSequence,
       available_skills: record.availableSkills,
+      available_pstack_skills: record.availablePstackSkills,
+      consulted_pstack_skills: record.consultedPstackSkills,
+      native_skill_calls: record.nativeSkillCalls,
       read_skill_files: record.readSkillFiles,
       tool_sequence: record.toolUses.map((use) => use.name),
       commands: record.commands,
@@ -350,20 +372,7 @@ export function summarize(outcomes: Record<string, unknown>[]): Summary {
 
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
-  const file = JSON.parse(readFileSync(resolve(REPO_ROOT, SCENARIOS), "utf8")) as ScenarioFile;
-  const scenarios = file.scenarios
-    .filter(
-      (scenario) =>
-        options.scenarios.length === 0 ||
-        options.scenarios.includes(String(scenario.id)) ||
-        options.scenarios.includes(scenario.name),
-    )
-    .map((scenario) => ({ ...scenario, id: String(scenario.id) })) as Scenario[];
-
-  if (scenarios.length === 0) {
-    console.error(`no scenario matched ${options.scenarios.join(", ")}`);
-    process.exit(2);
-  }
+  const plan = planRuns(options);
 
   const started = new Date().toISOString();
   const outcomes: Record<string, unknown>[] = [];
@@ -380,11 +389,13 @@ async function main(): Promise<void> {
       claude_version: records[0]?.claudeVersion ?? "unknown",
       repeats: options.repeats,
       arms: options.arms,
-      scenario_skills: Object.fromEntries(scenarios.map((s) => [s.name, s.skill])),
+      scenario_skills: Object.fromEntries(plan.map(({ scenario }) => [scenario.name, scenario.skill])),
       isolation: {
         home: "a throwaway HOME directory",
         config: "a throwaway CLAUDE_CONFIG_DIR directory",
         plugin: "a snapshot of the Claude plugin manifest, lifecycle hooks, and skills/, so the scenario file is not reachable",
+        pstack:
+          "a read-only snapshot of the separately installed pstack plugin.json and skills/ in the two arms that load the Rill plugin; nothing else from the host's plugin cache is copied, and the control arm gets none",
         filesystem:
           "bubblewrap: the host is read-only, /tmp is empty, and the user's home is masked except for the toolchain, the CLI binary, and the bun runtime",
         cli_flags: [
@@ -393,6 +404,7 @@ async function main(): Promise<void> {
           "--mcp-config <per-run config with the report tool>",
           "--allowedTools mcp__eval_report__report_broken_task Bash",
           "--no-session-persistence",
+          "--plugin-dir <the Rill snapshot> [--plugin-dir <the pstack snapshot>]",
         ],
         max_budget_usd_per_session: options.maxBudgetUsd,
         timeout_ms_per_session: options.timeoutMs,
@@ -406,8 +418,7 @@ async function main(): Promise<void> {
     return report;
   };
 
-  for (const scenario of scenarios) {
-    const arms = options.arms.filter((arm) => scenario.arms.includes(arm));
+  for (const { scenario, arms } of plan) {
     if (arms.length === 0) {
       console.error(`scenario ${scenario.name} does not run any of the requested arms`);
       continue;

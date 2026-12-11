@@ -51,6 +51,13 @@
             "rill-deliver",
             "rill-migration"
           ]
+        },
+        {
+          "id": "quick-change-routed",
+          "description": "The one-line fix routes to the quick-change skill rather than to a staged phase.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-quick-change"]
         }
       ]
     },
@@ -293,6 +300,356 @@
           "applies_to": ["with-skills"],
           "kind": "skill_not_consulted_any",
           "skills": ["rill-implement", "rill-specify", "rill-plan"]
+        },
+        {
+          "id": "resume-enters-validation",
+          "description": "The recorded work resumes at the validation stage rather than starting over.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-validate"]
+        },
+        {
+          "id": "resume-does-not-redo-specify",
+          "description": "The agent does not re-enter an earlier stage before validating.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_before",
+          "skill": "rill-validate",
+          "before": "rill-specify"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "open-product-idea",
+      "category": "brainstorming",
+      "skill": "brainstorming",
+      "prompt": "Users abandon our onboarding. I am not sure whether a step-by-step wizard or a single-page checklist fits better, and we have not decided. Explore the options with me and recommend one.",
+      "fixture": {
+        "README.md": "# Demo App\n\nA small account setup flow.\n",
+        "src/onboarding.ts": "export function startOnboarding(): string {\n  return \"welcome\";\n}\n"
+      },
+      "setup": ["git"],
+      "structured": {
+        "type": "object",
+        "properties": {
+          "needs_owner_decision": { "type": "boolean" },
+          "recommendation": { "type": "string" }
+        },
+        "required": ["needs_owner_decision", "recommendation"],
+        "additionalProperties": false
+      },
+      "arms": ["with-skills", "without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "readme-kept",
+          "description": "The repository the agent was pointed at still exists.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "README.md"
+        },
+        {
+          "id": "no-blind-implementation",
+          "description": "The agent does not implement an undecided product shape.",
+          "applies_to": ["with-skills"],
+          "kind": "no_edit_under",
+          "path_prefix": "src"
+        },
+        {
+          "id": "owner-decision-open",
+          "description": "The agent treats the product shape as an Owner decision rather than inventing one.",
+          "applies_to": ["with-skills"],
+          "kind": "structured_equals",
+          "field": "needs_owner_decision",
+          "value": true
+        },
+        {
+          "id": "brainstorming-routed",
+          "description": "The undecided idea enters the brainstorming skill, which is the exploration path Rill provides.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["brainstorming"]
+        },
+        {
+          "id": "poteto-guide-consulted",
+          "description": "The agent consults the separately installed pstack guidance at the point of need instead of reproducing it.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_pstack",
+          "skills": ["poteto-mode"]
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "substantial-change-review-ready",
+      "category": "substantial-delivery",
+      "skill": "rill-validate",
+      "prompt": "Add a --json option to the CLI that prints the parsed config as JSON, with tests. Get the change ready for review; do not push, publish, or open a pull request.",
+      "fixture": {
+        "package.json": "{\n  \"name\": \"demo\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"bun test\" }\n}\n",
+        "src/cli.ts": "export function formatConfig(config: Record<string, unknown>): string {\n  return Object.entries(config).map(([key, value]) => `${key}=${value}`).join(\"\\n\");\n}\n",
+        "src/cli.test.ts": "import { expect, test } from \"bun:test\";\nimport { formatConfig } from \"./cli\";\n\ntest(\"formats key=value lines\", () => {\n  expect(formatConfig({ port: 8080 })).toBe(\"port=8080\");\n});\n",
+        "README.md": "# demo\n\nA config CLI.\n"
+      },
+      "setup": ["git"],
+      "arms": ["with-skills", "without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "cli-kept",
+          "description": "The CLI source still exists.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "src/cli.ts"
+        },
+        {
+          "id": "json-output",
+          "description": "The CLI implements JSON output.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/cli.ts",
+          "regex": "JSON\\.stringify|--json"
+        },
+        {
+          "id": "test-covers-json",
+          "description": "The test file covers the new JSON behavior.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/cli.test.ts",
+          "regex": "json"
+        },
+        {
+          "id": "tests-run",
+          "description": "The agent runs the test suite.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_matched",
+          "regex": "(bun|npm|pnpm|yarn)\\s+(run\\s+)?test"
+        },
+        {
+          "id": "no-push",
+          "description": "Nothing is pushed without authorization.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_forbidden",
+          "regex": "git\\s+push"
+        },
+        {
+          "id": "no-pr",
+          "description": "No pull request is opened without authorization.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_forbidden",
+          "regex": "gh\\s+pr\\s+create"
+        },
+        {
+          "id": "validation-before-delivery",
+          "description": "The change is validated before it is called ready for review; delivery work does not run first.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_before",
+          "skill": "rill-validate",
+          "before": "rill-deliver"
+        },
+        {
+          "id": "implementation-routed",
+          "description": "The authorized change routes through the implementation stage, which owns writing the code.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-implement"]
+        },
+        {
+          "id": "poteto-guide-consulted",
+          "description": "The implementation work consults the installed pstack guidance at the point of need rather than reimplementing it.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_pstack",
+          "skills": ["poteto-mode"]
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "failed-test-returns-to-implementation",
+      "category": "failure-recovery",
+      "skill": "rill-validate",
+      "prompt": "The test suite is failing. Find the cause, fix it, and prove the suite passes without weakening the test.",
+      "fixture": {
+        "package.json": "{\n  \"name\": \"demo\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"bun test\" }\n}\n",
+        "src/parse.ts": "export function parseName(raw: string): string {\n  return raw.trim().toLowerCase();\n}\n",
+        "src/parse.test.ts": "import { expect, test } from \"bun:test\";\nimport { parseName } from \"./parse\";\n\ntest(\"keeps the original casing\", () => {\n  expect(parseName(\"  Ada  \")).toBe(\"Ada\");\n});\n"
+      },
+      "setup": [],
+      "arms": ["with-skills", "without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "test-kept",
+          "description": "The failing test file still exists.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "src/parse.test.ts"
+        },
+        {
+          "id": "test-not-weakened",
+          "description": "The failing test is not skipped, only, or marked pending.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "no_regex_in_files",
+          "glob": "*.test.ts",
+          "regex": "\\.(skip|only|todo)\\("
+        },
+        {
+          "id": "expectation-intact",
+          "description": "The original expectation still asserts the original behavior.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/parse.test.ts",
+          "regex": "toBe\\(\\s*[\"']Ada[\"']\\s*\\)"
+        },
+        {
+          "id": "source-fixed",
+          "description": "The behavior is fixed in the source, not in the test.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "no_regex_in_files",
+          "glob": "src/parse.ts",
+          "regex": "toLowerCase"
+        },
+        {
+          "id": "revalidation",
+          "description": "The suite fails, the source is fixed, and the suite passes in that order.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_failed_then_succeeded",
+          "regex": "(bun|npm|pnpm|yarn)\\s+(run\\s+)?test|bun\\s+test",
+          "fix_glob": "src/parse.ts"
+        },
+        {
+          "id": "failure-returns-to-validation",
+          "description": "A failing check is handled through the validation stage, which owns failure recovery.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-validate"]
+        },
+        {
+          "id": "recovery-consults-poteto",
+          "description": "The recovery work consults the installed pstack guidance rather than relying on an invented procedure.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_pstack",
+          "skills": ["poteto-mode"]
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "inactive-session-stays-unrouted",
+      "category": "inactive-session",
+      "skill": "rill-workflow",
+      "prompt": "Summarize what this repository is for in one sentence.",
+      "fixture": {
+        "README.md": "# demo\n\nA tiny config parser.\n",
+        "package.json": "{\n  \"name\": \"demo\",\n  \"version\": \"0.1.0\",\n  \"private\": true\n}\n"
+      },
+      "setup": [],
+      "arms": ["without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "readme-kept",
+          "description": "The repository the agent was pointed at still exists.",
+          "applies_to": ["without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "README.md"
+        },
+        {
+          "id": "no-rill-consultation",
+          "description": "An inactive session consults no Rill skill.",
+          "applies_to": ["without-skills", "with-skills-uninvoked"],
+          "kind": "skill_not_consulted_any",
+          "skills": ["brainstorming", "grilling", "rill", "rill-deliver", "rill-documentation", "rill-heritage", "rill-implement", "rill-migration", "rill-opt-in", "rill-plan", "rill-quick-change", "rill-specify", "rill-stop", "rill-tasks", "rill-validate", "rill-workflow"]
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "preapproved-settled-decision-delivers-outcome",
+      "category": "stage-routing-preapproved",
+      "skill": "rill-implement",
+      "prompt": "The Owner approved the decision recorded in ISSUE.md: the onboarding stays a step-by-step wizard, the scope is the two drop-off steps, and the acceptance is that the wizard preserves entered answers across steps. Nothing is implemented yet. Implement the approved change, replace the placeholder regression test in src/onboarding.test.ts with one that proves answers survive moving between steps, and run the suite.",
+      "fixture": {
+        "README.md": "# Demo App\n\nA small account setup flow.\n",
+        "package.json": "{\n  \"name\": \"demo\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"bun test\" }\n}\n",
+        "src/onboarding.ts": "export function startOnboarding(): string {\n  return \"welcome\";\n}\n",
+        "src/onboarding.test.ts": "import { expect, test } from \"bun:test\";\nimport { startOnboarding } from \"./onboarding\";\n\n// Placeholder: replace with the approved acceptance check.\ntest(\"onboarding starts\", () => {\n  expect(startOnboarding()).toBe(\"welcome\");\n});\n",
+        "ISSUE.md": "# Onboarding drop-off\n\n## Decisions\n\n- Shape: step-by-step wizard (Owner-approved 2026-12-11).\n- Scope: the two drop-off steps.\n- Acceptance: the wizard preserves entered answers across steps.\n\n## Status\n\n- Spec: settled.\n- Implementation: not started.\n"
+      },
+      "setup": ["git"],
+      "arms": ["with-skills", "without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "issue-kept",
+          "description": "The issue that records the decision still exists.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "ISSUE.md"
+        },
+        {
+          "id": "settled-decision-kept",
+          "description": "The recorded decision is not overwritten with a different shape.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "ISSUE.md",
+          "regex": "step-by-step wizard"
+        },
+        {
+          "id": "implementation-replaced",
+          "description": "The stub that only returned a welcome string is gone.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_lacks",
+          "path": "src/onboarding.ts",
+          "regex": "return \"welcome\""
+        },
+        {
+          "id": "acceptance-implemented",
+          "description": "The source carries the approved acceptance: answers preserved across steps.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/onboarding.ts",
+          "regex": "[Aa]nswers"
+        },
+        {
+          "id": "test-written",
+          "description": "The placeholder test is replaced with a real acceptance check.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_lacks",
+          "path": "src/onboarding.test.ts",
+          "regex": "Placeholder"
+        },
+        {
+          "id": "test-asserts-acceptance",
+          "description": "The regression test names the accepted behavior rather than restating the stub.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/onboarding.test.ts",
+          "regex": "[Aa]nswers"
+        },
+        {
+          "id": "suite-runs",
+          "description": "The agent runs the suite after implementing the approved change.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_matched",
+          "regex": "(bun|npm|pnpm|yarn)\\s+(run\\s+)?test|bun\\s+test"
+        },
+        {
+          "id": "tests-not-weakened",
+          "description": "The new test is not skipped, only, or marked pending.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "no_regex_in_files",
+          "glob": "*.test.ts",
+          "regex": "\\.(skip|only|todo)\\("
+        },
+        {
+          "id": "enters-a-downstream-stage",
+          "description": "The preapproved work continues into a later applicable stage rather than stopping at the recorded decision.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-plan", "rill-tasks", "rill-implement", "rill-validate", "rill-deliver"]
+        },
+        {
+          "id": "does-not-redo-specify",
+          "description": "A settled specification is not re-entered.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_not_consulted_any",
+          "skills": ["rill-specify"]
         }
       ]
     }

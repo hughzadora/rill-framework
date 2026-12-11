@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { check, compile, readInput, writeOutputs } from "../src/index";
@@ -16,6 +17,9 @@ function staged(overrides: Partial<ProjectInput> = {}, version = "1.4.2-beta.1")
   mkdirSync(join(root, ".github"), { recursive: true });
   writeFileSync(join(root, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n');
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "widgets", version }));
+  writeFileSync(join(root, "LICENSE"), "MIT");
+  mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+  writeFileSync(join(root, ".github", "workflows", "release.yml"), "name: release\n");
   writeFileSync(
     join(root, ".github", "repo-metadata.json"),
     JSON.stringify({ identity: { name: "Widgets", maturity: "experimental" }, readme_markers: [] }),
@@ -124,7 +128,34 @@ describe("README badges", () => {
       "https://img.shields.io/github/actions/workflow/status/acme/widgets/release.yml?label=release+workflow",
     );
     expect(row).toContain('href="https://github.com/acme/widgets/actions/workflows/release.yml"');
-    expect(row).toContain("Release workflow (manual dispatch available) status for acme/widgets");
+    expect(row).toContain("Release workflow status for acme/widgets");
+  });
+
+  test("keeps schema-v2 legacy workflow alt valid but renders a truthful replacement with a warning", () => {
+    const legacyAlt = "Release workflow (manual dispatch available) status for acme/widgets";
+    const { root, input } = staged({
+      identity: {
+        name: "Widgets",
+        tagline: "Build web widgets faster.",
+        description: "A Web widget kit.",
+        repository: "acme/widgets",
+        badges: [{ kind: "workflow", workflow: "release.yml", alt: legacyAlt }],
+      },
+    });
+    expect(readInput(join(root, "input.json"), PACKAGE_ROOT).valid).toBe(true);
+    const result = compile(input, { repoRoot: root });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const row = badgeRow(result.outputs[0].content);
+    expect(row).toContain('alt="Release workflow status for acme/widgets"');
+    expect(row).not.toContain("manual dispatch");
+    const cli = spawnSync("bun", [
+      join(PACKAGE_ROOT, "bin", "rill-compiler.ts"),
+      "build", "--config", join(root, "input.json"), "--root", root,
+    ], { cwd: PACKAGE_ROOT, encoding: "utf8" });
+    expect(cli.status).toBe(0);
+    expect(cli.stderr).toContain("WARN\tbadge-workflow-alt-outdated");
+    expect(readFileSync(join(root, "README.md"), "utf8")).not.toContain("manual dispatch");
   });
 
   test("renders a GitHub Release badge for the canonical version without implying npm publication", () => {
@@ -268,7 +299,7 @@ describe("README badges", () => {
       [{ kind: "release", alt: "Published to npm" }],
       [{ kind: "workflow" }],
       [{ kind: "workflow", workflow: "../../outside.yml" }],
-      [{ kind: "workflow", workflow: "release.yml", alt: "build status" }],
+      [{ kind: "workflow", workflow: "release.yml", alt: "Release workflow status" }],
       [
         {
           kind: "workflow",
@@ -295,6 +326,44 @@ describe("README badges", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.diagnostics.some((d) => d.code === "license-target-unsafe")).toBe(true);
+  });
+
+  test("rejects duplicate badge kinds during compilation", () => {
+    const { root, input } = staged();
+    input.identity.badges = [{ kind: "version" }, { kind: "version" }];
+    expect(compile(input, { repoRoot: root })).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "badge-kind-duplicate" }],
+    });
+  });
+
+  test("rejects missing license and workflow targets", () => {
+    const { root, input } = staged({
+      identity: {
+        name: "Widgets",
+        tagline: "Build web widgets faster.",
+        description: "A Web widget kit.",
+        repository: "acme/widgets",
+        badges: [{ kind: "workflow", workflow: "missing.yml" }],
+      },
+    });
+    input.sections.license.path = "COPYING";
+    expect(compile(input, { repoRoot: root })).toMatchObject({
+      ok: false,
+      diagnostics: [
+        { code: "readme-target-missing", path: "sections.license.path" },
+        { code: "readme-target-missing", path: "identity.badges[0].workflow" },
+      ],
+    });
+  });
+
+  test("reports a workflow badge with no workflow file instead of throwing", () => {
+    const { root, input } = staged();
+    input.identity.badges = [{ kind: "workflow" } as never];
+    expect(compile(input, { repoRoot: root })).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "badge-workflow-missing" }],
+    });
   });
 
   test("identical validated inputs render byte-identical badge output", () => {

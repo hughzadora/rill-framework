@@ -1,4 +1,4 @@
-# Contracts and canonical sources
+# Contracts
 
 A contract is the agreed shape, meaning, and behavior of an interface between parts of a system, or between the system and its users. Define it before the production logic that depends on it, and keep exactly one authoritative source for it.
 
@@ -58,25 +58,6 @@ Derived artifacts go stale silently unless a check fails on them:
 - A breaking change follows the project's versioning policy and migration path. Do not silently preserve a legacy contract unless the Owner approved it; do not silently break an external consumer either.
 - When a contract is replaced, migrate its consumers and remove the old representation in the same approved change.
 
-## Source-of-truth map
-
-A project keeps one discoverable map so a fresh agent or maintainer can find the authority for a behavior and the places a change affects. Put it in the project's existing documentation system — the docs index, a maintained guide, or the README section that already owns architecture — rather than creating a second catalog.
-
-Each row records:
-
-| Field | Meaning |
-| --- | --- |
-| Artifact | The canonical source or the generated/derived file. |
-| Kind | Contract, product document, generated file, vendored asset, test or evidence, external state. |
-| Authority | What owns the truth: the schema, the generator, the upstream project, or the external system. |
-| Consumers | The code, packages, docs, checks, or external systems that read it. |
-| Change impact | What must be updated or invalidated when the authority changes. |
-| Validation | The command or check that proves it is current, or why no executable check applies. |
-
-Discover the map from evidence, not assumption: manifests and lockfiles, imports and exports, config and CI, generated-file headers, vendored notices, and recorded decisions. Mark unknown or external state explicitly. The map describes ownership and impact; it does not duplicate version values, dependency inventories, legal notices, or product requirements.
-
-Keep the map current when a canonical source, generator, consumer, or external dependency changes. A map that is not updated is itself drift.
-
 ## Checklist
 
 - [ ] The contract's shape, invariants, states, errors, and compatibility are defined before the affected logic.
@@ -85,7 +66,6 @@ Keep the map current when a canonical source, generator, consumer, or external d
 - [ ] Negative and invalid-input cases are tested, not only the happy path.
 - [ ] Generated and derived artifacts are checked for drift in the normal check command.
 - [ ] A canonical change updates or invalidates its consumers and their tests.
-- [ ] The source-of-truth map names the authority, consumers, impact, and validation for each artifact.
 - [ ] No unnecessary HTTP, persistence, codegen, or per-function schema was added.
 
 ## Stripe-style contract principles

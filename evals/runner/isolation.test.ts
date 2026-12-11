@@ -19,10 +19,12 @@ import {
   classifyAnswer,
   classifyEnding,
   cliInstall,
+  createPstackSnapshot,
   createSandbox,
   executedCommands,
   isolatedEnv,
   isolatedInvocation,
+  pstackInstall,
   readSandboxFiles,
   redact,
   redactDeep,
@@ -32,11 +34,196 @@ import {
   touchedFiles,
   writeReportConfig,
 } from "./harness";
-import { parseArgs } from "./run";
+import { parseArgs, planRuns } from "./run";
 
 /** A temporary directory owned by one test. */
 function ownedDir(): string {
   return mkdtempSync(join(tmpdir(), "rill-isolation-test-"));
+}
+
+/** A stand-in for a host's installed pstack, with the files a snapshot must carry. */
+function fakePstackInstall(): string {
+  const root = ownedDir();
+  mkdirSync(join(root, "skills", "no-prose"), { recursive: true });
+  mkdirSync(join(root, "skills", "poteto-mode"), { recursive: true });
+  mkdirSync(join(root, ".claude-plugin"), { recursive: true });
+  mkdirSync(join(root, "docs", "harness"), { recursive: true });
+  mkdirSync(join(root, "agents"), { recursive: true });
+  mkdirSync(join(root, "hooks"), { recursive: true });
+  writeFileSync(join(root, "plugin.json"), JSON.stringify({ name: "pstack", version: "9.9.9" }));
+  writeFileSync(join(root, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "pstack" }));
+  writeFileSync(join(root, "docs", "harness", "claude-code.md"), "# adapter\n");
+  writeFileSync(join(root, "agents", "poteto-agent.md"), "# poteto-agent\n");
+  writeFileSync(join(root, "agents", "comment-sicko.md"), "# comment-sicko\n");
+  writeFileSync(join(root, "skills", "no-prose", "SKILL.md"), "# no-prose\n");
+  writeFileSync(join(root, "skills", "poteto-mode", "SKILL.md"), "# poteto-mode\n");
+  // Files a snapshot must never carry: host settings, credentials, hooks and
+  // agents pstack does not name.
+  writeFileSync(join(root, "hooks", "settings.json"), JSON.stringify({ token: "host-secret" }));
+  writeFileSync(join(root, "agents", "agent.md"), "# a host agent\n");
+  return root;
+}
+
+describe("pstack snapshot", () => {
+  test("the snapshot carries the verified manifest, adapter, agents and skills, but no host configuration", () => {
+    const install = fakePstackInstall();
+    try {
+      const snapshot = createPstackSnapshot(install);
+      expect(snapshot).toBeDefined();
+      if (snapshot === undefined) return;
+      for (const path of [
+        "plugin.json",
+        ".claude-plugin/plugin.json",
+        "docs/harness/claude-code.md",
+        "agents/poteto-agent.md",
+        "agents/comment-sicko.md",
+        "skills/no-prose/SKILL.md",
+        "skills/poteto-mode/SKILL.md",
+      ]) {
+        expect(existsSync(join(snapshot, path))).toBe(true);
+      }
+      // Host configuration, credentials, hooks, and agents pstack does not name
+      // stay behind. The snapshot is not a copy of the plugin cache directory.
+      expect(existsSync(join(snapshot, "hooks"))).toBe(false);
+      expect(existsSync(join(snapshot, "agents", "agent.md"))).toBe(false);
+      expect(existsSync(join(snapshot, "settings.json"))).toBe(false);
+      rmSync(join(snapshot, ".."), { recursive: true, force: true });
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+    }
+  });
+
+  test("an incomplete installation yields no snapshot rather than a broken one", () => {
+    // A snapshot missing the adapter would let a skill read a path that does
+    // not exist. Fail closed instead of handing the session half a plugin.
+    const install = fakePstackInstall();
+    try {
+      rmSync(join(install, "docs", "harness", "claude-code.md"));
+      expect(createPstackSnapshot(install)).toBeUndefined();
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+    }
+  });
+
+  test("a symlink that escapes the installed plugin is refused", () => {
+    const install = fakePstackInstall();
+    const outside = ownedDir();
+    try {
+      writeFileSync(join(outside, "secret.md"), "host secret");
+      rmSync(join(install, "docs", "harness", "claude-code.md"));
+      symlinkSync(join(outside, "secret.md"), join(install, "docs", "harness", "claude-code.md"));
+      expect(createPstackSnapshot(install)).toBeUndefined();
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("a symlink inside skills that escapes the installed plugin is refused", () => {
+    const install = fakePstackInstall();
+    const outside = ownedDir();
+    try {
+      writeFileSync(join(outside, "secret.md"), "host secret");
+      rmSync(join(install, "skills", "poteto-mode", "SKILL.md"));
+      symlinkSync(join(outside, "secret.md"), join(install, "skills", "poteto-mode", "SKILL.md"));
+      expect(createPstackSnapshot(install)).toBeUndefined();
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("a host without pstack installed yields no snapshot, not a stand-in", () => {
+    // The discovery returns undefined on a host whose plugin cache holds no
+    // pstack, and the snapshot builder refuses rather than substituting a copy
+    // of its own: a run that "consulted pstack" without pstack present would be
+    // measuring nothing while looking like it measured something.
+    const root = pstackInstallResolving(ownedDir());
+    try {
+      expect(root).toBeUndefined();
+      expect(createPstackSnapshot(root)).toBeUndefined();
+    } finally {
+      // nothing was created; the directory is the test's own
+    }
+  });
+
+  test("a host with pstack installed is discovered and snapshotted read-only", () => {
+    const cache = ownedDir();
+    try {
+      const marketplace = join(cache, "some-marketplace");
+      mkdirSync(join(marketplace, "pstack", "9.9.9", "skills", "poteto-mode"), { recursive: true });
+      mkdirSync(join(marketplace, "pstack", "1.0.0", "skills", "poteto-mode"), { recursive: true });
+      for (const version of ["9.9.9", "1.0.0"]) {
+        const base = join(marketplace, "pstack", version);
+        mkdirSync(join(base, ".claude-plugin"), { recursive: true });
+        mkdirSync(join(base, "docs", "harness"), { recursive: true });
+        mkdirSync(join(base, "agents"), { recursive: true });
+        writeFileSync(join(base, "plugin.json"), JSON.stringify({ name: "pstack", version }));
+        writeFileSync(join(base, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "pstack" }));
+        writeFileSync(join(base, "docs", "harness", "claude-code.md"), "# adapter\n");
+        writeFileSync(join(base, "agents", "poteto-agent.md"), "# poteto-agent\n");
+        writeFileSync(join(base, "agents", "comment-sicko.md"), "# comment-sicko\n");
+        writeFileSync(join(base, "skills", "poteto-mode", "SKILL.md"), "# poteto-mode\n");
+        writeFileSync(join(base, "settings.json"), JSON.stringify({ token: "host-secret" }));
+      }
+      // A deterministic high-version pin, not a claim about host resolution.
+      const install = pstackInstallResolving(cache);
+      expect(install).toBe(join(marketplace, "pstack", "9.9.9"));
+      const snapshot = createPstackSnapshot(install);
+      if (snapshot === undefined) throw new Error("expected a snapshot");
+      expect(existsSync(join(snapshot, "plugin.json"))).toBe(true);
+      expect(existsSync(join(snapshot, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
+      // Host configuration beside the plugin never crosses the snapshot.
+      expect(existsSync(join(snapshot, "settings.json"))).toBe(false);
+      rmSync(join(snapshot, ".."), { recursive: true, force: true });
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+  });
+
+  test("an override may name the pstack plugin directory that holds the versions", () => {
+    const plugin = ownedDir();
+    try {
+      for (const version of ["1.0.0", "9.9.9"]) {
+        const base = join(plugin, version);
+        mkdirSync(join(base, "skills", "poteto-mode"), { recursive: true });
+        writeFileSync(join(base, "plugin.json"), JSON.stringify({ name: "pstack", version }));
+        writeFileSync(join(base, "skills", "poteto-mode", "SKILL.md"), "# poteto-mode\n");
+      }
+      expect(pstackInstallResolving(plugin)).toBe(join(plugin, "9.9.9"));
+    } finally {
+      rmSync(plugin, { recursive: true, force: true });
+    }
+  });
+
+  test("the snapshot is read-only once it is bound", () => {
+    // The bind is asserted in the invocation test; here the snapshot is proved
+    // to live under its own temporary parent so a read-only bind of the parent
+    // leaves the skills themselves unmodifiable.
+    const install = fakePstackInstall();
+    try {
+      const snapshot = createPstackSnapshot(install);
+      if (snapshot === undefined) throw new Error("expected a snapshot");
+      expect(snapshot.endsWith("/pstack")).toBe(true);
+      expect(snapshot.startsWith(tmpdir())).toBe(true);
+      expect(snapshot).not.toBe(install);
+      rmSync(join(snapshot, ".."), { recursive: true, force: true });
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+    }
+  });
+});
+
+/** `pstackInstall` against a caller-supplied cache root, for the no-host case. */
+function pstackInstallResolving(root: string): string | undefined {
+  const previous = process.env.PSTACK_PLUGIN_DIR;
+  process.env.PSTACK_PLUGIN_DIR = root;
+  try {
+    return pstackInstall();
+  } finally {
+    if (previous === undefined) delete process.env.PSTACK_PLUGIN_DIR;
+    else process.env.PSTACK_PLUGIN_DIR = previous;
+  }
 }
 
 describe("sandbox path boundary", () => {
@@ -259,6 +446,27 @@ describe("fail-closed isolation", () => {
     }
   });
 
+  test("a second plugin snapshot is bound read-only beside the one under test", () => {
+    const [, args] = isolatedInvocation(
+      true,
+      {},
+      {
+        sandbox: "/tmp/sandbox",
+        home: "/tmp/home",
+        config: "/tmp/config",
+        plugin: "/tmp/rill-eval-plugin-a/rill-framework",
+        pstack: "/tmp/rill-eval-pstack-a/pstack",
+        toolchain: "/tmp/toolchain",
+        hostHome: "/tmp/host",
+      },
+    );
+    const joined = args.join(" ");
+    expect(joined).toContain("--ro-bind /tmp/rill-eval-plugin-a /tmp/rill-eval-plugin-a");
+    expect(joined).toContain("--ro-bind /tmp/rill-eval-pstack-a /tmp/rill-eval-pstack-a");
+    // Read-only: a session must not be able to rewrite the guidance it reads.
+    expect(joined).not.toContain("--bind /tmp/rill-eval-pstack-a");
+  });
+
   test("the report config points the server at a script the session can reach", () => {
     const configDir = ownedDir();
     try {
@@ -405,11 +613,15 @@ describe("bounded resources", () => {
   });
 
   test("a suite-wide budget rejects an excessive matrix but allows the default", () => {
-    expect(() => parseArgs([])).not.toThrow();
-    expect(() => parseArgs(["--repeats", "2"])).not.toThrow();
-    expect(() => parseArgs(["--repeats", "100", "--max-budget-usd", "5"])).toThrow(
-      /total suite budget/,
-    );
+    expect(() => planRuns(parseArgs([]))).not.toThrow();
+    expect(() => planRuns(parseArgs(["--repeats", "2"]))).toThrow(/total suite budget/);
+    const allArms = ["--arm", "with-skills", "--arm", "without-skills", "--arm", "with-skills-uninvoked"];
+    expect(() => planRuns(parseArgs(allArms))).toThrow(/total suite budget/);
+    const selected = planRuns(parseArgs([
+      ...allArms, "--scenario", "10", "--scenario", "inactive-session-stays-unrouted", "--max-budget-usd", "60",
+    ]));
+    expect(selected.map(({ arms }) => arms)).toEqual([["without-skills", "with-skills-uninvoked"]]);
+    expect(() => planRuns(parseArgs(["--scenario", "10", "--arm", "with-skills"]))).toThrow(/no runs match/);
   });
 });
 

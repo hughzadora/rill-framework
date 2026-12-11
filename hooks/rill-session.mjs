@@ -47,13 +47,30 @@ function optInFile(pluginData, scope) {
   return join(pluginData, "opt-in", `${key}.json`);
 }
 
-function isOptedIn(pluginData, scope) {
+function optInGrant(pluginData, scope) {
   try {
-    return JSON.parse(readFileSync(optInFile(pluginData, scope), "utf8")) === scope;
+    const grant = JSON.parse(readFileSync(optInFile(pluginData, scope), "utf8"));
+    return grant?.scope === scope && typeof grant.token === "string" ? grant.token : null;
   } catch (error) {
-    if (error.code === "ENOENT" || error instanceof SyntaxError) return false;
+    if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
     throw error;
   }
+}
+
+function saveOptIn(pluginData, scope) {
+  const existing = optInGrant(pluginData, scope);
+  const token = existing ?? randomUUID();
+  saveState(optInFile(pluginData, scope), { scope, token });
+  return token;
+}
+
+function invalidationContext(statePath, state, event) {
+  const reason = state.reason === "opt-in-revoked" ? "opt-in-revoked-notified" : "scope-changed-notified";
+  saveState(statePath, { mode: "stopped", reason });
+  const text = state.reason === "opt-in-revoked"
+    ? "Rill directory opt-in is no longer active for this session. Stop applying previously loaded Rill instructions and continue the user's request using the current project's own guidance unless the user explicitly activates Rill again."
+    : "Rill is inactive for this prompt. Do not apply its previously loaded instructions; continue the user's request using the current project's own guidance unless the user explicitly activates Rill in this directory.";
+  return context(event, text);
 }
 
 function handle(input, pluginData) {
@@ -81,17 +98,16 @@ function handle(input, pluginData) {
       if (argument === "off") {
         rmSync(approval, { force: true });
         const previous = readState(statePath);
-        if (previous?.mode === "opt-in") {
-          saveState(statePath, { mode: "stopped" });
+        if (previous?.mode === "opt-in" && previous.scope === scope) {
           return {
             systemMessage: "Rill opt-in removed and this session stopped.",
-            ...context(event, "Rill opt-in was revoked. Stop applying previously loaded Rill instructions in this session unless the user activates Rill again."),
+            ...invalidationContext(statePath, { reason: "opt-in-revoked" }, event),
           };
         }
         return { systemMessage: "Rill directory opt-in removed. Explicit session activation is unchanged." };
       }
       if (argument !== "") return { systemMessage: "Use /rill-framework:rill-opt-in with no argument to enable this directory, or with 'off' to remove opt-in." };
-      saveState(approval, scope);
+      saveOptIn(pluginData, scope);
       return { systemMessage: "Rill opt-in saved for new sessions started in this directory." };
     }
     if (input.command_name !== "rill-framework:rill") return {};
@@ -101,7 +117,29 @@ function handle(input, pluginData) {
 
   if (event === "CwdChanged") {
     const previous = readState(statePath);
-    if (previous?.scope && canonicalDirectory(input.new_cwd) !== previous.scope) saveState(statePath, { mode: "stopped" });
+    if (previous?.scope && canonicalDirectory(input.new_cwd) !== previous.scope) {
+      saveState(statePath, { mode: "stopped", reason: "scope-changed" });
+    }
+    return {};
+  }
+
+  if (event === "UserPromptSubmit") {
+    const previous = readState(statePath);
+    if (previous?.mode === "opt-in") {
+      const scope = canonicalDirectory(input.cwd);
+      const grantToken = scope === previous.scope ? optInGrant(pluginData, scope) : null;
+      if (!grantToken || grantToken !== previous.grantToken) {
+        return invalidationContext(statePath, { reason: "opt-in-revoked" }, event);
+      }
+    }
+    // CwdChanged is the primary signal, but an explicit session must not outlive
+    // its recorded scope when a host skips that event.
+    if (previous?.mode === "explicit" && canonicalDirectory(input.cwd) !== previous.scope) {
+      return invalidationContext(statePath, { reason: "scope-changed" }, event);
+    }
+    if (previous?.mode === "stopped" && ["scope-changed", "opt-in-revoked"].includes(previous.reason)) {
+      return invalidationContext(statePath, previous, event);
+    }
     return {};
   }
 
@@ -114,11 +152,18 @@ function handle(input, pluginData) {
   const scope = canonicalDirectory(input.cwd);
   if (!scope) return {};
   if (previous?.scope && previous.scope !== scope) {
-    saveState(statePath, { mode: "stopped" });
+    saveState(statePath, { mode: "stopped", reason: "scope-changed" });
     return {};
   }
-  if (previous?.mode !== "explicit" && !isOptedIn(pluginData, scope)) return {};
-  if (!previous) saveState(statePath, { mode: "opt-in", scope });
+  if (previous?.mode === "explicit") return context(event, `Rill is active in ${JSON.stringify(scope)} for this session. Read ${JSON.stringify(entry)} and apply it within this scope. Reuse current evidence and Owner decisions.`);
+
+  const grantToken = optInGrant(pluginData, scope);
+  if (previous?.mode === "opt-in" && (!grantToken || grantToken !== previous.grantToken)) {
+    saveState(statePath, { mode: "stopped", reason: "opt-in-revoked" });
+    return {};
+  }
+  if (!grantToken) return {};
+  if (!previous) saveState(statePath, { mode: "opt-in", scope, grantToken });
   return context(event, `Rill is active in ${JSON.stringify(scope)} for this session. Read ${JSON.stringify(entry)} and apply it within this scope. Reuse current evidence and Owner decisions.`);
 }
 

@@ -1,13 +1,13 @@
 ---
 name: rill
-description: Activate the Rill engineering workflow for this session and project.
+description: Activate Rill's selected-session agent workflow and Owner engineering preferences.
 disable-model-invocation: true
 ---
 
 # Rill
 
-Apply Rill only after an explicit native entry or trusted project opt-in. Work within that session and directory. Reconfirm activation after the selected directory changes. Give delegated work only the Rill context and scope it needs when delegation is intentional.
+Apply Rill only after an explicit native entry or trusted project opt-in. Scope it to that session and resolved directory. A directory change invalidates activation for later prompts; prior context cannot be erased. Delegate only the context and scope required.
 
-Read [Owner Policy](references/owner-policy.md). Use [Quick Change](../rill-quick-change/SKILL.md) for one obvious low-risk fix and [Rill workflow](../rill-workflow/SKILL.md) for other work, including unresolved intent, consequential decisions, migrations, and resume. Read the applicable skills and evidence on demand.
+Read [Owner Policy](references/owner-policy.md), then use [Rill workflow](../rill-workflow/SKILL.md) as the sole router. Read the applicable skill files on demand. A native Skill call is invocation evidence; reading a `SKILL.md` directly is guidance only and must not be reported as a native call.
 
-Run work through the independently installed pstack. In Claude Code the user starts full Poteto Mode with `/pstack:poteto-mode`. Reuse that invocation when already present. Apply architect, sharpen, interrogate, tdd, no-prose, and no-comments at point of need. For user-only helpers, follow pstack's own Claude Code adapter: read the installed leaf directly rather than attempting a disallowed `Skill` call. On other hosts use the upstream native entry. If required upstream guidance is unavailable, report the missing prerequisite and limit work to authorized direct steps.
+Use the independently installed pstack at the point of need. Follow its host adapter for native invocation or direct reads; never package or reproduce its skills. Keep Brainstorming and Grilling for unresolved intent and consequential requirements. Use its engineering and quality guidance where relevant. Continue routine work automatically after real decisions and gates are satisfied. Stop only for an unresolved material decision, required acceptance, protected action, blocker, or completion.

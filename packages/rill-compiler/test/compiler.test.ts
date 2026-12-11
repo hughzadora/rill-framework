@@ -20,7 +20,9 @@ function repo(): string {
   mkdirSync(join(root, ".git"));
   writeFileSync(join(root, ".git/config"), '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n');
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "widgets", version: "1.4.2" }));
-  mkdirSync(join(root, ".github"));
+  writeFileSync(join(root, "LICENSE"), "MIT");
+  mkdirSync(join(root, ".github/workflows"), { recursive: true });
+  writeFileSync(join(root, ".github/workflows/release.yml"), "name: release\n");
   const metadata = { identity: { name: "Widgets", maturity: "experimental" }, readme_markers: [] };
   writeFileSync(join(root, ".github/repo-metadata.json"), JSON.stringify(metadata));
   return root;

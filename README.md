@@ -3,24 +3,24 @@
 
 <div align="center">
   <h1>Rill Framework</h1>
-  <p><strong>Owner-policy-driven engineering for coding agents.</strong></p>
-  <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.5.0-blue" alt="Version 0.5.0 from the declared version source" /></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow (manual dispatch available) status" /></a> <a href="https://github.com/hughzadora/rill-framework/releases/tag/v0.5.0"><img src="https://img.shields.io/github/v/release/hughzadora/rill-framework?label=GitHub+release" alt="GitHub Release for declared version 0.5.0; the image shows the latest release; not an npm publication claim" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/platform-Claude_Code_%7C_OMP_%7C_Codex_catalog-blue" alt="Declared platforms: Claude Code, OMP, Codex catalog" /></a></p>
+  <p><strong>Agent engineering workflow shaped by Owner preferences.</strong></p>
+  <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.5.0-blue" alt="Version 0.5.0 from the declared version source" /></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow status for hughzadora/rill-framework" /></a> <a href="https://github.com/hughzadora/rill-framework/releases/tag/v0.5.0"><img src="https://img.shields.io/github/v/release/hughzadora/rill-framework?label=GitHub+release" alt="GitHub Release for declared version 0.5.0; the image shows the latest release; not an npm publication claim" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/platform-Claude_Code_%7C_OMP_%7C_Codex_catalog-blue" alt="Declared platforms: Claude Code, OMP, Codex catalog" /></a></p>
   <p><a href="https://github.com/hughzadora/rill-framework/issues">Report a bug or request a feature</a></p>
 </div>
 
 ## Overview
 
-Rill gives coding agents an engineering workflow for discovery, implementation, verification, and delivery in selected sessions. Install pstack separately for execution guidance. Projects build and run with their own toolchain.
+Rill is a selected-session engineering workflow for agents, shaped by the Owner's preferences and executed with the independently installed pstack. It favors local verification, autonomous delivery, and letting code do the talking.
 
 **Status:** Experimental, version 0.5.0.
 
 ## Features
 
-Rill provides [engineering standards](skills/rill/references/engineering-standards.md), clean-slate migrations, upstream attribution, a schema-driven README compiler, and GitHub delivery and release tooling. The separately installed pstack plugin supplies Poteto’s playbooks, helpers, and agent roles; Rill does not redistribute them.
+Rill provides agent workflow skills, Owner Policy, engineering standards, and quality guidance. Its README compiler and release tooling support the workflow. pstack is installed and maintained separately.
 
 ## Getting Started
 
-Install Rill with your host’s marketplace and install [pstack](https://github.com/cursor/plugins/tree/main/pstack) separately. The commands below cover Claude Code and OMP. Codex can use the [plugin catalog](.agents/plugins/marketplace.json). Lifecycle hooks are packaged for Claude Code on a host with `sh` and Node.js. For OMP and Codex, use an explicit native Rill skill invocation. Their lifecycle isolation is unverified.
+Install Rill from your host's plugin marketplace. Install [pstack](https://github.com/cursor/plugins/tree/main/pstack) separately. Rill lifecycle hooks support Claude Code. Other hosts can use their native Rill skill entry where available.
 
 ```sh
 claude plugin marketplace add hughzadora/rill-framework
@@ -31,13 +31,11 @@ omp plugin install rill-framework@rill-framework
 
 ## Usage
 
-In Claude Code, enter `/rill-framework:rill` in the directory you want the session to use and `/rill-framework:rill-stop` to deactivate. Use `/rill-framework:rill-opt-in` to opt the current directory in for new sessions, or `/rill-framework:rill-opt-in off` to revoke it. Rill checks the exact resolved directory. Stop and directory changes prevent future injection for that session until explicit activation. Prior conversation context can remain visible on resume.
-
-For work that needs full Poteto Mode, invoke `/pstack:poteto-mode` in a separate turn in the same session. Rill applies [Owner Policy](skills/rill/references/owner-policy.md) and uses the [workflow responsibilities](skills/rill-workflow/SKILL.md) on demand. Rill’s historical adaptation uses the [reviewed pstack principles](skills/rill/references/principles.md) at revision `ab87fbc2134ca71833bfb23e44ac4cb398960053`.
+In Claude Code, enter `/rill-framework:rill` to activate Rill for the current directory and session. `/rill-framework:rill-stop` stops it for that session. `/rill-framework:rill-opt-in` opts the directory into new sessions; `/rill-framework:rill-opt-in off` revokes it. Rill chooses and advances the applicable workflow responsibilities automatically. Follow the installed pstack guidance at the point of need.
 
 ## Development
 
-Run the repository checks and tests with the tool versions pinned in CI.
+Run the repository's native checks and tests with the pinned toolchain.
 
 Check
 
@@ -60,23 +58,7 @@ bun run readme:build:package
 
 ## Project Structure
 
-The `skills/` directory contains the distributable Skills bundle. `packages/rill-compiler/` contains the schema-driven README compiler. `scripts/` owns repository checks and release decisions.
-
-### Canonical sources
-
-| Artifact | Kind | Authority | Consumers | Change impact | Validation |
-| --- | --- | --- | --- | --- | --- |
-| `plugin.json` | Contract | The plugin's name, version, description, author, license, and repository | `.claude-plugin/plugin.json`, both marketplace files, install and upgrade commands | Mirrors must repeat every shared field; a catalog entry must match the plugin name and, where its format carries one, the description | `scripts/check.ts` manifest consistency |
-| `hooks/hooks.json`, `hooks/rill-session.mjs` | Contract | Claude Code lifecycle integration and session state | Rill activation, stop, and resume | Lifecycle changes require host verification | Hook tests and `claude plugin validate . --strict` |
-| `skills/*/SKILL.md` | Contract | Each skill's behavior and frontmatter | Plugin validation, skill invocation, routing fixtures | A behavior change invalidates the stage skills that link it and any routing fixture | `claude plugin validate --strict` and `scripts/check.ts` skill checks |
-| `skills/rill/SKILL.md` | Contract | Session entry and on-demand guidance | Every stage skill, `skills/rill/references/principles.md`, the README | Entry changes affect active sessions and skill discovery | `scripts/check.ts` links and coverage count |
-| `evals/workflow-routing.json` | Evidence | Routing fixtures: the request text and the stage it belongs to | Manual routing review, and the scenario set in `evals/scenarios.json` | A new stage rule needs a fixture; an id must stay unique | `evals/workflow-routing.schema.json` via `scripts/check.ts` |
-| `evals/scenarios.json` | Evidence | Executable behavioral scenarios: the task, the fixture, the Rill skill each scenario applies, and the deterministic assertions both arms must satisfy | `evals/runner/run.ts`, the baseline reports in `evals/results/`, and the delivery record of the change the baseline measures | A new scenario needs its own assertions; a skill change invalidates the baseline for every scenario that covers it | `evals/scenarios.schema.json` via `scripts/check.ts`; `bun evals/runner/run.ts` writes `evals/results/*.json` |
-| `skills/rill/references/*.md` | Contract | Reference method for contracts, standards, verification, architecture, and provenance | The stage skills that link them | A method change invalidates the stages that link it | `scripts/check.ts` links |
-| `skills/rill-heritage/references/register.json` | Evidence | The project's upstream lineage | `skills/rill-heritage/SKILL.md`, README attribution, consumers of the register | A new, dropped, or changed dependency, tool, standard, or idea needs an entry; the pinned revision must match the README pin and the coverage rows | `register.schema.json` and the dependency cross-check in `scripts/check.ts` |
-| `.github/repo-metadata.json` | Contract | Writable GitHub identity: description, homepage, topics, README status markers, and declared artwork | README status line, repository metadata sync, generated icon and Social Preview | A description, topic, maturity, or version change must be made here first, then synchronized and read back | `.github/repo-metadata.schema.json` via `bun run check`; `bun run check:metadata` for remote drift |
-| `rill-compiler.json` | Contract | The compiler's validated input for this portal: identity, commands, and authored content | `README.md`, rendered by `packages/rill-compiler` and checked for drift by `bun run check` | A portal change must be made here, then rebuilt and re-checked; a hand-edited generated file fails the drift check | `packages/rill-compiler/src/schema/input.schema.json` and the README drift check |
-| `packages/rill-compiler/quality/no-cheating.yaml` | Contract | Deterministic anti-bypass rules: swallowed errors, fake success, weakened tests, type bypasses, inline suppressions, hardcoded home paths, floating promises | `scripts/rules.ts` and the `bun run check` gate | A new predictable bypass needs a rule plus a true-positive fixture and a legitimate negative that must stay clean; generated-file drift is proven by comparing a file with the compiler declaration that owns it, not by a statement pattern | `scripts/rules.test.ts` and `bun run check:rules:fixtures` |
+Start with the [Rill activation and routing skills](skills/rill/SKILL.md) and [Owner Policy](skills/rill/references/owner-policy.md). Use the compiler package only when working on README generation.
 
 ## Contributing
 

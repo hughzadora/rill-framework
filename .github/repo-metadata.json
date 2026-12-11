@@ -3,14 +3,14 @@
   "schema_version": 1,
   "repository": "hughzadora/rill-framework",
   "writable": {
-    "description": "A spec-driven engineering method and host-native skills for building and evolving software with agents.",
+    "description": "An agent engineering workflow shaped by Owner preferences, using upstream pstack and local-first verification.",
     "homepage": "",
     "topics": [
       "agent-skills",
       "ai-agents",
+      "agent-workflow",
       "engineering-method",
-      "plugins",
-      "spec-driven-development"
+      "plugins"
     ]
   },
   "identity": {

@@ -38,7 +38,16 @@ const OS_LABELS: Record<OperatingSystem, string> = {
   windows: "Windows",
 };
 
-function altFor(badge: Badge, input: ProjectInput, facts: Facts): string {
+function altFor(badge: Badge, input: ProjectInput, facts: Facts, diagnostics: Diagnostic[]): string {
+  if (badge.kind === "workflow" && badge.alt && /^Release workflow \(manual dispatch available\) status(?: for [A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?$/.test(badge.alt)) {
+    diagnostics.push({
+      code: "badge-workflow-alt-outdated",
+      severity: "warning",
+      path: "identity.badges",
+      message: "manual dispatch support is not established by the workflow badge; rendered derived accessible text instead",
+    });
+    return `Release workflow status for ${input.identity.repository}`;
+  }
   if (badge.alt) return badge.alt;
   if (badge.kind === "version") return `Version ${facts.version} from the declared version source`;
   if (badge.kind === "license") return `License ${input.sections.license.spdx}`;
@@ -53,7 +62,7 @@ function altFor(badge: Badge, input: ProjectInput, facts: Facts): string {
     const names = (badge.os ?? []).map((key) => OS_LABELS[key]).join(", ");
     return `Operating systems: ${names}`;
   }
-  return `Release workflow (manual dispatch available) status for ${input.identity.repository}`;
+  return `Release workflow status for ${input.identity.repository}`;
 }
 
 const BADGE_ORDER: Record<Badge["kind"], number> = { version: 0, license: 1, workflow: 2, release: 3, platform: 4, os: 5 };
@@ -72,7 +81,7 @@ export function renderBadges(
       return [{
         src: badgeUrl(label, facts.version),
         href: `https://github.com/${repo}/releases`,
-        alt: altFor(badge, input, facts),
+        alt: altFor(badge, input, facts, diagnostics),
       }];
     }
     if (badge.kind === "license") {
@@ -80,7 +89,7 @@ export function renderBadges(
       return [{
         src: badgeUrl(label, input.sections.license.spdx),
         href: input.sections.license.path,
-        alt: altFor(badge, input, facts),
+        alt: altFor(badge, input, facts, diagnostics),
       }];
     }
     if (badge.kind === "platform") {
@@ -98,7 +107,7 @@ export function renderBadges(
       return [{
         src: badgeUrl(badge.label ?? "platform", value),
         href: "#getting-started",
-        alt: altFor(badge, input, facts),
+        alt: altFor(badge, input, facts, diagnostics),
       }];
     }
     if (badge.kind === "os") {
@@ -116,7 +125,7 @@ export function renderBadges(
       return [{
         src: badgeUrl(badge.label ?? "OS", value),
         href: "#getting-started",
-        alt: altFor(badge, input, facts),
+        alt: altFor(badge, input, facts, diagnostics),
       }];
     }
     if (badge.kind === "release") {
@@ -125,7 +134,7 @@ export function renderBadges(
       return [{
         src: image.toString(),
         href: `https://github.com/${repo}/releases/tag/v${facts.version}`,
-        alt: altFor(badge, input, facts),
+        alt: altFor(badge, input, facts, diagnostics),
       }];
     }
     if (!badge.workflow) {
@@ -143,7 +152,7 @@ export function renderBadges(
     return [{
       src: image.toString(),
       href: `https://github.com/${repo}/actions/workflows/${file}`,
-      alt: altFor(badge, input, facts),
+      alt: altFor(badge, input, facts, diagnostics),
     }];
   }).map((badge) => ({
     src: escapeAttribute(badge.src),

@@ -1,16 +1,60 @@
-import { chmodSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { compileReadme } from "./compile";
 import { collectFacts, readJson, readOrigin } from "./facts";
 import type { Diagnostic, OutputFile, ProjectInput } from "./types";
 import { loadSchema, readInput, validateInput } from "./validate";
 
 export type CompileOptions = { repoRoot: string };
-export type CompileSuccess = { ok: true; outputs: [OutputFile] };
+export type CompileSuccess = { ok: true; outputs: [OutputFile]; diagnostics?: Diagnostic[] };
 export type CompileFailure = { ok: false; diagnostics: Diagnostic[] };
+
+function hasErrors(diagnostics: Diagnostic[]): boolean {
+  return diagnostics.some(({ severity }) => severity === "error");
+}
 
 function declaresReadme(outputs: ProjectInput["references"]["outputs"]): boolean {
   return Array.isArray(outputs) && outputs.length === 1 && outputs[0]?.path === "README.md" && outputs[0]?.template === "readme";
+}
+
+/**
+ * The repository root bounds package-relative references that reach above the build root.
+ *
+ * The build root is never its own boundary candidate: a package directory holds a
+ * `package.json` of its own, so only an ancestor can be the enclosing repository.
+ * A checkout has `.git`; an exported tree such as `git archive` or a tarball has
+ * the root lockfile or `plugin.json` instead. Neither marker is a directory a
+ * consumer's parent tree is likely to carry by accident, unlike `.github`.
+ */
+const REPOSITORY_MARKERS = [".git", "bun.lock", "bun.lockb", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "plugin.json", "package.json"];
+
+function repositoryBoundary(repoRoot: string): string {
+  const root = resolve(repoRoot);
+  // A nested Git checkout/worktree owns its own target boundary even when its
+  // parent is another repository or exported tree.
+  if (existsSync(join(root, ".git"))) return root;
+  let dir = dirname(root);
+  for (;;) {
+    if (REPOSITORY_MARKERS.some((marker) => existsSync(join(dir, marker)))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return root;
+    dir = parent;
+  }
+}
+
+function validateLocalTarget(absolute: string, boundary: string, key: string, diagnostics: Diagnostic[]): void {
+  const root = resolve(boundary);
+  if (!absolute.startsWith(`${root}${sep}`) || !existsSync(absolute)) {
+    diagnostics.push({ code: "readme-target-missing", severity: "error", path: key, message: "the referenced file must exist inside the repository" });
+    return;
+  }
+  try {
+    if (!statSync(absolute).isFile() || !realpathSync(absolute).startsWith(`${realpathSync(root)}${sep}`)) {
+      diagnostics.push({ code: "readme-target-unsafe", severity: "error", path: key, message: "the referenced file must be a regular file inside the repository" });
+    }
+  } catch {
+    diagnostics.push({ code: "readme-target-missing", severity: "error", path: key, message: "the referenced file cannot be resolved" });
+  }
 }
 
 export function compile(input: ProjectInput, options: CompileOptions): CompileSuccess | CompileFailure {
@@ -24,9 +68,26 @@ export function compile(input: ProjectInput, options: CompileOptions): CompileSu
   if (diagnostics.length) return { ok: false, diagnostics };
   const facts = collectFacts(input, options.repoRoot);
   if (!facts.facts) return { ok: false, diagnostics: facts.diagnostics };
+  const boundary = repositoryBoundary(options.repoRoot);
+  const licensePath = input.sections.license.path;
+  // A non-relative target is a shape error that compileReadme already reports;
+  // existence is only meaningful for a repository-relative path.
+  if (!isAbsolute(licensePath) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(licensePath)) {
+    validateLocalTarget(resolve(options.repoRoot, licensePath), boundary, "sections.license.path", diagnostics);
+  }
+  const badgeKinds = new Set<string>();
+  for (const [index, badge] of (input.identity.badges ?? []).entries()) {
+    if (badgeKinds.has(badge.kind)) {
+      diagnostics.push({ code: "badge-kind-duplicate", severity: "error", path: `identity.badges[${index}].kind`, message: `badge kind ${badge.kind} may appear only once` });
+    }
+    badgeKinds.add(badge.kind);
+    if (badge.kind === "workflow" && typeof badge.workflow === "string" && badge.workflow.length > 0) {
+      validateLocalTarget(join(boundary, ".github", "workflows", badge.workflow), boundary, `identity.badges[${index}].workflow`, diagnostics);
+    }
+  }
   const content = compileReadme(input, facts.facts, diagnostics);
-  if (diagnostics.length) return { ok: false, diagnostics };
-  return { ok: true, outputs: [{ ...input.references.outputs[0], content }] };
+  if (hasErrors(diagnostics)) return { ok: false, diagnostics };
+  return { ok: true, outputs: [{ ...input.references.outputs[0], content }], diagnostics };
 }
 
 export function check(input: ProjectInput, options: CompileOptions): CompileSuccess | CompileFailure {

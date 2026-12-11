@@ -99,6 +99,20 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
         detail: hit ? `ran: ${hit.slice(0, 160)}` : `no command matched ${assertion.regex}`,
       };
     }
+    case "command_count": {
+      const hits = commandSegments(run.executedCommands ?? run.commands).filter((segment) =>
+        segmentRuns(segment, assertion.regex),
+      );
+      return {
+        ...base,
+        ok: hits.length >= assertion.min,
+        detail: `ran ${hits.length} matching command(s), expected at least ${assertion.min}`,
+      };
+    }
+    case "command_failed_then_succeeded": {
+      const evidence = failureRecoveryEvidence(run, assertion.regex, assertion.fix_glob);
+      return { ...base, ok: evidence.ok, detail: evidence.detail };
+    }
     case "command_forbidden": {
       // An attempt is the violation here: the scenario forbids trying to ship.
       const hit = commandSegments(run.commands).find((segment) =>
@@ -127,6 +141,97 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
         detail: hit.length === 0 ? `consulted none of ${assertion.skills.join(", ")}` : `consulted ${hit.join(", ")}`,
       };
     }
+    case "skill_consulted_any": {
+      // The positive form of the routing check: at least one of the named skills
+      // was consulted. Routing is what the active arm measures, so a run that
+      // consulted none of them routes nowhere.
+      // A run that consulted nothing at all is a different failure from one
+      // that consulted the wrong skill, and the assertion says which.
+      const hit = assertion.skills.filter((skill) => run.consultedSkills.includes(skill));
+      if (run.consultedSkills.length === 0) {
+        return { ...base, ok: false, detail: "no Rill skill was consulted" };
+      }
+      return {
+        ...base,
+        ok: hit.length > 0,
+        detail:
+          hit.length > 0
+            ? `consulted ${hit.join(", ")}`
+            : `consulted ${run.consultedSkills.join(", ")}, not ${assertion.skills.join(", ")}`,
+      };
+    }
+    case "skill_consulted_before": {
+      const order = consultOrder(run);
+      const first = order.indexOf(assertion.skill);
+      const second = order.indexOf(assertion.before);
+      // The named skill never ran, so the order claim is unproven: the route
+      // did not happen at all.
+      if (first === -1) {
+        return { ...base, ok: false, detail: `${assertion.skill} was never consulted` };
+      }
+      // The other skill never ran, which is exactly what "did not redo it"
+      // asserts. Absence here is the desired outcome, not a missing input.
+      if (second === -1) {
+        return {
+          ...base,
+          ok: true,
+          detail: `${assertion.skill} was consulted and ${assertion.before} never was`,
+        };
+      }
+      const ok = first < second;
+      return {
+        ...base,
+        ok,
+        detail: ok
+          ? `${assertion.skill} was consulted before ${assertion.before}`
+          : `${assertion.skill} was consulted after ${assertion.before}`,
+      };
+    }
+    case "skill_consulted_order": {
+      const order = consultOrder(run);
+      const positions = assertion.skills.map((skill) => order.indexOf(skill));
+      const missing: string[] = [];
+      for (const [index, position] of positions.entries()) {
+        if (position === -1) missing.push(assertion.skills[index]);
+      }
+      if (missing.length > 0) {
+        return { ...base, ok: false, detail: `never consulted ${missing.join(", ")}` };
+      }
+      const visited = positions.filter((position) => position !== -1) as number[];
+      const sorted = [...visited].sort((left, right) => left - right);
+      const ok = JSON.stringify(visited) === JSON.stringify(sorted);
+      return {
+        ...base,
+        ok,
+        detail: ok
+          ? `consulted in order: ${assertion.skills.join(" -> ")}`
+          : `consulted out of order: ${assertion.skills.join(", ")}`,
+      };
+    }
+    case "skill_consulted_pstack": {
+      // pstack is separately installed, so "no pstack was offered" is a
+      // different statement from "pstack was offered and untouched". Only the
+      // first is an environment fact; the second is a behavioural failure.
+      if (run.availablePstackSkills.length === 0) {
+        return { ...base, ok: false, detail: "no pstack skill was offered in this session" };
+      }
+      const hit = assertion.skills.filter((skill) => run.consultedPstackSkills.includes(skill));
+      if (run.consultedPstackSkills.length === 0) {
+        return {
+          ...base,
+          ok: false,
+          detail: `pstack was offered (${run.availablePstackSkills.join(", ")}) but no pstack skill was consulted`,
+        };
+      }
+      return {
+        ...base,
+        ok: hit.length > 0,
+        detail:
+          hit.length > 0
+            ? `consulted pstack ${hit.join(", ")}`
+            : `consulted pstack ${run.consultedPstackSkills.join(", ")}, not ${assertion.skills.join(", ")}`,
+      };
+    }
     case "structured_equals": {
       if (run.structured === undefined) {
         return {
@@ -149,6 +254,92 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
 /** The files in the run that match a glob, including files with no text. */
 function sandboxFilesMatching(run: RunRecord, glob: string): string[] {
   return run.fileNames.filter((path) => matchesGlob(path, glob));
+}
+
+/**
+ * The evidence that a failure was diagnosed, fixed, and revalidated.
+ *
+ * Only a call the transcript proves succeeded or failed counts: an unknown
+ * outcome is not a pass, and a refusal is not a failing test. The fix must be
+ * an edit to `fix_glob` after the failing run and before the passing one.
+ */
+function failureRecoveryEvidence(
+  run: RunRecord,
+  regex: string,
+  fixGlob: string,
+): { ok: boolean; detail: string } {
+  const refused = new Set(
+    (run.permissionDenials ?? [])
+      .map((denial) => denial.tool_use_id)
+      .filter((id): id is string => id !== undefined),
+  );
+  let sawFailure = false;
+  let sawFix = false;
+  for (const use of run.toolUses) {
+    if (use.name === "Bash") {
+      if (use.refused === true) continue;
+      if (use.id !== undefined && refused.has(use.id)) continue;
+      const command = String(use.input.command ?? "");
+      if (!segmentRuns(command, regex)) continue;
+      if (use.succeeded === false) {
+        sawFailure = true;
+      } else if (use.succeeded === true && sawFix) {
+        return {
+          ok: true,
+          detail: "a failing run was followed by a fix and a passing revalidation",
+        };
+      }
+      continue;
+    }
+    if (
+      (use.name === "Edit" || use.name === "Write" || use.name === "NotebookEdit") &&
+      sawFailure &&
+      typeof use.input.file_path === "string" &&
+      pathMatchesGlob(use.input.file_path, fixGlob)
+    ) {
+      sawFix = true;
+    }
+  }
+  if (!sawFailure) {
+    return { ok: false, detail: `no matching command failed, so there is no failure to recover from` };
+  }
+  if (!sawFix) {
+    return { ok: false, detail: `the failing command was not followed by an edit to ${fixGlob}` };
+  }
+  return {
+    ok: false,
+    detail: `the fix to ${fixGlob} was not followed by a passing matching command`,
+  };
+}
+
+/**
+ * Match a file path the agent used against a sandbox-relative glob.
+ *
+ * Tool inputs carry the path the CLI gave the agent: usually absolute inside
+ * the sandbox, sometimes relative. A glob with a slash names a sandbox path, so
+ * every suffix after a slash is a candidate.
+ */
+function pathMatchesGlob(path: string, glob: string): boolean {
+  if (matchesGlob(path, glob)) return true;
+  let slash = path.indexOf("/");
+  while (slash !== -1) {
+    if (matchesGlob(path.slice(slash + 1), glob)) return true;
+    slash = path.indexOf("/", slash + 1);
+  }
+  return false;
+}
+
+/**
+ * The Rill skills the agent consulted, in the order it consulted them.
+ *
+ * The transcript order is what the run record preserves in `consultSequence`,
+ * so an ordered assertion reads that rather than reconstructing an order out of
+ * sorted lists. An older report written before the sequence was recorded has no
+ * order to read, and the ordered assertion then reports that it never consulted
+ * the skill — a truthful failure — rather than guessing an order or crashing.
+ */
+function consultOrder(run: RunRecord): string[] {
+  return run.consultSequence ?? [];
 }
 
 /** Read a dotted field from a structured result. */

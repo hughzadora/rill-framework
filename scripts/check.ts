@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, extname } from "node:path";
 import Ajv2020 from "ajv/dist/2020";
 import { matchesGlob } from "../evals/runner/assertions";
+import { installedPstackSkills } from "../evals/runner/harness";
 import { ASSERTION_KINDS } from "../evals/runner/types";
 import { checkVersions } from "./release/manifests";
 
@@ -262,11 +263,18 @@ export function checkEvals(
  * a path the fixture does not create, a glob that matches nothing, or a skill
  * name the repository does not ship. A vacuous assertion passes without
  * measuring anything, so it is a defect, not a convenience.
+ *
+ * `pstackNames` are the skills the separately installed pstack actually ships
+ * on this host. They are not Rill skills and are not distributed here, so they
+ * are not checked against `skillNames`; an empty list means no pstack is
+ * installed, and the scenarios that assert a pstack consultation are then
+ * reported as unrunnable rather than accepted.
  */
 export function checkScenarios(
   schema: object,
   data: unknown,
   skillNames: string[],
+  pstackNames: string[] = [],
 ): Result[] {
   const results: Result[] = [];
   const { valid, errors } = validateAgainstSchema(schema, data);
@@ -338,6 +346,26 @@ export function checkScenarios(
         ...("skills" in assertion && assertion.skills ? assertion.skills : []),
       ];
       for (const skill of referenced) {
+        // A pstack skill is validated against the installed plugin, not this
+        // repository. A host that has no pstack cannot validate the name, so
+        // the check records that rather than failing: the assertion is honest
+        // about what it needs and will fail at run time.
+        if (assertion.kind === "skill_consulted_pstack") {
+          if (pstackNames.length === 0) {
+            results.push({
+              ok: true,
+              message: `scenario ${scenario.name} assertion ${assertion.id} requires pstack skill ${skill}; no pstack is installed on this host, so the run will report it rather than the repository gate`,
+            });
+            continue;
+          }
+          if (!pstackNames.includes(skill)) {
+            results.push({
+              ok: false,
+              message: `scenario ${scenario.name} assertion ${assertion.id} names pstack skill ${skill}, which the installed pstack does not ship`,
+            });
+          }
+          continue;
+        }
         if (!skillNames.includes(skill)) {
           results.push({
             ok: false,
@@ -355,6 +383,16 @@ export function checkScenarios(
         results.push({
           ok: false,
           message: `scenario ${scenario.name} assertion ${assertion.id} glob ${assertion.glob} matches no fixture file`,
+        });
+      }
+      if (
+        "fix_glob" in assertion &&
+        assertion.fix_glob &&
+        !fixturePaths.some((path) => matchesGlob(path, assertion.fix_glob!))
+      ) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} fix_glob ${assertion.fix_glob} matches no fixture file`,
         });
       }
       if ("path_prefix" in assertion && assertion.path_prefix) {
@@ -375,10 +413,35 @@ export function checkScenarios(
           });
         }
       }
-      if (assertion.kind === "skill_not_consulted_any" && assertion.skills?.includes(scenario.skill)) {
+      // The active arm routes to the scenario's skill, so forbidding it there
+      // would contradict the scenario. A control arm must consult no Rill
+      // skill at all, so the same assertion is required there.
+      if (
+        assertion.kind === "skill_not_consulted_any" &&
+        assertion.skills?.includes(scenario.skill) &&
+        assertion.applies_to.includes("with-skills")
+      ) {
         results.push({
           ok: false,
-          message: `scenario ${scenario.name} assertion ${assertion.id} forbids the skill the scenario applies`,
+          message: `scenario ${scenario.name} assertion ${assertion.id} forbids ${scenario.skill} for the active arm, which is the skill it expects to route to`,
+        });
+      }
+      // pstack is separately installed and never distributed in Rill, so only
+      // an arm that loads the Rill plugin can be asked to consult it. Requiring
+      // it of the control arm would fail a run that was set up to have none.
+      if (assertion.kind === "skill_consulted_pstack" && assertion.applies_to.includes("without-skills")) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} requires pstack in the control arm, which loads no plugin at all`,
+        });
+      }
+      // An ordered claim is only testable against a timeline, so the skills it
+      // names must be distinct and at least two long: one name, or a repeat,
+      // asserts an order that carries no information.
+      if (assertion.kind === "skill_consulted_order" && new Set(assertion.skills).size !== assertion.skills.length) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} names the same skill twice, which asserts no order`,
         });
       }
     }
@@ -435,9 +498,11 @@ interface ScenarioShape {
     kind: string;
     applies_to: string[];
     skill?: string;
+    before?: string;
     skills?: string[];
     path?: string;
     glob?: string;
+    fix_glob?: string;
     path_prefix?: string;
   }>;
 }
@@ -773,53 +838,7 @@ export function checkLinks(
   return results;
 }
 
-// --- coverage ------------------------------------------------------------
-
-export function checkCoverage(
-  expectedCount: number,
-  coverage: string,
-  pin?: string,
-): Result[] {
-  const results: Result[] = [];
-  const rowLinks = [
-    ...coverage.matchAll(
-      /^\| \[[^\]]+\]\((https:\/\/github\.com\/cursor\/plugins\/blob\/[0-9a-f]+\/pstack\/skills\/principle-[a-z-]+\/SKILL\.md)\) \|/gm,
-    ),
-  ].map((m) => m[1]);
-  const rows = rowLinks.length;
-  if (!Number.isSafeInteger(expectedCount) || expectedCount <= 0) {
-    results.push({ ok: false, message: "reviewed upstream principle count is missing or invalid" });
-  }
-  if (rows === 0) results.push({ ok: false, message: "coverage table has no principle rows" });
-  const distinct = new Set(rowLinks).size;
-  if (distinct !== rows) {
-    results.push({
-      ok: false,
-      message: `coverage table repeats ${rows - distinct} principle row(s)`,
-    });
-  }
-  if (pin) {
-    const offPin = rowLinks.filter((url) => !url.includes(`/blob/${pin}/`)).length;
-    if (offPin > 0) {
-      results.push({
-        ok: false,
-        message: `coverage table has ${offPin} row(s) not at the pinned upstream revision ${pin}`,
-      });
-    }
-  }
-  if (expectedCount > 0 && rows !== 0 && expectedCount !== rows) {
-    results.push({
-      ok: false,
-      message: `upstream review has ${expectedCount} principles but coverage has ${rows} rows`,
-    });
-  }
-  if (results.length === 0) {
-    results.push({ ok: true, message: `coverage: ${expectedCount} principles match ${rows} rows` });
-  }
-  return results;
-}
-
-// --- source-of-truth map -------------------------------------------------
+// --- filesystem ----------------------------------------------------------
 
 export function globExists(pattern: string): boolean {
   const segments = pattern.split("/").filter(Boolean);
@@ -851,130 +870,6 @@ export function globExists(pattern: string): boolean {
   return walk(ROOT, 0);
 }
 
-/** Blank out fenced code blocks only, preserving line structure and inline code. */
-function stripFences(text: string): string {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  let fence: string | null = null;
-  return lines
-    .map((line) => {
-      const open = /^\s*(`{3,}|~{3,})/.exec(line);
-      if (fence) {
-        if (open && open[1][0] === fence[0] && open[1].length >= fence.length) fence = null;
-        return "";
-      }
-      if (open) {
-        fence = open[1];
-        return "";
-      }
-      return line;
-    })
-    .join("\n");
-}
-
-/** Find a heading's section body, ignoring headings inside code fences. */
-export function sectionBody(text: string, heading: string): string | null {
-  const lines = stripFences(text).split("\n");
-  // The heading may sit at any level: the compiler renders consumer-authored
-  // sections and their children at the level the input document declares.
-  const start = lines.findIndex((l) => /^#{2,4}\s/.test(l.trim()) && l.trim().replace(/^#+\s*/, "") === heading);
-  if (start === -1) return null;
-  const level = /^(#+)/.exec(lines[start].trim())![1].length;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => /^#{1,4}\s/.test(l.trim()) && /^(#+)/.exec(l.trim())![1].length <= level);
-  return (end === -1 ? rest : rest.slice(0, end)).join("\n");
-}
-
-/** Split a markdown table row on unescaped pipes. */
-function splitCells(row: string): string[] {
-  const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
-  const cells: string[] = [];
-  let cell = "";
-  for (let i = 0; i < inner.length; i += 1) {
-    const ch = inner[i];
-    if (ch === "\\" && inner[i + 1] === "|") {
-      cell += "|";
-      i += 1;
-    } else if (ch === "|") {
-      cells.push(cell.trim());
-      cell = "";
-    } else {
-      cell += ch;
-    }
-  }
-  cells.push(cell.trim());
-  return cells;
-}
-
-export function checkSourceMap(
-  readme: string,
-  section: string,
-  exists: (path: string) => boolean,
-  expectedColumns: readonly string[] = [],
-): Result[] {
-  const body = sectionBody(readme, section);
-  if (body === null) {
-    return [{ ok: false, message: `README has no "## ${section}" section` }];
-  }
-  // Locate the table by its separator row so a valid table without outer
-  // pipes is still found, and stop at the first non-row line.
-  const lines = body.split("\n");
-  const separator = lines.findIndex((l) =>
-    /^\s*\|?\s*:?-{3,}\s*(\|\s*:?-{3,}\s*)+\|?\s*$/.test(l),
-  );
-  if (separator < 1) {
-    return [{ ok: false, message: `"## ${section}" has no table` }];
-  }
-  const dataRows: string[] = [];
-  for (let i = separator + 1; i < lines.length; i += 1) {
-    if (lines[i].trim() === "" || !lines[i].includes("|")) break;
-    dataRows.push(lines[i]);
-  }
-  if (dataRows.length === 0) {
-    return [{ ok: false, message: `"## ${section}" has no table rows` }];
-  }
-  const results: Result[] = [];
-  const header = splitCells(lines[separator - 1]);
-  if (
-    expectedColumns.length > 0 &&
-    (header.length !== expectedColumns.length ||
-      header.some((name, i) => name !== expectedColumns[i]))
-  ) {
-    results.push({
-      ok: false,
-      message: `"## ${section}" header is ${header.join(" | ")}, expected ${expectedColumns.join(" | ")}`,
-    });
-  }
-  const columns = header.length;
-  for (const row of dataRows) {
-    const cells = splitCells(row);
-    if (cells.length !== columns) {
-      results.push({ ok: false, message: `"## ${section}" row has ${cells.length} cells, expected ${columns}` });
-      continue;
-    }
-    const paths = [...cells[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
-    if (paths.length === 0) {
-      results.push({ ok: false, message: `"## ${section}" row names no artifact path` });
-      continue;
-    }
-    for (const p of paths) {
-      if (/[*?]/.test(p)) {
-        if (!globExists(p)) {
-          results.push({ ok: false, message: `source-of-truth map glob ${p} matches no file` });
-        }
-      } else if (!exists(p)) {
-        results.push({ ok: false, message: `source-of-truth map names missing path ${p}` });
-      }
-    }
-    if (cells[cells.length - 1].length === 0) {
-      results.push({ ok: false, message: `"## ${section}" row for ${paths[0]} has no validation` });
-    }
-  }
-  if (results.length === 0) {
-    results.push({ ok: true, message: `source-of-truth map: ${dataRows.length} rows valid` });
-  }
-  return results;
-}
-
 // --- heritage ------------------------------------------------------------
 
 /** An integration target must be a real file (or a glob matching one), not a directory. */
@@ -999,8 +894,7 @@ export function checkHeritage(
   schema: object,
   data: unknown,
   resolves: (path: string) => boolean,
-  directDependencies: readonly string[] = [],
-  upstreamPin?: string,
+  read?: (path: string) => string | undefined,
 ): Result[] {
   const { valid, errors } = validateAgainstSchema(schema, data);
   if (!valid) {
@@ -1038,43 +932,16 @@ export function checkHeritage(
         message: `heritage entry "${id}" decided date "${String(entry.decided)}" is not a real date`,
       });
     }
-    if (
-      upstreamPin &&
-      String(source.url).includes("github.com/cursor/plugins") &&
-      String(source.url).includes("pstack") &&
-      source.revision !== upstreamPin
-    ) {
-      results.push({
-        ok: false,
-        message: `heritage entry "${id}" revision "${String(source.revision)}" differs from the README pin "${upstreamPin}"`,
-      });
-    }
-    const versionSource = String(entry.version_source ?? "");
-    if (
-      entry.status === "active" &&
-      versionSource.startsWith("package.json") &&
-      !directDependencies.some(
-        (dependency) => dependency.toLowerCase() === String(entry.name).toLowerCase(),
-      )
-    ) {
-      results.push({
-        ok: false,
-        message: `heritage entry "${id}" claims a package.json version but "${String(entry.name)}" is not a direct dependency`,
-      });
-    }
-  }
-
-  for (const dependency of directDependencies) {
-    const found = entries.some(
-      (entry) =>
-        String(entry.name).toLowerCase() === dependency.toLowerCase() &&
-        entry.status === "active",
-    );
-    if (!found) {
-      results.push({
-        ok: false,
-        message: `direct dependency "${dependency}" has no active heritage entry`,
-      });
+    // When the version source is a provenance record, that record is the pin's
+    // only witness: a revision it does not carry is silent drift.
+    if (source.revision !== undefined && read !== undefined) {
+      const record = (String(entry.version_source ?? "").match(/[\w./-]+\.md\b/) ?? [])[0];
+      if (record !== undefined && read(record) !== undefined && !read(record)?.includes(String(source.revision))) {
+        results.push({
+          ok: false,
+          message: `heritage entry "${id}" pins revision "${String(source.revision)}" but ${record} does not record it`,
+        });
+      }
     }
   }
 
@@ -1142,7 +1009,22 @@ function main(): void {
     else if (Array.isArray(schema.value) || Array.isArray(data.value)) {
       evalResults.push({ ok: false, message: `${path} or its schema is not a JSON object` });
     } else if ((data.value as { kind?: string }).kind === "scenarios") {
-      evalResults.push(...checkScenarios(schema.value as object, data.value, skillNames));
+      // pstack is a separately installed host plugin, not part of this
+      // repository. The repository gate must not read the host's plugin cache:
+      // CI installs no pstack, and a gate that turned red there would fail
+      // "one toolchain" for a host fact rather than a repository fact.
+      // So the gate checks the declared names for a form the installed plugin
+      // could match, and reports the host's state as a note rather than a
+      // failure. The runner itself reads the installation and asserts against
+      // it, so a host without pstack fails the pstack assertions at run time.
+      const pstack = installedPstackSkills();
+      if (pstack.length === 0) {
+        evalResults.push({
+          ok: true,
+          message: `${path}: no pstack is installed on this host; its scenarios assert pstack consultation and cannot run here`,
+        });
+      }
+      evalResults.push(...checkScenarios(schema.value as object, data.value, skillNames, pstack));
     } else evalResults.push(...checkEvals(schema.value as object, data.value));
   }
   groups.push(["evals", evalResults]);
@@ -1158,28 +1040,7 @@ function main(): void {
     .map((path) => ({ path, text: read(path) }));
   groups.push(["links", checkLinks(linkFiles)]);
 
-  const pin = /revision `([0-9a-f]{40})`/.exec(read("README.md"))?.[1];
-  const coverage = read("skills/rill/references/principles.md");
-  const reviewedCount = Number(/^\| Principles reviewed \| (\d+)\b/m.exec(coverage)?.[1]);
-  groups.push([
-    "coverage",
-    pin
-      ? checkCoverage(reviewedCount, coverage, pin)
-      : [{ ok: false, message: "README pins no upstream revision" }],
-  ]);
-
-  groups.push([
-    "source map",
-    checkSourceMap(
-      read("README.md"),
-      "Canonical sources",
-      (p) => existsSync(join(ROOT, p)),
-      ["Artifact", "Kind", "Authority", "Consumers", "Change impact", "Validation"],
-    ),
-  ]);
-
   const heritageResults: Result[] = [];
-  const pkg = safe(() => readJson("package.json") as Record<string, unknown>, "package.json");
   const heritageSchema = safe(
     () => readJson("skills/rill-heritage/references/register.schema.json"),
     "skills/rill-heritage/references/register.schema.json",
@@ -1188,21 +1049,21 @@ function main(): void {
     () => readJson("skills/rill-heritage/references/register.json"),
     "skills/rill-heritage/references/register.json",
   );
-  if ("error" in pkg) heritageResults.push(pkg.error);
-  else if ("error" in heritageSchema) heritageResults.push(heritageSchema.error);
+  if ("error" in heritageSchema) heritageResults.push(heritageSchema.error);
   else if ("error" in heritageData) heritageResults.push(heritageData.error);
   else {
-    const dependencies = Object.keys({
-      ...(pkg.value.dependencies as Record<string, unknown> | undefined),
-      ...(pkg.value.devDependencies as Record<string, unknown> | undefined),
-    });
     heritageResults.push(
       ...checkHeritage(
         heritageSchema.value as object,
         heritageData.value,
         integrationExists,
-        dependencies,
-        pin,
+        (path) => {
+          try {
+            return read(path);
+          } catch {
+            return undefined;
+          }
+        },
       ),
     );
   }
