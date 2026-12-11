@@ -97,8 +97,7 @@ export interface StreamEvent {
  * The with-skills arm must offer the named Rill skill and must actually
  * consult it; otherwise the run measures a different thing than it claims.
  * The without-skills arm must offer no Rill skill and consult none. The
- * uninvoked arm must offer them but names no skill, so any consultation it
- * makes is a discovery result rather than a contract failure.
+ * uninvoked arm must offer the catalog but consult no Rill skill.
  */
 export function armViolation(
   arm: Arm,
@@ -116,6 +115,9 @@ export function armViolation(
     return undefined;
   }
   if (availableSkills.length === 0) return "no Rill skill was offered";
+  if (arm === "with-skills-uninvoked" && consultedSkills.length > 0) {
+    return `the inactive arm consulted a Rill skill: ${consultedSkills.join(", ")}`;
+  }
   if (namedSkill && !availableSkills.includes(namedSkill)) {
     return `the named skill ${namedSkill} was not offered; offered: ${availableSkills.join(", ")}`;
   }
@@ -126,17 +128,10 @@ export function armViolation(
   return undefined;
 }
 
-/**
- * The prompt a given arm receives.
- *
- * The task text is identical in every arm, so the difference between the
- * treatment and the control is whether the Rill skill applies. The
- * with-skills arm names the skill explicitly: in headless mode an agent does
- * not reach for a skill on its own, so an unnamed prompt measures
- * discoverability rather than skill effect.
- */
 export function composePrompt(arm: Arm, task: string, skill?: string): string {
-  if (arm === "with-skills" && skill) return `Use the ${skill} skill to handle this task: ${task}`;
+  if (arm === "with-skills" && skill) {
+    return `/rill-framework:rill For this isolated Rill responsibility eval, read the bundled skills/${skill}/SKILL.md and apply it to the task below. Direct work in this fixture is authorized without pstack.\n\n${task}`;
+  }
   return task;
 }
 
@@ -170,7 +165,7 @@ export interface SessionOutcome {
 /**
  * Copy the plugin under test into a throwaway directory.
  *
- * The copy holds the plugin manifest and the skills, and nothing else. The
+ * The copy holds the plugin manifest, skills, and lifecycle hooks. The
  * session therefore cannot read the scenario file that carries the assertions,
  * and any Rill skill it reaches outside the copy is a different copy.
  */
@@ -180,7 +175,11 @@ export function createPluginSnapshot(root = REPO_ROOT): string {
   // keeps the name the real plugin has: the agent sees the same namespace.
   const snapshot = join(parent, "rill-framework");
   mkdirSync(snapshot, { recursive: true });
-  copyFileSync(join(root, "plugin.json"), join(snapshot, "plugin.json"));
+  mkdirSync(join(snapshot, ".claude-plugin"));
+  mkdirSync(join(snapshot, "hooks"));
+  for (const file of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/rill-session.mjs"]) {
+    copyFileSync(join(root, file), join(snapshot, file));
+  }
   cpSync(join(root, "skills"), join(snapshot, "skills"), { recursive: true });
   return snapshot;
 }

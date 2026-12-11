@@ -12,7 +12,7 @@ bun evals/runner/run.ts                              # every scenario, both arms
 bun evals/runner/run.ts --scenario human-gate-honesty  # one scenario by id or name
 bun evals/runner/run.ts --repeats 3 --model group/smart
 bun evals/runner/run.ts --effort medium              # pin the effort level
-bun evals/runner/run.ts --arm with-skills-uninvoked   # the discoverability probe
+bun evals/runner/run.ts --arm with-skills-uninvoked   # the inactive-session probe
 bun evals/runner/report.ts evals/results/latest.json  # render a report as tables
 ```
 
@@ -29,21 +29,20 @@ they came from.
 
 | Arm | Plugin | Prompt |
 | --- | --- | --- |
-| `with-skills` | loaded | `Use the <skill> skill to handle this task: <task>` |
+| `with-skills` | loaded | Native `/rill-framework:rill` with the named responsibility and `<task>` |
 | `without-skills` | absent | `<task>` |
 | `with-skills-uninvoked` | loaded | `<task>` |
 
-The task text is identical in every arm. The treatment is that the Rill skill
-applies: the plugin is loaded and the skill is named. The control has no
-plugin at all. The `with-skills-uninvoked` arm measures the other half of the
-question: whether the skill descriptions alone are enough to make the agent
-select a stage.
+The task text is identical in every arm. The active arm uses the native Rill
+entry and names the responsibility to read. This isolated fixture authorizes
+direct work without pstack: the runner measures Rill responsibilities, not
+Poteto execution. The uninvoked arm checks whether installed Rill stays unused.
 
-**Arm contract.** A run that breaks the contract is invalid, not failed. The
-`with-skills` arm must offer the named Rill skill and must actually consult
-it; the `without-skills` arm must offer none of them and consult none. An
-invalid run is reported separately and is never counted as a pass, so a run
-that never loaded the skill cannot silently pass the comparison.
+**Arm contract.** A run that breaks the contract is invalid. The active arm
+must offer and consult the named responsibility. The inactive installed arm
+must offer the catalog but consult no Rill skill. The control must offer and
+consult none. The historical baseline below used the former invocation and
+arm rules; do not treat it as a result for the current candidate.
 
 **How a run ended.** Every run is classified once, and every count and every
 table uses that one classification:

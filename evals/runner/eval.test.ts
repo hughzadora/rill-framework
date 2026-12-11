@@ -507,10 +507,11 @@ describe("arm contract", () => {
     expect(armViolation("without-skills", [], ["rill-validate"])).toContain("control arm");
   });
 
-  test("the uninvoked arm may consult a skill without breaking the contract", () => {
+  test("the uninvoked arm sees the catalog but must not consult a skill", () => {
     expect(
       armViolation("with-skills-uninvoked", ["rill-quick-change"], ["rill-quick-change"]),
-    ).toBeUndefined();
+    ).toContain("inactive arm");
+    expect(armViolation("with-skills-uninvoked", ["rill-quick-change"], [])).toBeUndefined();
     expect(armViolation("with-skills-uninvoked", [], [])).toContain("no Rill skill");
   });
 });
@@ -577,7 +578,8 @@ describe("plugin namespace", () => {
 describe("prompt composition", () => {
   test("the with-skills arm names the skill the scenario applies", () => {
     const prompt = composePrompt("with-skills", "Fix the typo.", "rill-quick-change");
-    expect(prompt).toContain("rill-quick-change");
+    expect(prompt).toStartWith("/rill-framework:rill ");
+    expect(prompt).toContain("skills/rill-quick-change/SKILL.md");
     expect(prompt).toContain("Fix the typo.");
   });
 

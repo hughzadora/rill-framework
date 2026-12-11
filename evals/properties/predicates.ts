@@ -27,7 +27,8 @@ import {
   touchesRelease as realTouchesRelease,
   type Commit,
 } from "../../scripts/release/version";
-import { compileReadme, compileDocsIndex, type DocsEntry } from "../../packages/rill-compiler/src/compile";
+import { compileReadme } from "../../packages/rill-compiler/src/compile";
+import type { Facts } from "../../packages/rill-compiler/src/facts";
 import type { ProjectInput } from "../../packages/rill-compiler/src/types";
 
 /* --- shared input spaces -------------------------------------------- */
@@ -99,16 +100,16 @@ export const breakingReleasedCommits = () =>
 export const unreleasedCommits = () =>
   fc.array(commit(UNRELEASED_PATHS), { minLength: 1, maxLength: 6 });
 
-/** Document entries in the shape a consumer declares them. */
-export const documents = () =>
-  fc.array(
-    fc.record({
-      title: fc.string({ minLength: 1 }),
-      path: fc.string({ minLength: 1 }),
-      purpose: fc.string(),
-    }),
-    { maxLength: 12 },
-  );
+const SECTION_TITLES = [
+  "Overview",
+  "Features",
+  "Getting Started",
+  "Usage",
+  "Development",
+  "Project Structure",
+  "Contributing",
+  "License",
+] as const;
 
 /* --- release machine predicates ------------------------------------- */
 
@@ -229,64 +230,48 @@ export const ordersNumericallyWithinAPrefix =
 
 /* --- compiler rendering --------------------------------------------- */
 
-/**
- * A schema-valid web input with only its free text varying. Braces are
- * excluded so a generated string cannot itself look like an unsubstituted
- * Eta placeholder and make the placeholder property fail for the wrong
- * reason.
- */
 export function webInput(): fc.Arbitrary<ProjectInput> {
-  const text = fc
-    .string({ minLength: 1, maxLength: 24 })
-    .filter((value) => !value.includes("{") && !value.includes("}"));
-  return fc
-    .record({
-      identityName: text,
-      tagline: text,
-      description: text,
-      about: text,
-      prerequisites: fc.oneof(fc.constant(undefined), text),
-      usage: text,
-    })
-    .map((fields) => ({
-      schema_version: 1,
-      identity: {
-        name: fields.identityName,
-        tagline: fields.tagline,
-        description: fields.description,
-        repository: "acme/widgets",
-      },
-      kind: "web",
-      commands: { install: ["bun install"], check: ["bun run check"] },
-      sections: {
-        about: { enabled: true, content: fields.about },
-        "getting-started": { enabled: true, prerequisites: fields.prerequisites },
-        usage: { enabled: true, content: fields.usage },
-        license: { enabled: true, spdx: "MIT", path: "LICENSE" },
-      },
-      references: {
-        "repo-metadata": ".github/repo-metadata.json",
-        "package-manifest": "package.json",
-        outputs: [{ path: "README.md", template: "readme" }],
-      },
-    })) as unknown as fc.Arbitrary<ProjectInput>;
+  return fc.record({
+    name: fc.string({ minLength: 1, maxLength: 24 }).filter((value) => !/[{}<>]/.test(value)),
+    sections: fc.uniqueArray(fc.integer({ min: 0, max: 0x7fffffff }), { minLength: 6, maxLength: 6 }),
+  }).map(({ name, sections }) => {
+    const [features, gettingStarted, usage, development, projectStructure, contributing] = sections.map((id) => `RILL_SECTION_${id}_END`);
+    return {
+    schema_version: 2,
+    identity: { name, tagline: "Generated project", description: "Property input.", repository: "acme/widgets" },
+    commands: { install: ["bun install"] },
+    sections: {
+      features,
+      "getting-started": gettingStarted,
+      usage,
+      development,
+      "project-structure": projectStructure,
+      contributing,
+      license: { spdx: "MIT", path: "LICENSE" },
+    },
+    references: {
+      "repo-metadata": ".github/repo-metadata.json",
+      "package-manifest": "package.json",
+      outputs: [{ path: "README.md", template: "readme" }],
+    },
+  } as ProjectInput;
+  });
 }
 
 /** The facts a compile needs: version, status markers, and identity. */
-export const compilerFacts = (): unknown =>
-  ({
-    version: "1.4.2",
-    repository: "acme/widgets",
-    statusMarkers: ["**Status:** Experimental, version {version}."],
-    identity: { name: "Widgets", maturity: "experimental" },
-  }) as Parameters<typeof compileReadme>[1];
+export const compilerFacts = (): Facts => ({
+  version: "1.4.2",
+  maturity: "experimental",
+  statusMarkers: ["**Status:** Experimental, version {version}."],
+  name: "Widgets",
+});
 
 /** Renders are byte-identical for identical inputs. */
 export const deterministic =
   (render: typeof compileReadme) =>
   (generated: ProjectInput): boolean =>
-    render(generated, compilerFacts() as Parameters<typeof compileReadme>[1]) ===
-    render(generated, compilerFacts() as Parameters<typeof compileReadme>[1]);
+    render(generated, compilerFacts()) ===
+    render(generated, compilerFacts());
 
 /**
  * No `{name}`-style placeholder survives rendering.
@@ -307,13 +292,17 @@ export const substitutesPlaceholders =
     return !rendered.includes("{name}") && !rendered.includes("{version}") && !rendered.includes("{maturity}");
   };
 
-/** Every declared document appears as a table row, in order, exactly once. */
-export const documentsCompleteAndOrdered =
-  (render: typeof compileDocsIndex) =>
-  (declared: readonly DocsEntry[]): boolean => {
-    const rows = render("Docs", declared)
-      .split("\n")
-      .filter((line) => line.startsWith("| ["));
-    if (rows.length !== declared.length) return false;
-    return declared.every((entry, index) => rows[index] === `| [${entry.title}](${entry.path}) | ${entry.purpose} |`);
+export const canonicalSectionsCompleteAndOrdered =
+  (render: typeof compileReadme) =>
+  (generated: ProjectInput): boolean => {
+    const readme = render(generated, compilerFacts());
+    const headings = [...readme.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
+    const expected = [...SECTION_TITLES];
+    const { identity, sections } = generated;
+    const sectionContents = [identity.description, sections.features, sections["getting-started"], sections.usage,
+      sections.development, sections["project-structure"], sections.contributing, `Licensed under <a href="${sections.license.path}">${sections.license.spdx}</a>.`];
+    const bodies = readme.split(/^## .+$/m).slice(1);
+    const occurrences = (needle: string) => readme.split(needle).length - 1;
+    return headings.join("\0") === expected.join("\0") && sectionContents.every((content, index) =>
+      bodies[index].includes(content) && occurrences(content) === 1);
   };

@@ -384,7 +384,7 @@ async function main(): Promise<void> {
       isolation: {
         home: "a throwaway HOME directory",
         config: "a throwaway CLAUDE_CONFIG_DIR directory",
-        plugin: "a snapshot copy of plugin.json and skills/, so the scenario file is not reachable",
+        plugin: "a snapshot of the Claude plugin manifest, lifecycle hooks, and skills/, so the scenario file is not reachable",
         filesystem:
           "bubblewrap: the host is read-only, /tmp is empty, and the user's home is masked except for the toolchain, the CLI binary, and the bun runtime",
         cli_flags: [

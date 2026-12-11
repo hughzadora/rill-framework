@@ -151,10 +151,14 @@ jobs:
 
       - name: Build and verify the release tarball
         if: steps.plan.outputs.action == 'tag-and-release' || steps.plan.outputs.action == 'release-assets-only'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
           set -euo pipefail
           bun scripts/release/package.ts build --out dist
-          bun scripts/release/package.ts verify
+          bun scripts/release/package.ts verify --tarball "dist/rill-compiler-${VERSION}.tgz"
+          (cd dist && sha256sum --check SHA256SUMS)
 
       - name: Publish the GitHub Release
         if: steps.plan.outputs.action == 'tag-and-release' || steps.plan.outputs.action == 'release-assets-only'

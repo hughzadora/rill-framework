@@ -1,11 +1,12 @@
 ---
 name: rill-migration
 description: Establish inventory, Owner-approved dispositions, and rollback readiness before an existing product is replaced or substantially restructured. Use with the Rill workflow to verify the migration and recovery results.
+disable-model-invocation: true
 ---
 
 # Existing project migration
 
-Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) at this stage. Outcome-oriented execution, redesign from first principles, and separate-before-serializing decide dispositions and rollback; the invariant quality floor applies before, during, and after the migration.
+Use after an explicit Rill invocation or trusted project opt-in.
 
 Use this skill when the request replaces or substantially restructures an existing product. Inventory and approve the migration boundary before normal work. The [Rill workflow](../rill-workflow/SKILL.md) owns the actual implementation and validation stages.
 
@@ -41,6 +42,6 @@ Verify the tag resolves to the exact recorded source commit with `git rev-parse 
 
 ## 4. Hand off and verify
 
-When inventory, explicit dispositions, and any required rollback tag are verified, record those prerequisites and hand off to [rill-workflow](../rill-workflow/SKILL.md#record-invoke-and-resume). Record readiness separately from implementation and validation so the router can enter the first incomplete stage without repeating a current inventory. Applicable Specify and Plan gates still apply before implementing affected behavior.
+When inventory, explicit dispositions, and any required rollback tag are verified, record those prerequisites and hand off to [rill-workflow](../rill-workflow/SKILL.md#execute-and-resume). Record readiness separately from implementation and validation so the router can enter the first incomplete stage without repeating a current inventory. Applicable Specify and Plan gates still apply before implementing affected behavior.
 
 Implement only approved dispositions. Keep data and service operations within scope; retain independent pipelines or contracts only as approved. In Validate, exercise the migrated behavior and operational, data, and recovery paths using authorized fixtures or environments. Compare resulting boundaries and cycles with the baseline. Record commands, results, tested commit, and limitations in the existing issue. Readiness to begin is not proof the migration itself is complete.

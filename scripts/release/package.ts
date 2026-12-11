@@ -1,63 +1,44 @@
-/**
- * Build and verify the release tarball, then prove a clean consumer can use it.
- *
- * The release artifact is an npm-format tarball built by `bun pm pack` from the
- * compiler package. This module does three things the workflow and the local
- * acceptance run both need:
- *
- *  1. `pack` — build the tarball into a directory and return its path.
- *  2. `verifyTarball` — read the tarball's real contents and assert the
- *     version, the entry points, and the absence of tests and fixtures.
- *  3. `installAndUse` — install the exact tarball in a throwaway consumer,
- *     generate a lockfile, run the compiler, then reinstall with
- *     `--frozen-lockfile` and run it again to prove reproducibility.
- *
- * Every step returns structured results so the caller can fail closed and
- * report what actually happened rather than assuming success.
- */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { parseSemVer, formatSemVer } from "./version";
+import { compareSemVer, parseSemVer } from "./version";
 
 export type Step = { ok: boolean; message: string };
 
 const PACKAGE_DIR = "packages/rill-compiler";
 const PACKAGE_NAME = "rill-compiler";
 
-/**
- * The version a consumer would be upgrading from: the next lower precedence.
- *
- * There is no lower release for the first one: when the derived candidate is
- * `0.0.0`, nothing was ever published before it, so the upgrade proof has no
- * real "from" version and must be skipped rather than staged.
- */
-function previousReleaseVersion(version: string): string | null {
-  const parsed = parseSemVer(version);
-  if (!parsed) return null;
-  if (parsed.patch > 0) return formatSemVer({ ...parsed, patch: parsed.patch - 1 });
-  if (parsed.minor > 0) {
-    const candidate = formatSemVer({ major: parsed.major, minor: parsed.minor - 1, patch: 0 });
-    return candidate === "0.0.0" ? null : candidate;
-  }
-  if (parsed.major > 0) return formatSemVer({ major: parsed.major - 1, minor: 0, patch: 0 });
-  return null;
+function previousReleaseTag(root: string, version: string): string | undefined {
+  const current = parseSemVer(version);
+  if (!current) throw new Error(`invalid release version: ${version}`);
+  return run("git", ["tag", "--merged", "HEAD", "--list", "v*", "--sort=-version:refname"], root)
+    .split("\n")
+    .find((tag) => {
+      const previous = parseSemVer(tag.slice(1));
+      return previous && compareSemVer(previous, current) < 0;
+    });
 }
 
 function run(command: string, args: string[], cwd: string): string {
   return execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-/**
- * Build the tarball into `destDir`; returns its absolute path.
- *
- * `bun pm pack` runs with the package directory as its cwd, so a relative
- * `--destination` would resolve against the package, not the caller. The
- * destination is resolved to an absolute path before it is passed, and any
- * stale tarball from a previous build is cleared so exactly one is produced.
- */
+function downloadPublishedTarball(root: string, tag: string, dir: string): string {
+  const version = tag.slice(1);
+  try {
+    run("gh", ["release", "download", tag, "--repo", "hughzadora/rill-framework", "--dir", dir, "--pattern", `${PACKAGE_NAME}-${version}.tgz`, "--pattern", "SHA256SUMS"], root);
+  } catch (error) {
+    throw new Error(`could not download published release assets for ${tag}: ${(error as Error).message}`);
+  }
+  const asset = join(dir, `${PACKAGE_NAME}-${version}.tgz`);
+  const sums = readFileSync(join(dir, "SHA256SUMS"), "utf8");
+  const expected = sums.split("\n").map((line) => /^([a-f0-9]{64})\s+\*?(.+)$/.exec(line)).find((match) => match?.[2] === basename(asset))?.[1];
+  if (!expected || sha256(asset) !== expected) throw new Error(`published tarball checksum mismatch for ${tag}`);
+  return asset;
+}
+
 export function pack(root: string, destDir: string): string {
   const dest = resolve(destDir);
   mkdirSync(dest, { recursive: true });
@@ -76,19 +57,12 @@ export function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-/** Extract a tarball into a fresh directory and return that directory. */
 function extract(tgzPath: string): string {
   const dir = mkdtempSync(join(tmpdir(), "rill-tarball-"));
   run("tar", ["-xzf", tgzPath, "-C", dir], dir);
   return join(dir, "package");
 }
 
-/**
- * Assert the tarball's real contents.
- *
- * `expectedVersion` is the version the release claims. A tarball whose
- * `package.json` disagrees is a manifest/package drift and fails here.
- */
 export function verifyTarball(tgzPath: string, expectedVersion: string): Step[] {
   const steps: Step[] = [];
   const expectedName = `${PACKAGE_NAME}-${expectedVersion}.tgz`;
@@ -120,7 +94,6 @@ export function verifyTarball(tgzPath: string, expectedVersion: string): Step[] 
       "src/quality/contracts.ts",
       "src/compile.ts",
       "src/schema/input.schema.json",
-      "src/templates/readme.eta.md",
       "README.md",
     ];
     for (const path of required) {
@@ -134,8 +107,6 @@ export function verifyTarball(tgzPath: string, expectedVersion: string): Step[] 
       message: leaked.length === 0 ? "tarball ships no tests or fixtures" : `tarball leaks ${leaked.join(", ")}`,
     });
 
-    // The scanner and the differ are separate upstream tools: the release
-    // proves they are invoked, not that they are bundled.
     const bin = (manifest.bin as Record<string, string> | undefined)?.[PACKAGE_NAME];
     steps.push({
       ok: bin !== undefined && existsSync(join(dir, bin)),
@@ -147,15 +118,6 @@ export function verifyTarball(tgzPath: string, expectedVersion: string): Step[] 
   return steps;
 }
 
-/**
- * Prove the released `rill-quality` bin runs from a consumer root and fails
- * closed for the shapes a bypass would need.
- *
- * Two shapes are checked without any scanner installed: a project with no
- * scannable source files, and a contract config the runner cannot fully
- * understand. Both must exit nonzero: a pass here would mean the shipped
- * checks can be satisfied by an empty or half-declared scope.
- */
 function runQualityInConsumer(dir: string, args: string[]): Step[] {
   const steps: Step[] = [];
   const empty = mkdtempSync(join(tmpdir(), "rill-quality-empty-"));
@@ -194,13 +156,13 @@ function runQualityInConsumer(dir: string, args: string[]): Step[] {
   return steps;
 }
 
-/** A minimal consumer project the compiler can render without a Framework checkout. */
 function writeConsumer(dir: string, tgzPath: string): void {
   writeFileSync(
     join(dir, "package.json"),
     `${JSON.stringify(
       {
         name: "clean-consumer",
+        version: "0.0.1",
         private: true,
         type: "module",
         devDependencies: { [PACKAGE_NAME]: `file:${tgzPath}` },
@@ -221,21 +183,22 @@ function writeConsumer(dir: string, tgzPath: string): void {
     join(dir, "rill-compiler.json"),
     `${JSON.stringify(
       {
-        schema_version: 1,
+        schema_version: 2,
         identity: {
           name: "clean-consumer",
           tagline: "A throwaway consumer.",
           description: "Proves the released tarball renders a project with no Framework checkout.",
           repository: "example/clean-consumer",
         },
-        kind: "library",
         commands: { install: ["bun install"], check: ["rill-compiler check --config rill-compiler.json"], test: ["bun test"] },
         sections: {
-          order: ["about", "getting-started"],
-          about: { enabled: true, content: "Rendered by the released tarball." },
-          "getting-started": { enabled: true, prerequisites: "Bun 1.x." },
-          usage: { enabled: false, content: "" },
-          license: { enabled: false, spdx: "MIT", path: "LICENSE" },
+          features: "Rendered by the released tarball.",
+          "getting-started": "Bun 1.x.",
+          usage: "",
+          development: "",
+          "project-structure": "",
+          contributing: "",
+          license: { spdx: "MIT", path: "LICENSE" },
         },
         references: {
           "repo-metadata": ".github-repo-metadata.json",
@@ -250,8 +213,8 @@ function writeConsumer(dir: string, tgzPath: string): void {
   );
 }
 
-function runCompiler(dir: string): string {
-  return run("bun", ["run", PACKAGE_NAME, "build", "--config", "rill-compiler.json", "--root", "."], dir);
+function runCompiler(dir: string, command: "build" | "check" = "build"): string {
+  return run("bun", ["run", PACKAGE_NAME, command, "--config", "rill-compiler.json", "--root", "."], dir);
 }
 
 /**
@@ -302,56 +265,52 @@ export function installAndUse(tgzPath: string): Step[] {
   return steps;
 }
 
-/**
- * Prove an explicit upgrade: install a previous version's tarball, then
- * upgrade to the release tarball and re-render.
- *
- * The previous tarball is built from the same source with its version rewritten
- * to `previousVersion`; that is a faithful stand-in for the prior release when
- * proving that `bun add` moves a consumer forward and the compiler still works
- * without any consumer migration. It is not a claim that this exact artifact
- * was ever released.
- *
- * `expectedVersion` is read from the release tarball itself, so the assertion
- * is that the consumer landed on exactly the version being released — not
- * merely on something other than the previous one.
- */
-export function installUpgrade(tgzPath: string, root: string, previousVersion: string): Step[] {
+export function installUpgrade(tgzPath: string, root: string, previousTgz: string, previousVersion: string, expectedVersion: string): Step[] {
   const steps: Step[] = [];
   const staging = mkdtempSync(join(tmpdir(), "rill-old-"));
   const dir = mkdtempSync(join(tmpdir(), "rill-upgrade-"));
   try {
-    const releaseDir = extract(tgzPath);
-    const expectedVersion = (
-      JSON.parse(readFileSync(join(releaseDir, "package.json"), "utf8")) as { version: string }
-    ).version;
-    rmSync(join(releaseDir, ".."), { recursive: true, force: true });
-
-    cpSync(join(root, PACKAGE_DIR), join(staging, PACKAGE_DIR), { recursive: true });
-    const oldManifestPath = join(staging, PACKAGE_DIR, "package.json");
-    const oldManifest = JSON.parse(readFileSync(oldManifestPath, "utf8")) as Record<string, unknown>;
-    oldManifest.version = previousVersion;
-    writeFileSync(oldManifestPath, `${JSON.stringify(oldManifest, null, 2)}\n`);
-    const oldTgz = pack(staging, join(staging, "out"));
+    const previousChecks = verifyTarball(previousTgz, previousVersion);
+    steps.push(...previousChecks);
+    const failedPreviousChecks = previousChecks.filter((step) => !step.ok);
+    if (failedPreviousChecks.length) throw new Error(`published previous tarball failed verification: ${failedPreviousChecks.map((step) => step.message).join("; ")}`);
+    const previousSource = run("git", ["rev-list", "-n", "1", `v${previousVersion}`], root);
+    const archive = join(staging, "previous.tar");
+    run("git", ["archive", "--format=tar", `--output=${archive}`, previousSource, PACKAGE_DIR], root);
+    run("tar", ["-xf", archive, "-C", staging], staging);
+    const oldTgz = previousTgz;
+    const previousFixture = join(staging, PACKAGE_DIR, "fixtures/web");
+    const currentFixture = join(root, PACKAGE_DIR, "fixtures/web");
+    const config = join(dir, "rill-compiler.json");
+    const previousConfig = readFileSync(join(previousFixture, "rill-compiler.json"), "utf8");
+    const currentConfig = readFileSync(join(currentFixture, "rill-compiler.json"), "utf8");
 
     writeConsumer(dir, oldTgz);
+    mkdirSync(join(dir, ".github"));
+    writeFileSync(join(dir, ".github/repo-metadata.json"), readFileSync(join(previousFixture, "repo-metadata.json")));
+    writeFileSync(config, previousConfig);
     run("bun", ["install"], dir);
     runCompiler(dir);
-    steps.push({ ok: true, message: `consumer installed previous version ${previousVersion} and rendered` });
+    steps.push({ ok: true, message: `consumer installed and rendered with published compiler ${previousVersion}` });
 
     run("bun", ["add", "-d", `file:${tgzPath}`], dir);
     const installed = JSON.parse(readFileSync(join(dir, "node_modules", PACKAGE_NAME, "package.json"), "utf8")) as { version: string };
-    steps.push({
-      ok: installed.version === expectedVersion,
-      message:
-        installed.version === expectedVersion
-          ? `upgrade moved the consumer to the released version ${expectedVersion}`
-          : `upgrade installed ${installed.version}, expected the released ${expectedVersion}`,
-    });
+    steps.push({ ok: installed.version === expectedVersion, message: `upgrade installed ${installed.version}; expected ${expectedVersion}` });
 
+    if (JSON.parse(previousConfig).schema_version !== JSON.parse(currentConfig).schema_version) {
+      const rejected = spawnSync("bun", ["run", PACKAGE_NAME, "build", "--config", config, "--root", dir], { cwd: dir, encoding: "utf8" });
+      const schemaRejected = rejected.status === 1 && rejected.stderr.includes("\tinput-invalid\t/schema_version\t");
+      steps.push({ ok: schemaRejected, message: "upgraded compiler rejects the previous input schema" });
+    }
+
+    writeFileSync(config, currentConfig);
+    writeFileSync(join(dir, ".github/repo-metadata.json"), readFileSync(join(currentFixture, "repo-metadata.json")));
     rmSync(join(dir, "README.md"));
     runCompiler(dir);
-    steps.push({ ok: true, message: "upgraded consumer rendered with no config change" });
+    const readme = readFileSync(join(dir, "README.md"), "utf8");
+    runCompiler(dir, "check");
+    const project = JSON.parse(currentConfig) as { identity: { name: string } };
+    steps.push({ ok: readme.includes(project.identity.name), message: "upgraded compiler rendered and checked the current consumer README" });
   } catch (error) {
     steps.push({ ok: false, message: `upgrade path failed: ${(error as Error).message}` });
   } finally {
@@ -387,21 +346,26 @@ function main(): number {
     return 0;
   }
 
-  if (command !== "verify") {
-    console.error("usage: bun scripts/release/package.ts <verify|build [--out <dir>]>");
+  if (command !== "verify" || (rest.length > 0 && (rest.length !== 2 || rest[0] !== "--tarball" || !rest[1]))) {
+    console.error("usage: bun scripts/release/package.ts <verify [--tarball <file>]|build [--out <dir>]>");
     return 2;
   }
   const work = mkdtempSync(join(tmpdir(), "rill-pack-"));
   try {
-    const tgz = pack(root, work);
-    const previous = previousReleaseVersion(version);
-    const steps = [
-      ...verifyTarball(tgz, version),
-      ...installAndUse(tgz),
-      ...(previous
-        ? installUpgrade(tgz, root, previous)
-        : [{ ok: true, message: "no previous version exists (first release); the upgrade path has nothing to prove yet" }]),
-    ];
+    const tgz = rest.length ? resolve(rest[1]) : pack(root, work);
+    const previous = previousReleaseTag(root, version);
+    const previousVersion = previous?.slice(1);
+    const candidateChecks = verifyTarball(tgz, version);
+    const previousTgz = previous && !candidateChecks.some((step) => !step.ok)
+      ? downloadPublishedTarball(root, previous, join(work, "previous-release"))
+      : undefined;
+    const steps = [...candidateChecks];
+    if (!candidateChecks.some((step) => !step.ok)) {
+      steps.push(...installAndUse(tgz));
+      steps.push(...(previous && previousVersion && previousTgz
+        ? installUpgrade(tgz, root, previousTgz, previousVersion, version)
+        : [{ ok: true, message: "no previous version exists (first release); the upgrade path has nothing to prove yet" }]));
+    }
     let failed = 0;
     for (const step of steps) {
       if (!step.ok) failed += 1;

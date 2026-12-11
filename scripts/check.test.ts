@@ -433,6 +433,16 @@ describe("manifest consistency", () => {
 });
 
 describe("skills", () => {
+  test("require explicit user invocation when checking the Rill bundle", () => {
+    const path = "skills/demo/SKILL.md";
+    const text = "---\nname: demo\ndescription: Does a thing.\n";
+    expect(checkSkills([{ path, text: `${text}disable-model-invocation: true\n---\n` }], true).every((r) => r.ok)).toBe(true);
+    for (const flag of ["", "disable-model-invocation: false\n"]) {
+      const results = checkSkills([{ path, text: `${text}${flag}---\n` }], true);
+      expect(results.some((r) => !r.ok && r.message.includes("must disable model invocation"))).toBe(true);
+    }
+  });
+
   test("accept a well-formed skill", () => {
     const results = checkSkills([
       { path: "skills/demo/SKILL.md", text: "---\nname: demo\ndescription: Does a thing.\n---\n\n# Demo\n" },
@@ -848,12 +858,11 @@ describe("heritage register", () => {
 
   test("accept the real register", () => {
     const data = readJson("skills/rill-heritage/references/register.json");
-    const results = checkHeritage(heritageSchema, data, exists, [
-      "ajv",
-      "eta",
-      "@stryker-mutator/core",
-      "fast-check",
-    ]);
+    const dependencies = ["package.json", "packages/rill-compiler/package.json"].flatMap((path) => {
+      const pkg = readJson(path) as { dependencies?: object; devDependencies?: object };
+      return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+    });
+    const results = checkHeritage(heritageSchema, data, exists, dependencies);
     expect(results.every((r) => r.ok)).toBe(true);
   });
 
@@ -1011,33 +1020,30 @@ describe("heritage register", () => {
 describe("coverage", () => {
   const row =
     "| [P](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/principle-x/SKILL.md) | somewhere |";
-  const philosophy = (n: number) =>
-    `## The philosophy\n\n${Array.from({ length: n }, (_, i) => `- **P${i}.** Trigger: x`).join("\n")}\n\n## Rill extensions\n`;
-
   test("accept matching counts", () => {
-    expect(checkCoverage(philosophy(1), row).every((r) => r.ok)).toBe(true);
+    expect(checkCoverage(1, row).every((r) => r.ok)).toBe(true);
   });
 
   test("reject a count mismatch", () => {
-    const results = checkCoverage(philosophy(2), row);
+    const results = checkCoverage(2, row);
     expect(results.some((r) => !r.ok && r.message.includes("2 principles"))).toBe(true);
   });
 
   test("reject an empty coverage table", () => {
-    const results = checkCoverage(philosophy(1), "| nothing |");
+    const results = checkCoverage(1, "| nothing |");
     expect(results.some((r) => !r.ok && r.message.includes("no principle rows"))).toBe(true);
   });
 
   test("reject duplicate principle rows", () => {
-    const results = checkCoverage(philosophy(2), `${row}\n${row}`);
+    const results = checkCoverage(2, `${row}\n${row}`);
     expect(results.some((r) => !r.ok && r.message.includes("repeats"))).toBe(true);
   });
 
   test("reject a row that is not at the pinned revision", () => {
     const pinned = "ab87fbc2134ca71833bfb23e44ac4cb398960053";
-    expect(checkCoverage(philosophy(1), row, pinned).every((r) => r.ok)).toBe(true);
+    expect(checkCoverage(1, row, pinned).every((r) => r.ok)).toBe(true);
     const other = row.replace(pinned, "deadbeef");
-    const results = checkCoverage(philosophy(1), other, pinned);
+    const results = checkCoverage(1, other, pinned);
     expect(results.some((r) => !r.ok && r.message.includes("pinned upstream revision"))).toBe(true);
   });
 });

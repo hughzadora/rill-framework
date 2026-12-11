@@ -1,0 +1,55 @@
+{
+  "hooks": {
+    "UserPromptExpansion": [
+      {
+        "matcher": "^rill-framework:(rill|rill-stop|rill-opt-in)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": ["-c", "command -v node >/dev/null 2>&1 && exec node \"$1\"; exit 0", "rill-session", "${CLAUDE_PLUGIN_ROOT}/hooks/rill-session.mjs"],
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": ["-c", "command -v node >/dev/null 2>&1 && exec node \"$1\"; exit 0", "rill-session", "${CLAUDE_PLUGIN_ROOT}/hooks/rill-session.mjs"],
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "CwdChanged": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": ["-c", "command -v node >/dev/null 2>&1 && exec node \"$1\"; exit 0", "rill-session", "${CLAUDE_PLUGIN_ROOT}/hooks/rill-session.mjs"],
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "clear|logout",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": ["-c", "command -v node >/dev/null 2>&1 && exec node \"$1\"; exit 0", "rill-session", "${CLAUDE_PLUGIN_ROOT}/hooks/rill-session.mjs"],
+            "timeout": 1
+          }
+        ]
+      }
+    ]
+  }
+}

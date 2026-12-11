@@ -1,6 +1,6 @@
 # Principle coverage and provenance
 
-Rill's foundational philosophy adapts Lauren Tan's Poteto principles from [pstack](https://github.com/cursor/plugins/tree/main/pstack). [rill](../SKILL.md) owns the actionable philosophy: each principle's trigger and what it changes. This file owns traceability: the reviewed revision, upstream differences, where each principle is carried, and how Rill reconciles conflicts. Where the two differ in wording, the SKILL.md governs behavior.
+This is the historical traceability record for Rill's adaptation of the Poteto principles. Current Rill policy lives in [Owner Policy](owner-policy.md). The separately installed pstack provides the upstream execution guidance.
 
 ## Reviewed upstream
 
@@ -12,7 +12,7 @@ Rill's foundational philosophy adapts Lauren Tan's Poteto principles from [pstac
 | Principles reviewed | 24; same set as the installed pstack 0.15.51 snapshot |
 | Reviewed on | 2026-12-07 |
 
-The reviewed revision is authoritative. `backnotprop/pstack` is a standalone mirror of this upstream; it was cross-checked and its 24 principle leaves match at the reviewed time, but it is not the source of record. Upstream `main` had moved to `dc596cc050ee187d0a3d67360e764e4c8238f543` (2026-12-07 UTC) with no `pstack/` change; the pinned revision stays until a principle actually changes. Rill adapts the principles for its own lifecycle; it does not copy upstream prompts, playbooks, model slugs, worker configuration, or host-specific setup.
+The reviewed revision is authoritative. `backnotprop/pstack` is a standalone mirror of this upstream; it was cross-checked and its 24 principle leaves match at the reviewed time, but it is not the source of record. Upstream `main` had moved to `dc596cc050ee187d0a3d67360e764e4c8238f543` (2026-12-07 UTC) with no `pstack/` change; the pinned revision stays until a principle actually changes.
 
 ### Upstream revision differences
 
@@ -20,11 +20,11 @@ Verified by diffing the installed 0.15.51 snapshot against the pinned revision:
 
 - `skills/poteto-mode/SKILL.md`: the installed snapshot has an extra two-line Claude Code adapter note; the pinned revision does not. The principle set and the rest of the file are identical.
 - `skills/principle-type-system-discipline/SKILL.md`: the same two-line Claude Code adapter note is present only in the installed snapshot.
-- The other 23 `principle-*` leaf files are byte-identical. The only differences are those two adapter notes, which are host setup, not principles, and Rill uses neither.
+- The other 23 `principle-*` leaf files are byte-identical. These two adapter notes are host setup, not principles. Rill leaves pstack's notes in place and follows the Claude Code adapter when invoking user-only helpers.
 
 ## Coverage
 
-Every reviewed principle appears once, linked to its leaf at the pinned revision, with the place in Rill that carries it into practice. The trigger and implications are not repeated here; [rill](../SKILL.md#the-philosophy) is their single authoritative source.
+Each reviewed principle appears once, with links to its upstream leaf and historical Rill integration.
 
 ### Core
 
@@ -67,30 +67,13 @@ Every reviewed principle appears once, linked to its leaf at the pinned revision
 | Principle | Carried in |
 | --- | --- |
 | [Guard the context window](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/principle-guard-the-context-window/SKILL.md) | [implement](../../rill-implement/SKILL.md) delegation, [workflow](../../rill-workflow/SKILL.md) handoff |
-| [Never block on the human](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/principle-never-block-on-the-human/SKILL.md) | [rill](../SKILL.md) and the [reconciliation](#reconciliation-with-rill-gates) below |
+| [Never block on the human](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/principle-never-block-on-the-human/SKILL.md) | [Owner Policy](owner-policy.md) |
 
 ### Meta
 
 | Principle | Carried in |
 | --- | --- |
 | [Encode lessons in structure](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/principle-encode-lessons-in-structure/SKILL.md) | [rill](../SKILL.md), [documentation](../../rill-documentation/SKILL.md) |
-
-## Reconciliation with Rill gates
-
-Rill keeps the principles intact and resolves their tension with its evidence and Owner boundaries explicitly.
-
-- **Never block on the human, but do not bypass a required gate.** Reversible execution proceeds without asking. Product direction, scope changes, protected or irreversible actions, and the specific human evidence a stage requires (blueprint approval, HTML design approval, running-artifact inspection, representative-user testing) still pause. A gate is evidence, not a request for permission to work.
-- **Smallest diff, without lowering the floor.** Laziness shrinks the change; it never removes required tests, checks, documentation, accessibility, or security work to make the diff smaller.
-- **Outcome-oriented, without breaking the protected branch.** Intermediate breakage is allowed inside an approved, reversible migration phase on its own branch. A protected branch stays verifiable at every merged commit.
-- **Subtract before adding, without dropping safeguards.** Remove duplicated prose, redundant layers, and unused code. Keep a check until a verified equivalent replaces it.
-- **Build the lever, without a new engine.** A lever is a project-native script, check, test, or delegate recipe. It is not a Rill orchestration engine, generator, or catalog, and it stays inside the project's native toolchain.
-- **Redesign from first principles, within approved architecture.** Redesign when the new requirement invalidates the design. Changing approved architecture, or replacing an existing product, still needs the Owner decision and migration dispositions.
-- **Guard the context window, without losing evidence.** Summaries may move to the main thread; the verification evidence itself must still be actual and linked.
-- **Explain the number, and never invent one.** Reported measurements carry their evidence or an explicit label (measured, inferred, estimate). Portal and documentation claims follow the same rule.
-- **Sequence verifiable units, without contradicting Implement's test timing.** The failing test lands before the fix in Validate and in debugging; Implement's first pass deliberately defers new unit tests to Validate's cleanup, so the first pass is a probe, not the fix. When the first pass itself fixes a defect, write the failing check before the change or record why it is deferred.
-- **Encode lessons structurally, including this change.** Prefer a lint, schema, or test to another sentence. A repeated instruction in stage skills is a smell: fold it into the shared philosophy or a check instead of restating it per stage. This change keeps one short pointer per stage because it is a link, not a copy, and it is the seam that makes the philosophy reachable where the work happens; it does not restate a principle's text.
-- **Never block, and still fix in the next round.** A problem noticed while waiting on a gate is logged and fixed after the gate resolves or on the next applicable unit; it never justifies advancing past the gate itself.
-- **Independent review is a floor, not a principle.** Prove-it-works requires real verification by the agent; independent review of consequential work comes from the [quality floor](../SKILL.md#3-invariant-quality-floor-depth-scaled-to-complexity). When no independent reviewer exists, say so instead of implying one.
 
 ## Applied decisions in this repository
 
@@ -107,7 +90,6 @@ Concrete decisions where a principle changed what Rill did, kept as evidence rat
 ## Maintained provenance
 
 - The upstream leaves are MIT licensed; this adaptation keeps the license notice below.
-- Rill names each principle, its trigger, and its concrete implications, and adds where Rill applies it. The wording is adapted and condensed for Rill's lifecycle; it is not a verbatim copy of the upstream files.
 - Host-specific material is deliberately excluded: no upstream playbooks, subagent briefs, model slugs, worker configuration, setup commands, or Cursor/Claude harness mappings.
 - Recheck this file when the upstream principle set, a reviewed leaf, or Rill's own application of a principle changes. Record the new revision and any difference here.
 

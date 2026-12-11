@@ -29,14 +29,14 @@ import {
   formatSemVer,
   touchesRelease,
 } from "../../scripts/release/version";
-import { compileReadme, compileDocsIndex } from "../../packages/rill-compiler/src/compile";
+import { compileReadme } from "../../packages/rill-compiler/src/compile";
 import {
   allocationSucceeds,
   breakingIsBreaking,
   breakingReleasedCommits,
   commit,
-  documents,
-  documentsCompleteAndOrdered,
+  webInput,
+  canonicalSectionsCompleteAndOrdered,
   deterministic,
   kindMatchesBump,
   noReleaseNoAllocate,
@@ -52,7 +52,6 @@ import {
   unreleasedCommits,
   unreleasedIsNotRelease,
   version,
-  webInput,
   semverParts,
   RELEASED_PATHS,
 } from "./predicates";
@@ -151,7 +150,7 @@ describe("compiler rendering", () => {
     fc.assert(fc.property(webInput(), substitutesPlaceholders(compileReadme)), { numRuns: 60 });
   });
 
-  test("a docs index lists every declared document, in order, exactly once", () => {
-    fc.assert(fc.property(documents(), documentsCompleteAndOrdered(compileDocsIndex)), { numRuns: 100 });
+  test("schema-v2 README preserves canonical headings and every declared section", () => {
+    fc.assert(fc.property(webInput(), canonicalSectionsCompleteAndOrdered(compileReadme)), { numRuns: 100 });
   });
 });

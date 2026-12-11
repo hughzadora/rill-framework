@@ -467,7 +467,7 @@ export function parseFrontmatter(text: string): Record<string, string> | null {
   return fields;
 }
 
-export function checkSkills(files: Array<{ path: string; text: string }>): Result[] {
+export function checkSkills(files: Array<{ path: string; text: string }>, userOnly = false): Result[] {
   const results: Result[] = [];
   const seen = new Map<string, string>();
   for (const { path, text } of files) {
@@ -478,6 +478,9 @@ export function checkSkills(files: Array<{ path: string; text: string }>): Resul
     }
     const name = fields.name;
     const description = fields.description;
+    if (userOnly && fields["disable-model-invocation"] !== "true") {
+      results.push({ ok: false, message: `${path} must disable model invocation in frontmatter` });
+    }
     const dir = path.split("/").at(-2);
     if (!name) results.push({ ok: false, message: `${path} has no name` });
     else if (name !== dir) {
@@ -773,22 +776,20 @@ export function checkLinks(
 // --- coverage ------------------------------------------------------------
 
 export function checkCoverage(
-  philosophy: string,
+  expectedCount: number,
   coverage: string,
   pin?: string,
 ): Result[] {
   const results: Result[] = [];
-  const bullets = philosophy
-    .split("## The philosophy")[1]
-    ?.split("## Rill extensions")[0]
-    ?.match(/^- \*\*.+?\.\*\* Trigger:/gm)?.length ?? 0;
   const rowLinks = [
     ...coverage.matchAll(
       /^\| \[[^\]]+\]\((https:\/\/github\.com\/cursor\/plugins\/blob\/[0-9a-f]+\/pstack\/skills\/principle-[a-z-]+\/SKILL\.md)\) \|/gm,
     ),
   ].map((m) => m[1]);
   const rows = rowLinks.length;
-  if (bullets === 0) results.push({ ok: false, message: "philosophy section has no principles" });
+  if (!Number.isSafeInteger(expectedCount) || expectedCount <= 0) {
+    results.push({ ok: false, message: "reviewed upstream principle count is missing or invalid" });
+  }
   if (rows === 0) results.push({ ok: false, message: "coverage table has no principle rows" });
   const distinct = new Set(rowLinks).size;
   if (distinct !== rows) {
@@ -806,14 +807,14 @@ export function checkCoverage(
       });
     }
   }
-  if (bullets !== 0 && rows !== 0 && bullets !== rows) {
+  if (expectedCount > 0 && rows !== 0 && expectedCount !== rows) {
     results.push({
       ok: false,
-      message: `philosophy has ${bullets} principles but coverage has ${rows} rows`,
+      message: `upstream review has ${expectedCount} principles but coverage has ${rows} rows`,
     });
   }
   if (results.length === 0) {
-    results.push({ ok: true, message: `coverage: ${bullets} principles match ${rows} rows` });
+    results.push({ ok: true, message: `coverage: ${expectedCount} principles match ${rows} rows` });
   }
   return results;
 }
@@ -1147,7 +1148,7 @@ function main(): void {
   groups.push(["evals", evalResults]);
 
   const skillFiles = listFiles("skills", (n) => n === "SKILL.md").map((path) => ({ path, text: read(path) }));
-  groups.push(["skills", checkSkills(skillFiles)]);
+  groups.push(["skills", checkSkills(skillFiles, true)]);
 
   const linkFiles = listFiles(".", (n) => n.endsWith(".md"))
     .filter((p) => !isDependencyPath(p))
@@ -1158,10 +1159,12 @@ function main(): void {
   groups.push(["links", checkLinks(linkFiles)]);
 
   const pin = /revision `([0-9a-f]{40})`/.exec(read("README.md"))?.[1];
+  const coverage = read("skills/rill/references/principles.md");
+  const reviewedCount = Number(/^\| Principles reviewed \| (\d+)\b/m.exec(coverage)?.[1]);
   groups.push([
     "coverage",
     pin
-      ? checkCoverage(read("skills/rill/SKILL.md"), read("skills/rill/references/principles.md"), pin)
+      ? checkCoverage(reviewedCount, coverage, pin)
       : [{ ok: false, message: "README pins no upstream revision" }],
   ]);
 

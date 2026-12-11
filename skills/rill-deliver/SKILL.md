@@ -1,11 +1,12 @@
 ---
 name: rill-deliver
 description: Deliver a verified candidate through a focused pull request, prepare SemVer when requested, or audit a project portal. Use after final verification for PR handoff, before it for version preparation, or independently for portal work.
+disable-model-invocation: true
 ---
 
 # Deliver
 
-Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) at this stage. Prove it works on the exact candidate, sequence commits as verifiable units, and keep craft and upstream lineage visible in the PR and portal.
+Use after an explicit Rill invocation or trusted project opt-in.
 
 Use only the applicable entry point:
 

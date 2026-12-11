@@ -1,24 +1,12 @@
-/**
- * Fact collection: read consumer-owned canonical manifests.
- *
- * Templates never invent facts. Everything rendered is either in the validated
- * input document or read here from a consumer-owned canonical file. A missing
- * or malformed canonical file is a structured diagnostic, not a fallback value.
- */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Diagnostic, ProjectInput } from "./types";
 
 export type Facts = {
-  /** Version from the declared version source. */
   version: string;
-  /** Maturity and README status markers from repo-metadata.json. */
   maturity: string;
   statusMarkers: string[];
-  /** Writable description from repo-metadata.json, when present. */
-  repoDescription: string | null;
-  /** Actual `git remote get-url origin` owner/repo, when it can be resolved. */
-  origin: string | null;
+  name?: string;
 };
 
 export type FactResult = { facts?: Facts; diagnostics: Diagnostic[] };
@@ -27,7 +15,6 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
-/** Extract owner/repo from a git remote URL. */
 export function parseOrigin(url: string): string | null {
   const ssh = /^git@[^:]+:([^/]+)\/(.+?)(?:\.git)?$/.exec(url);
   if (ssh) return `${ssh[1]}/${ssh[2]}`;
@@ -43,7 +30,7 @@ export function collectFacts(input: ProjectInput, repoRoot: string): FactResult 
   let version: string | undefined;
   let maturity: string | undefined;
   let statusMarkers: string[] = [];
-  let repoDescription: string | null = null;
+  let name: string | undefined;
 
   const versionSourcePath = readRepo(input.references["version-source"] ?? input.references["package-manifest"]);
   try {
@@ -68,11 +55,10 @@ export function collectFacts(input: ProjectInput, repoRoot: string): FactResult 
   }
 
   try {
-    const meta = readJson(readRepo(input.references["repo-metadata"])) as Record<string, any>;
+    const meta = readJson(readRepo(input.references["repo-metadata"])) as { identity?: { name?: unknown; maturity?: unknown }; readme_markers?: unknown };
     maturity = typeof meta.identity?.maturity === "string" ? meta.identity.maturity : undefined;
     statusMarkers = Array.isArray(meta.readme_markers) ? meta.readme_markers.map(String) : [];
-    repoDescription =
-      typeof meta.writable?.description === "string" ? meta.writable.description : null;
+    name = typeof meta.identity?.name === "string" ? meta.identity.name : undefined;
     if (!maturity) {
       diagnostics.push({
         code: "fact-missing-maturity",
@@ -97,8 +83,7 @@ export function collectFacts(input: ProjectInput, repoRoot: string): FactResult 
       version: version as string,
       maturity: maturity as string,
       statusMarkers,
-      repoDescription,
-      origin: null,
+      name,
     },
     diagnostics,
   };
