@@ -16,15 +16,21 @@ function declaresReadme(outputs: ProjectInput["references"]["outputs"]): boolean
 /**
  * The repository root bounds package-relative references that reach above the build root.
  *
- * `.git` identifies a checkout; `.github/workflows` identifies the same root in an
- * exported tree such as `git archive` or a tarball, where no `.git` exists.
+ * The build root is never its own boundary candidate: a package directory holds a
+ * `package.json` of its own, so only an ancestor can be the enclosing repository.
+ * A checkout has `.git`; an exported tree such as `git archive` or a tarball has
+ * the root lockfile or `plugin.json` instead. Neither marker is a directory a
+ * consumer's parent tree is likely to carry by accident, unlike `.github`.
  */
+const REPOSITORY_MARKERS = [".git", "bun.lock", "bun.lockb", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "plugin.json", "package.json"];
+
 function repositoryBoundary(repoRoot: string): string {
-  let dir = resolve(repoRoot);
+  const root = resolve(repoRoot);
+  let dir = dirname(root);
   for (;;) {
-    if (existsSync(join(dir, ".git")) || existsSync(join(dir, ".github", "workflows"))) return dir;
+    if (REPOSITORY_MARKERS.some((marker) => existsSync(join(dir, marker)))) return dir;
     const parent = dirname(dir);
-    if (parent === dir) return resolve(repoRoot);
+    if (parent === dir) return root;
     dir = parent;
   }
 }

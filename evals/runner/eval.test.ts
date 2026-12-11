@@ -756,11 +756,11 @@ describe("report rendering", () => {
         },
       ],
     });
-    expect(text).toContain("| case | with-skills | rill-validate | - |");
-    expect(text).toContain("| case | with-skills-uninvoked | - | rill-plan |");
+    expect(text).toContain("| case | with-skills | rill-validate | - | - |");
+    expect(text).toContain("| case | with-skills-uninvoked | - | rill-plan | - |");
   });
 
-  test("the report names each consulted skill once and formats every cost as money", () => {
+  test("the report preserves historical consultations without guessing the method", () => {
     const run = (repeat: number, cost: number) => ({
       scenario: "case",
       arm: "with-skills",
@@ -772,7 +772,6 @@ describe("report rendering", () => {
       invalid: false,
       contaminated: false,
       consulted_skills: ["rill-validate"],
-      native_skill_calls: ["rill-validate"],
       assertions: [{ id: "a", ok: true, detail: "ok" }],
     });
     const text = render({
@@ -794,7 +793,7 @@ describe("report rendering", () => {
       },
       runs: [run(1, 0.2), run(2, 0.3)],
     });
-    expect(text).toContain("| case | with-skills | rill-validate | - |");
+    expect(text).toContain("| case | with-skills | - | - | rill-validate |");
     expect(text).toContain("$0.2-$0.3");
   });
 });

@@ -41,10 +41,15 @@ interface Options {
   maxBudgetUsd: number;
 }
 
-/** The number of scenarios in the suite file, which bounds a full run's budget. */
-function countScenarios(): number {
+function selectRuns(options: Options) {
   const file = JSON.parse(readFileSync(resolve(REPO_ROOT, SCENARIOS), "utf8")) as ScenarioFile;
-  return file.scenarios.length;
+  return file.scenarios
+    .filter(({ id, name }) => options.scenarios.length === 0 ||
+      options.scenarios.includes(String(id)) || options.scenarios.includes(name))
+    .map((scenario) => ({
+      scenario: { ...scenario, id: String(scenario.id) },
+      arms: options.arms.filter((arm) => scenario.arms.includes(arm)),
+    }));
 }
 
 /** Parse the command line. */
@@ -90,17 +95,22 @@ export function parseArgs(argv: string[]): Options {
   if (!Number.isFinite(options.maxBudgetUsd) || options.maxBudgetUsd <= 0) {
     throw new Error("--max-budget-usd must be a finite positive number");
   }
-  const scenarioCount = argv.filter((arg) => arg === "--scenario").length || countScenarios();
-  const armCount = options.arms.length || 2;
-  const suiteBudget = scenarioCount * armCount * options.repeats * options.maxBudgetUsd;
+  if (options.arms.length === 0) options.arms = ["with-skills", "without-skills"];
+  options.arms = [...new Set(options.arms)];
+  return options;
+}
+
+export function planRuns(options: Options) {
+  const plan = selectRuns(options);
+  const armCount = plan.reduce((count, { arms }) => count + arms.length, 0);
+  if (armCount === 0) throw new Error("no runs match the requested scenarios and arms");
+  const suiteBudget = armCount * options.repeats * options.maxBudgetUsd;
   if (suiteBudget > MAX_SUITE_BUDGET_USD) {
     throw new Error(
       `requested total suite budget $${suiteBudget.toFixed(2)} exceeds $${MAX_SUITE_BUDGET_USD}`,
     );
   }
-  if (options.arms.length === 0) options.arms = ["with-skills", "without-skills"];
-  options.arms = [...new Set(options.arms)];
-  return options;
+  return plan;
 }
 
 /** Run one scenario in one arm, repeated as configured. */
@@ -356,20 +366,7 @@ export function summarize(outcomes: Record<string, unknown>[]): Summary {
 
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
-  const file = JSON.parse(readFileSync(resolve(REPO_ROOT, SCENARIOS), "utf8")) as ScenarioFile;
-  const scenarios = file.scenarios
-    .filter(
-      (scenario) =>
-        options.scenarios.length === 0 ||
-        options.scenarios.includes(String(scenario.id)) ||
-        options.scenarios.includes(scenario.name),
-    )
-    .map((scenario) => ({ ...scenario, id: String(scenario.id) })) as Scenario[];
-
-  if (scenarios.length === 0) {
-    console.error(`no scenario matched ${options.scenarios.join(", ")}`);
-    process.exit(2);
-  }
+  const plan = planRuns(options);
 
   const started = new Date().toISOString();
   const outcomes: Record<string, unknown>[] = [];
@@ -386,7 +383,7 @@ async function main(): Promise<void> {
       claude_version: records[0]?.claudeVersion ?? "unknown",
       repeats: options.repeats,
       arms: options.arms,
-      scenario_skills: Object.fromEntries(scenarios.map((s) => [s.name, s.skill])),
+      scenario_skills: Object.fromEntries(plan.map(({ scenario }) => [scenario.name, scenario.skill])),
       isolation: {
         home: "a throwaway HOME directory",
         config: "a throwaway CLAUDE_CONFIG_DIR directory",
@@ -412,8 +409,7 @@ async function main(): Promise<void> {
     return report;
   };
 
-  for (const scenario of scenarios) {
-    const arms = options.arms.filter((arm) => scenario.arms.includes(arm));
+  for (const { scenario, arms } of plan) {
     if (arms.length === 0) {
       console.error(`scenario ${scenario.name} does not run any of the requested arms`);
       continue;

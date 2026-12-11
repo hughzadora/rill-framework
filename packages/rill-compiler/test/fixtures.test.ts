@@ -134,6 +134,7 @@ describe("acceptance fixtures", () => {
     const root = mkdtempSync(join(tmpdir(), "rill-archive-"));
     mkdirSync(join(root, ".github", "workflows"), { recursive: true });
     mkdirSync(join(root, "packages", "rill-compiler"), { recursive: true });
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "archive-root" }));
     writeFileSync(join(root, ".github", "workflows", "release.yml"), "name: release\n");
     writeFileSync(join(root, "LICENSE"), "fixture license\n");
     const packageRoot = join(root, "packages", "rill-compiler");

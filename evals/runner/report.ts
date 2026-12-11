@@ -190,20 +190,21 @@ function errorTable(runs: RunOutcome[]): string {
 
 /** Render how each arm reached the skills it consulted: a native call or a direct read. */
 function skillTable(runs: RunOutcome[]): string {
-  const groups = new Map<string, { native: Set<string>; read: Set<string> }>();
+  const groups = new Map<string, { native: Set<string>; read: Set<string>; unknown: Set<string> }>();
   for (const run of runs) {
     const key = `${run.scenario} | ${run.arm}`;
-    const group = groups.get(key) ?? { native: new Set<string>(), read: new Set<string>() };
+    const group = groups.get(key) ?? { native: new Set<string>(), read: new Set<string>(), unknown: new Set<string>() };
     for (const skill of run.native_skill_calls ?? []) group.native.add(skill);
     for (const skill of run.read_skill_files ?? []) group.read.add(skill);
+    for (const skill of run.consulted_skills) {
+      if (!run.native_skill_calls?.includes(skill) && !run.read_skill_files?.includes(skill)) group.unknown.add(skill);
+    }
     groups.set(key, group);
   }
-  const lines = ["| Scenario | Arm | Native calls | Direct reads |", "| --- | --- | --- | --- |"];
-  for (const [key, group] of [...groups.entries()].sort()) {
-    const [scenario, arm] = key.split(" | ");
-    const native = [...group.native].sort().join(", ") || "-";
-    const read = [...group.read].sort().join(", ") || "-";
-    lines.push(`| ${scenario} | ${arm} | ${native} | ${read} |`);
+  const names = (values: Set<string>) => [...values].sort().join(", ") || "-";
+  const lines = ["| Scenario | Arm | Native calls | Direct reads | Method unrecorded |", "| --- | --- | --- | --- | --- |"];
+  for (const [key, { native, read, unknown }] of [...groups.entries()].sort()) {
+    lines.push(`| ${key} | ${names(native)} | ${names(read)} | ${names(unknown)} |`);
   }
   return lines.join("\n");
 }
