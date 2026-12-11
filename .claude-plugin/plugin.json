@@ -1,6 +1,6 @@
 {
   "name": "rill-framework",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Spec-driven engineering skills and a deterministic README compiler.",
   "author": { "name": "hughzadora" },
   "repository": "https://github.com/hughzadora/rill-framework",
