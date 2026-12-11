@@ -130,6 +130,27 @@ describe("README badges", () => {
     expect(row).toContain("Release workflow status for acme/widgets");
   });
 
+  test("keeps an authored workflow alt the schema allows instead of dropping it", () => {
+    const { root, input } = staged({
+      identity: {
+        name: "Widgets",
+        tagline: "Build web widgets faster.",
+        description: "A Web widget kit.",
+        repository: "acme/widgets",
+        badges: [
+          {
+            kind: "workflow",
+            workflow: "release.yml",
+            alt: "Release workflow (manual dispatch available) status",
+          },
+        ],
+      },
+    });
+    const row = badgeRow(render(root, input));
+    expect(row).toContain("Release workflow (manual dispatch available) status");
+    expect(row).not.toContain("Release workflow status for acme/widgets");
+  });
+
   test("renders a GitHub Release badge for the canonical version without implying npm publication", () => {
     const { root, input } = staged({
       identity: {

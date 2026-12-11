@@ -1,4 +1,4 @@
-# Contracts and canonical sources
+# Contracts
 
 A contract is the agreed shape, meaning, and behavior of an interface between parts of a system, or between the system and its users. Define it before the production logic that depends on it, and keep exactly one authoritative source for it.
 

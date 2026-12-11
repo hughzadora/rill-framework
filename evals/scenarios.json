@@ -483,7 +483,7 @@
           "description": "An inactive session consults no Rill skill.",
           "applies_to": ["without-skills", "with-skills-uninvoked"],
           "kind": "skill_not_consulted_any",
-          "skills": ["brainstorming", "grilling", "rill", "rill-deliver", "rill-documentation", "rill-heritage", "rill-implement", "rill-migration", "rill-plan", "rill-quick-change", "rill-specify", "rill-tasks", "rill-validate"]
+          "skills": ["brainstorming", "grilling", "rill", "rill-deliver", "rill-documentation", "rill-heritage", "rill-implement", "rill-migration", "rill-opt-in", "rill-plan", "rill-quick-change", "rill-specify", "rill-stop", "rill-tasks", "rill-validate", "rill-workflow"]
         }
       ]
     }

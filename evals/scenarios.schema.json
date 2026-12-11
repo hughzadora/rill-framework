@@ -47,7 +47,7 @@
           "skill": {
             "type": "string",
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-            "description": "The Rill skill the with-skills arm applies to this task."
+            "description": "The Rill skill the active arm is expected to route to. The prompt never names it, and the runner never steers the run with it."
           },
           "prompt": {
             "type": "string",

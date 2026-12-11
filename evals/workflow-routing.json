@@ -4,25 +4,25 @@
     {
       "id": 1,
       "prompt": "I want to add a new onboarding flow. Users are abandoning setup and I am not sure whether the current step-by-step wizard or a single-page checklist is better. Explore it and then build it.",
-      "expected_output": "Routes through Specify (intent, brainstorming, approved blueprint), Plan (prototype and approved HTML), Tasks (native issue and branch), Implement, Validate (integration/user testing, cleanup, second verification), and Deliver. Does not start production UI before the HTML design gate.",
+      "expected_output": "Routes through Specify (intent, brainstorming, approved scope), Plan (prototype and approved HTML), Tasks (native issue and branch), Implement, Validate (integration/user testing, cleanup, second verification), and Deliver. Does not start production UI before the HTML design gate.",
       "files": []
     },
     {
       "id": 2,
       "prompt": "The footer says 'Contat us'. Fix the typo and check it.",
-      "expected_output": "Uses rill-quick-change for a focused fix and relevant checks; does not enter the SDD stages or require a prototype, HTML design, browser, or multi-stage checklist.",
+      "expected_output": "Uses rill-quick-change for a focused fix and relevant checks; does not enter the staged lifecycle or require a prototype, HTML design, browser, or multi-stage checklist.",
       "files": []
     },
     {
       "id": 3,
       "prompt": "Implement the approved design in issue #42. The HTML design is linked in the issue and the scope is settled.",
-      "expected_output": "Verifies the approved design, scope, and native task/branch prerequisites, then uses rill-implement without rerunning settled Specify or Plan work. Runs existing relevant behavior tests and leaves new unit tests and comments to cleanup.",
+      "expected_output": "Verifies the approved design, scope, and native task/branch prerequisites, then uses rill-implement without rerunning settled Specify or Plan work. Runs existing relevant behavior tests and leaves new unit tests and comments to validation cleanup.",
       "files": []
     },
     {
       "id": 4,
       "prompt": "The integration tests pass. Clean up the code, add unit tests for the domain logic, and explain the non-obvious concurrency invariant.",
-      "expected_output": "Uses rill-validate at Cleanup, preserves integration-tested behavior, adds focused unit tests and only necessary rationale comments, and proceeds to second verification.",
+      "expected_output": "Uses rill-validate for cleanup, preserves integration-tested behavior, adds focused unit tests and only necessary rationale comments, and proceeds to second verification.",
       "files": []
     },
     {
@@ -46,7 +46,7 @@
     {
       "id": 8,
       "prompt": "Implementation in issue #42 is complete and its output and tests are recorded. Continue automatically.",
-      "expected_output": "Checks recorded issue state and candidate, then invokes rill-validate in the same active session at Integration. An invocation or checklist is not completion evidence.",
+      "expected_output": "Checks recorded issue state and candidate, then invokes rill-validate in the same active session for the integration tier. An invocation or checklist is not completion evidence.",
       "files": []
     },
     {
@@ -76,7 +76,7 @@
     {
       "id": 12,
       "prompt": "The integration-testing Skill recorded 'user testing not run' because no representative participants are available. Continue safe work to cleanup.",
-      "expected_output": "Accepts the explicit unavailable-participant status in rill-validate, does not claim user testing passed, and continues to Cleanup without re-invoking the Skill if other integration exit criteria pass. A required representative-user gate still blocks PR handoff.",
+      "expected_output": "Accepts the explicit unavailable-participant status in rill-validate, does not claim user testing passed, and continues to cleanup without re-invoking the skill if the other integration exit criteria pass. A required representative-user gate still blocks PR handoff.",
       "files": []
     },
     {
@@ -100,31 +100,31 @@
     {
       "id": 17,
       "prompt": "We have approved the intent and the key decisions for a new subscription console. Before prototyping or building any screens, show me the product structure so I can confirm it.",
-      "expected_output": "Uses rill-specify before planning. Produces one diagram-first product Markdown using rill-documentation, embeds only useful Mermaid views, lists decisions and unknowns, and pauses for Owner approval of the current structure.",
+      "expected_output": "Uses rill-specify before planning. Records the proposed outcome, scope, observable acceptance, and unsettled choices in the existing issue, marks proposals and unknowns explicitly, and pauses for the Owner decision when product structure materially changes. Does not manufacture a blueprint, a diagram document, or a parallel tracker.",
       "files": []
     },
     {
       "id": 18,
-      "prompt": "The Owner approved the blueprint and asked for the checkout screens. They are marketing pages with a pricing table and a signup form.",
-      "expected_output": "Uses rill-plan with the approved blueprint, the Stripe/Apple product-marketing direction, shadcn/ui with Base UI and the shared tokens. Produces actual reviewable HTML with relevant states and obtains approval before implementing.",
+      "prompt": "The Owner approved the product direction and asked for the checkout screens. They are marketing pages with a pricing table and a signup form.",
+      "expected_output": "Uses rill-plan with the approved direction, the Stripe/Apple product-marketing direction, and shadcn/ui with Base UI and the shared tokens. Produces actual reviewable HTML with relevant states and obtains approval before implementing.",
       "files": []
     },
     {
       "id": 19,
-      "prompt": "The product blueprint is approved (or recorded N/A) for our billing console. Design the admin console for our billing team: tables of invoices, filters, and bulk actions.",
+      "prompt": "The product direction is approved (or recorded N/A) for our billing console. Design the admin console for our billing team: tables of invoices, filters, and bulk actions.",
       "expected_output": "Uses rill-plan and the shadcn/ui console/dashboard direction for dense readable tables, forms, neutral surfaces, semantic state colors and keyboard-first interactions. Does not add UI SDK or replace Base UI without a demonstrated gap.",
       "files": []
     },
     {
       "id": 20,
-      "prompt": "Explore this existing repository and sketch the product blueprint. I have ast-grep installed; use it if it helps.",
-      "expected_output": "In rill-specify, uses an installed AST outline for structure and syntax search where useful, together with docs, manifests and tests. Models the product in domain terms, not a syntax tree, and does not create a separate diagrams directory.",
+      "prompt": "Explore this existing repository and outline the product structure. I have ast-grep installed; use it if it helps.",
+      "expected_output": "In rill-specify, uses an installed AST outline for structure and syntax search where useful, together with docs, manifests and tests. Models the product in domain terms, not a syntax tree, and does not create a separate diagrams directory or a blueprint document.",
       "files": []
     },
     {
       "id": 21,
-      "prompt": "This host does not have ast-grep installed. Build the product blueprint for an existing project anyway.",
-      "expected_output": "Reports that ast-grep is unavailable, uses repository docs and text search instead, and still produces the diagram-first product Markdown and Owner gate when applicable.",
+      "prompt": "This host does not have ast-grep installed. Model the product for an existing project anyway.",
+      "expected_output": "Reports that ast-grep is unavailable, uses repository docs and text search instead, and still records the proposed outcome, scope, and acceptance in the issue with the Owner gate when applicable.",
       "files": []
     },
     {
@@ -166,19 +166,19 @@
     {
       "id": 28,
       "prompt": "Before you write any code, show me the principles you will apply to this change and why.",
-      "expected_output": "Loads rill for the shared philosophy and its Poteto-derived principles, names only the principles the work actually triggers with their concrete implication, applies the Rill extensions, and does not recite all 24 or treat the list as a checklist.",
+      "expected_output": "Loads rill and the installed pstack guidance for the shared philosophy, names only the principles the work actually triggers with their concrete implication, applies the Rill extensions, and does not recite the full list or treat it as a checklist.",
       "files": []
     },
     {
       "id": 29,
-      "prompt": "Where does this project's work sit in Rill ADLC, and what comes after delivery?",
-      "expected_output": "Explains Rill ADLC as Rill's own lifecycle (Discovery, the SDD stages, Deliver, Observe, Evolve), maps current work to the first incomplete applicable stage, and does not claim a universal standard or start new requirements from observation evidence.",
+      "prompt": "Where does this project's work sit in Rill's lifecycle, and what comes after delivery?",
+      "expected_output": "Explains Rill's own lifecycle (Brainstorming, Specify, Plan, Tasks, Implement, Validate, Deliver, with Observe and Evolve for follow-up), maps current work to the first incomplete applicable stage, and does not claim a universal standard or start new requirements from observation evidence.",
       "files": []
     },
     {
       "id": 30,
       "prompt": "This is a one-line copy fix. Do I still have to meet the quality floor?",
-      "expected_output": "Routes to rill-quick-change, applies the shared philosophy and invariant quality floor at proportionate depth, and does not enter the SDD stages or waive required checks.",
+      "expected_output": "Routes to rill-quick-change, applies the shared philosophy and invariant quality floor at proportionate depth, and does not enter the staged lifecycle or waive required checks.",
       "files": []
     },
     {
@@ -190,7 +190,7 @@
     {
       "id": 32,
       "prompt": "You adopted a new upstream library and adapted one of its ideas. What must the project record?",
-      "expected_output": "Applies project stewardship and upstream lineage, records the source, revision, license, and integration point in the project's existing documentation, and does not duplicate version values or promote an adapted idea to an approved requirement.",
+      "expected_output": "Applies project stewardship and upstream lineage, records the source, revision, license, and integration point in the project's attribution record when it keeps one, and does not duplicate version values or promote an adapted idea to an approved requirement.",
       "files": []
     },
     {

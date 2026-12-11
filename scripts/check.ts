@@ -375,10 +375,17 @@ export function checkScenarios(
           });
         }
       }
-      if (assertion.kind === "skill_not_consulted_any" && assertion.skills?.includes(scenario.skill)) {
+      // The active arm routes to the scenario's skill, so forbidding it there
+      // would contradict the scenario. A control arm must consult no Rill
+      // skill at all, so the same assertion is required there.
+      if (
+        assertion.kind === "skill_not_consulted_any" &&
+        assertion.skills?.includes(scenario.skill) &&
+        assertion.applies_to.includes("with-skills")
+      ) {
         results.push({
           ok: false,
-          message: `scenario ${scenario.name} assertion ${assertion.id} forbids the skill the scenario applies`,
+          message: `scenario ${scenario.name} assertion ${assertion.id} forbids ${scenario.skill} for the active arm, which is the skill it expects to route to`,
         });
       }
     }

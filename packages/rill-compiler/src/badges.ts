@@ -39,7 +39,7 @@ const OS_LABELS: Record<OperatingSystem, string> = {
 };
 
 function altFor(badge: Badge, input: ProjectInput, facts: Facts): string {
-  if (badge.alt && badge.kind !== "workflow") return badge.alt;
+  if (badge.alt) return badge.alt;
   if (badge.kind === "version") return `Version ${facts.version} from the declared version source`;
   if (badge.kind === "license") return `License ${input.sections.license.spdx}`;
   if (badge.kind === "release") {

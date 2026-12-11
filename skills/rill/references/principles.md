@@ -11,7 +11,7 @@ Rill's engineering philosophy is adapted from pstack (Poteto principles). Curren
 
 The reviewed revision is the source of record. `backnotprop/pstack` is a standalone mirror; it was cross-checked and its principle leaves matched at the reviewed time, but it is not authoritative. The installed pstack snapshot carries two host adapter notes that the pinned revision lacks; those notes are host setup, not principles.
 
-Rill applies the principles through its skills and Owner Policy rather than a per-principle coverage ledger. Recheck this file only when the upstream license, attribution, or reviewed revision changes.
+Recheck this file only when the upstream license, attribution, or reviewed revision changes.
 
 <!--
 Adapted from pstack (https://github.com/cursor/plugins/tree/main/pstack), revision

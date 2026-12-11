@@ -172,7 +172,22 @@ describe("scenario gate", () => {
     expect(messages(check({ skill: "rill-imaginary" }))).toContain("unknown skill");
   });
 
-  test("a scenario that forbids the skill it applies is rejected", () => {
+  test("a scenario that forbids the skill the active arm routes to is rejected", () => {
+    const results = check({
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "README.md" }),
+        assertion({
+          id: "no",
+          kind: "skill_not_consulted_any",
+          skills: ["rill-quick-change"],
+          applies_to: ["with-skills"],
+        }),
+      ],
+    });
+    expect(messages(results)).toContain("forbids rill-quick-change for the active arm");
+  });
+
+  test("a control arm may forbid the skill the active arm routes to", () => {
     const results = check({
       assertions: [
         assertion({ id: "kept", kind: "file_exists", path: "README.md" }),
@@ -184,7 +199,7 @@ describe("scenario gate", () => {
         }),
       ],
     });
-    expect(messages(results)).toContain("forbids the skill the scenario applies");
+    expect(messages(results)).not.toContain("forbids rill-quick-change");
   });
 
   test("an arm with no assertion is rejected", () => {

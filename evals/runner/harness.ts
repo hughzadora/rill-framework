@@ -384,7 +384,6 @@ export function consultedSkills(toolUses: ToolUse[]): string[] {
   return [...names].filter((name) => RILL_SKILLS.has(name)).sort();
 }
 
-/** The Rill skills the agent invoked natively through the host's Skill tool. */
 export function nativeSkillCalls(toolUses: ToolUse[]): string[] {
   const names = new Set<string>();
   for (const use of toolUses) {
