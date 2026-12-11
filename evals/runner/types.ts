@@ -45,9 +45,9 @@ export interface ToolUse {
   /**
    * Whether the tool returned successfully, when the transcript says.
    *
-   * An attempted call that was denied or errored did not load a skill, so an
-   * absent value means "unknown", not "success". The helper that reads a skill
-   * consultation only counts a call it can prove succeeded.
+   * A call the transcript proves failed or was refused did not load a skill.
+   * An absent value means the result was not recorded, so older transcripts
+   * keep their existing meaning rather than being rewritten as failures.
    */
   succeeded?: boolean;
   /** The CLI refused the call, so nothing ran. */
