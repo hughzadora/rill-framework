@@ -94,16 +94,15 @@ export interface StreamEvent {
 /**
  * The arm contract.
  *
- * The with-skills arm must offer the named Rill skill and must actually
- * consult it; otherwise the run measures a different thing than it claims.
- * The without-skills arm must offer no Rill skill and consult none. The
- * uninvoked arm must offer the catalog but consult no Rill skill.
+ * The with-skills arm must offer the Rill catalog and consult at least one
+ * Rill skill; otherwise the run measured no routing. The without-skills arm
+ * must offer no Rill skill and consult none. The uninvoked arm must offer the
+ * catalog but consult no Rill skill.
  */
 export function armViolation(
   arm: Arm,
   availableSkills: string[],
   consultedSkills: string[],
-  namedSkill?: string,
 ): string | undefined {
   if (arm === "without-skills") {
     if (availableSkills.length > 0) {
@@ -118,12 +117,8 @@ export function armViolation(
   if (arm === "with-skills-uninvoked" && consultedSkills.length > 0) {
     return `the inactive arm consulted a Rill skill: ${consultedSkills.join(", ")}`;
   }
-  if (namedSkill && !availableSkills.includes(namedSkill)) {
-    return `the named skill ${namedSkill} was not offered; offered: ${availableSkills.join(", ")}`;
-  }
-  if (arm === "with-skills" && namedSkill && !consultedSkills.includes(namedSkill)) {
-    const seen = consultedSkills.join(", ") || "no skill";
-    return `the named skill ${namedSkill} was not consulted; consulted: ${seen}`;
+  if (arm === "with-skills" && consultedSkills.length === 0) {
+    return "the active arm consulted no Rill skill";
   }
   return undefined;
 }
@@ -141,8 +136,6 @@ export interface SessionOptions {
   repeat: number;
   scenarioId: string;
   model: string;
-  /** The skill the with-skills arm must consult, for the arm contract. */
-  skill?: string;
   /** Files written into the sandbox before the session starts. */
   fixture: Record<string, string>;
   /** Sandbox preparation steps: "git" initializes a repository. */
@@ -1127,7 +1120,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         capped: ending.ending === "capped",
         cappedReason: ending.ending === "capped" ? ending.reason : undefined,
         sandboxed: boundary,
-        armViolation: armViolation(options.arm, availableSkills, consulted, options.skill),
+        armViolation: armViolation(options.arm, availableSkills, consulted),
       };
 
     return { record };

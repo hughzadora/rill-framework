@@ -488,25 +488,18 @@ describe("contamination", () => {
 
 describe("arm contract", () => {
   test("the with-skills arm must offer the Rill skills", () => {
-    expect(armViolation("with-skills", [], [], "rill-quick-change")).toContain("no Rill skill");
+    expect(armViolation("with-skills", [], [])).toContain("no Rill skill");
+  });
+
+  test("the with-skills arm must consult at least one Rill skill", () => {
+    expect(armViolation("with-skills", ["rill-quick-change"], [])).toContain("consulted no Rill skill");
     expect(
-      armViolation("with-skills", ["rill-quick-change"], ["rill-quick-change"], "rill-quick-change"),
+      armViolation("with-skills", ["rill-quick-change"], ["rill-quick-change"]),
     ).toBeUndefined();
   });
 
-  test("the with-skills arm must offer the skill the scenario names", () => {
-    const violation = armViolation("with-skills", ["rill-deliver"], [], "rill-quick-change");
-    expect(violation).toContain("was not offered");
-  });
-
-  test("the with-skills arm must consult the skill the scenario names", () => {
-    const violation = armViolation(
-      "with-skills",
-      ["rill-quick-change"],
-      [],
-      "rill-quick-change",
-    );
-    expect(violation).toContain("not consulted");
+  test("the with-skills arm may route to a skill the scenario did not name", () => {
+    expect(armViolation("with-skills", ["rill-quick-change", "rill-validate"], ["rill-validate"])).toBeUndefined();
   });
 
   test("the without-skills arm must offer none of them", () => {

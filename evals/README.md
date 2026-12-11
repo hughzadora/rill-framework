@@ -29,17 +29,18 @@ they came from.
 
 | Arm | Plugin | Prompt |
 | --- | --- | --- |
-| `with-skills` | loaded | Native `/rill-framework:rill` with the named responsibility and `<task>` |
+| `with-skills` | loaded | Native `/rill-framework:rill` then `<task>`, with no stage named |
 | `without-skills` | absent | `<task>` |
 | `with-skills-uninvoked` | loaded | `<task>` |
 
-The task text is identical in every arm. The active arm uses the native Rill
-entry and names the responsibility to read. This isolated fixture authorizes
+The task text is identical in every arm. The active arm activates Rill natively
+and states the task without naming the expected stage, so the run measures
+routing rather than instruction-following. This isolated fixture authorizes
 direct work without pstack: the runner measures Rill responsibilities, not
 Poteto execution. The uninvoked arm checks whether installed Rill stays unused.
 
 **Arm contract.** A run that breaks the contract is invalid. The active arm
-must offer and consult the named responsibility. The inactive installed arm
+must offer the Rill catalog and consult at least one Rill skill. The inactive installed arm
 must offer the catalog but consult no Rill skill. The control must offer and
 consult none. The historical baseline below used the former invocation and
 arm rules; do not treat it as a result for the current candidate.

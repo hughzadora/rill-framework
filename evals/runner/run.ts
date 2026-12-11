@@ -118,7 +118,6 @@ async function runScenario(
           scenarioId: scenario.name,
           model: options.model,
           effort: options.effort,
-          skill: scenario.skill,
           fixture: scenario.fixture,
           setup: scenario.setup,
           structured: scenario.structured,
