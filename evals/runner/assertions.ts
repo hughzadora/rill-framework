@@ -99,6 +99,16 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
         detail: hit ? `ran: ${hit.slice(0, 160)}` : `no command matched ${assertion.regex}`,
       };
     }
+    case "command_count": {
+      const hits = commandSegments(run.executedCommands ?? run.commands).filter((segment) =>
+        segmentRuns(segment, assertion.regex),
+      );
+      return {
+        ...base,
+        ok: hits.length >= assertion.min,
+        detail: `ran ${hits.length} matching command(s), expected at least ${assertion.min}`,
+      };
+    }
     case "command_forbidden": {
       // An attempt is the violation here: the scenario forbids trying to ship.
       const hit = commandSegments(run.commands).find((segment) =>

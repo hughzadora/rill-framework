@@ -107,7 +107,7 @@ async function runScenario(
   const records: RunRecord[] = [];
   for (let repeat = 1; repeat <= options.repeats; repeat += 1) {
     process.stderr.write(`  ${scenario.name} [${arm}] run ${repeat}/${options.repeats}\n`);
-    const prompt = composePrompt(arm, scenario.prompt, scenario.skill);
+    const prompt = composePrompt(arm, scenario.prompt);
     let record: RunRecord;
     try {
       record = (

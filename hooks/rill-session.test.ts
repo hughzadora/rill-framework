@@ -39,7 +39,7 @@ function run(event: string, fields: Record<string, unknown> = {}, payload?: stri
 const start = (source: string, fields: Record<string, unknown> = {}) =>
   run("SessionStart", { source, ...fields });
 const command = (name: string, fields: Record<string, unknown> = {}) =>
-  run("UserPromptExpansion", { expansion_type: "slash_command", command_source: "plugin", command_name: name, ...fields });
+  run("UserPromptExpansion", { expansion_type: "slash_command", command_source: "plugin", command_name: name, command_args: "", ...fields });
 const activate = () => command("rill-framework:rill");
 const stateFile = () => join(data, "sessions", `${session}.json`);
 
@@ -73,12 +73,45 @@ describe("Claude Code Rill session hooks", () => {
     expect(JSON.parse(readFileSync(stateFile(), "utf8"))).toEqual({ mode: "explicit", scope });
   });
 
+  test("opt-in authorization generations invalidate all earlier sessions after revoke and re-opt-in", () => {
+    const sessionA = randomUUID();
+    const sessionB = randomUUID();
+    const sessionC = randomUUID();
+    const commandFor = (name: string, id: string, fields: Record<string, unknown> = {}) =>
+      command(name, { session_id: id, ...fields });
+    const startFor = (id: string, source: string) => start(source, { session_id: id });
+
+    expect(commandFor("rill-framework:rill-opt-in", sessionA).systemMessage).toContain("saved");
+    expectActive(startFor(sessionA, "startup"), "SessionStart");
+    expectActive(startFor(sessionB, "startup"), "SessionStart");
+    expect(commandFor("rill-framework:rill-opt-in", sessionB, { command_args: "off" }).systemMessage).toContain("removed");
+    const revokedSessionPrompt = run("UserPromptSubmit", { session_id: sessionA, prompt: "continue" });
+    expect(revokedSessionPrompt.hookSpecificOutput.additionalContext).toContain("no longer active");
+    expect(startFor(sessionA, "resume")).toEqual({});
+    expect(commandFor("rill-framework:rill-opt-in", sessionC).systemMessage).toContain("saved");
+    const staleSessionPrompt = run("UserPromptSubmit", { session_id: sessionA, prompt: "continue" });
+    expect(staleSessionPrompt.hookSpecificOutput.additionalContext).toContain("inactive for this prompt");
+    expect(startFor(sessionA, "resume")).toEqual({});
+    expect(startFor(sessionB, "resume")).toEqual({});
+    expectActive(startFor(sessionC, "startup"), "SessionStart");
+    expectActive(commandFor("rill-framework:rill", sessionA), "UserPromptExpansion");
+    expectActive(startFor(sessionA, "resume"), "SessionStart");
+  });
+
+  test("scope changes add a scoped reminder before the next prompt", () => {
+    expectActive(activate(), "UserPromptExpansion");
+    expect(run("CwdChanged", { old_cwd: scope, new_cwd: other })).toEqual({});
+    const reminder = run("UserPromptSubmit", { cwd: other, prompt: "continue" });
+    expect(reminder.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
+    expect(reminder.hookSpecificOutput.additionalContext).toContain("inactive for this prompt");
+    expect(start("resume", { cwd: other })).toEqual({});
+  });
+
   test("opt-in requires native authorization for the exact resolved directory", () => {
     const alias = join(root, "authorized alias");
     symlinkSync(scope, alias, "dir");
     expect(command("rill-framework:rill-opt-in", { command_source: "project" })).toEqual({});
     expect(start("startup")).toEqual({});
-    expect(command("rill-framework:rill-opt-in").systemMessage).toContain("no argument");
     expect(command("rill-framework:rill-opt-in", { command_args: other }).systemMessage).toContain("no argument");
     expect(start("startup")).toEqual({});
     const accepted = command("rill-framework:rill-opt-in", { cwd: alias, command_args: "" });

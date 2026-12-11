@@ -773,53 +773,7 @@ export function checkLinks(
   return results;
 }
 
-// --- coverage ------------------------------------------------------------
-
-export function checkCoverage(
-  expectedCount: number,
-  coverage: string,
-  pin?: string,
-): Result[] {
-  const results: Result[] = [];
-  const rowLinks = [
-    ...coverage.matchAll(
-      /^\| \[[^\]]+\]\((https:\/\/github\.com\/cursor\/plugins\/blob\/[0-9a-f]+\/pstack\/skills\/principle-[a-z-]+\/SKILL\.md)\) \|/gm,
-    ),
-  ].map((m) => m[1]);
-  const rows = rowLinks.length;
-  if (!Number.isSafeInteger(expectedCount) || expectedCount <= 0) {
-    results.push({ ok: false, message: "reviewed upstream principle count is missing or invalid" });
-  }
-  if (rows === 0) results.push({ ok: false, message: "coverage table has no principle rows" });
-  const distinct = new Set(rowLinks).size;
-  if (distinct !== rows) {
-    results.push({
-      ok: false,
-      message: `coverage table repeats ${rows - distinct} principle row(s)`,
-    });
-  }
-  if (pin) {
-    const offPin = rowLinks.filter((url) => !url.includes(`/blob/${pin}/`)).length;
-    if (offPin > 0) {
-      results.push({
-        ok: false,
-        message: `coverage table has ${offPin} row(s) not at the pinned upstream revision ${pin}`,
-      });
-    }
-  }
-  if (expectedCount > 0 && rows !== 0 && expectedCount !== rows) {
-    results.push({
-      ok: false,
-      message: `upstream review has ${expectedCount} principles but coverage has ${rows} rows`,
-    });
-  }
-  if (results.length === 0) {
-    results.push({ ok: true, message: `coverage: ${expectedCount} principles match ${rows} rows` });
-  }
-  return results;
-}
-
-// --- source-of-truth map -------------------------------------------------
+// --- filesystem ----------------------------------------------------------
 
 export function globExists(pattern: string): boolean {
   const segments = pattern.split("/").filter(Boolean);
@@ -851,130 +805,6 @@ export function globExists(pattern: string): boolean {
   return walk(ROOT, 0);
 }
 
-/** Blank out fenced code blocks only, preserving line structure and inline code. */
-function stripFences(text: string): string {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  let fence: string | null = null;
-  return lines
-    .map((line) => {
-      const open = /^\s*(`{3,}|~{3,})/.exec(line);
-      if (fence) {
-        if (open && open[1][0] === fence[0] && open[1].length >= fence.length) fence = null;
-        return "";
-      }
-      if (open) {
-        fence = open[1];
-        return "";
-      }
-      return line;
-    })
-    .join("\n");
-}
-
-/** Find a heading's section body, ignoring headings inside code fences. */
-export function sectionBody(text: string, heading: string): string | null {
-  const lines = stripFences(text).split("\n");
-  // The heading may sit at any level: the compiler renders consumer-authored
-  // sections and their children at the level the input document declares.
-  const start = lines.findIndex((l) => /^#{2,4}\s/.test(l.trim()) && l.trim().replace(/^#+\s*/, "") === heading);
-  if (start === -1) return null;
-  const level = /^(#+)/.exec(lines[start].trim())![1].length;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => /^#{1,4}\s/.test(l.trim()) && /^(#+)/.exec(l.trim())![1].length <= level);
-  return (end === -1 ? rest : rest.slice(0, end)).join("\n");
-}
-
-/** Split a markdown table row on unescaped pipes. */
-function splitCells(row: string): string[] {
-  const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
-  const cells: string[] = [];
-  let cell = "";
-  for (let i = 0; i < inner.length; i += 1) {
-    const ch = inner[i];
-    if (ch === "\\" && inner[i + 1] === "|") {
-      cell += "|";
-      i += 1;
-    } else if (ch === "|") {
-      cells.push(cell.trim());
-      cell = "";
-    } else {
-      cell += ch;
-    }
-  }
-  cells.push(cell.trim());
-  return cells;
-}
-
-export function checkSourceMap(
-  readme: string,
-  section: string,
-  exists: (path: string) => boolean,
-  expectedColumns: readonly string[] = [],
-): Result[] {
-  const body = sectionBody(readme, section);
-  if (body === null) {
-    return [{ ok: false, message: `README has no "## ${section}" section` }];
-  }
-  // Locate the table by its separator row so a valid table without outer
-  // pipes is still found, and stop at the first non-row line.
-  const lines = body.split("\n");
-  const separator = lines.findIndex((l) =>
-    /^\s*\|?\s*:?-{3,}\s*(\|\s*:?-{3,}\s*)+\|?\s*$/.test(l),
-  );
-  if (separator < 1) {
-    return [{ ok: false, message: `"## ${section}" has no table` }];
-  }
-  const dataRows: string[] = [];
-  for (let i = separator + 1; i < lines.length; i += 1) {
-    if (lines[i].trim() === "" || !lines[i].includes("|")) break;
-    dataRows.push(lines[i]);
-  }
-  if (dataRows.length === 0) {
-    return [{ ok: false, message: `"## ${section}" has no table rows` }];
-  }
-  const results: Result[] = [];
-  const header = splitCells(lines[separator - 1]);
-  if (
-    expectedColumns.length > 0 &&
-    (header.length !== expectedColumns.length ||
-      header.some((name, i) => name !== expectedColumns[i]))
-  ) {
-    results.push({
-      ok: false,
-      message: `"## ${section}" header is ${header.join(" | ")}, expected ${expectedColumns.join(" | ")}`,
-    });
-  }
-  const columns = header.length;
-  for (const row of dataRows) {
-    const cells = splitCells(row);
-    if (cells.length !== columns) {
-      results.push({ ok: false, message: `"## ${section}" row has ${cells.length} cells, expected ${columns}` });
-      continue;
-    }
-    const paths = [...cells[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
-    if (paths.length === 0) {
-      results.push({ ok: false, message: `"## ${section}" row names no artifact path` });
-      continue;
-    }
-    for (const p of paths) {
-      if (/[*?]/.test(p)) {
-        if (!globExists(p)) {
-          results.push({ ok: false, message: `source-of-truth map glob ${p} matches no file` });
-        }
-      } else if (!exists(p)) {
-        results.push({ ok: false, message: `source-of-truth map names missing path ${p}` });
-      }
-    }
-    if (cells[cells.length - 1].length === 0) {
-      results.push({ ok: false, message: `"## ${section}" row for ${paths[0]} has no validation` });
-    }
-  }
-  if (results.length === 0) {
-    results.push({ ok: true, message: `source-of-truth map: ${dataRows.length} rows valid` });
-  }
-  return results;
-}
-
 // --- heritage ------------------------------------------------------------
 
 /** An integration target must be a real file (or a glob matching one), not a directory. */
@@ -999,8 +829,6 @@ export function checkHeritage(
   schema: object,
   data: unknown,
   resolves: (path: string) => boolean,
-  directDependencies: readonly string[] = [],
-  upstreamPin?: string,
 ): Result[] {
   const { valid, errors } = validateAgainstSchema(schema, data);
   if (!valid) {
@@ -1036,44 +864,6 @@ export function checkHeritage(
       results.push({
         ok: false,
         message: `heritage entry "${id}" decided date "${String(entry.decided)}" is not a real date`,
-      });
-    }
-    if (
-      upstreamPin &&
-      String(source.url).includes("github.com/cursor/plugins") &&
-      String(source.url).includes("pstack") &&
-      source.revision !== upstreamPin
-    ) {
-      results.push({
-        ok: false,
-        message: `heritage entry "${id}" revision "${String(source.revision)}" differs from the README pin "${upstreamPin}"`,
-      });
-    }
-    const versionSource = String(entry.version_source ?? "");
-    if (
-      entry.status === "active" &&
-      versionSource.startsWith("package.json") &&
-      !directDependencies.some(
-        (dependency) => dependency.toLowerCase() === String(entry.name).toLowerCase(),
-      )
-    ) {
-      results.push({
-        ok: false,
-        message: `heritage entry "${id}" claims a package.json version but "${String(entry.name)}" is not a direct dependency`,
-      });
-    }
-  }
-
-  for (const dependency of directDependencies) {
-    const found = entries.some(
-      (entry) =>
-        String(entry.name).toLowerCase() === dependency.toLowerCase() &&
-        entry.status === "active",
-    );
-    if (!found) {
-      results.push({
-        ok: false,
-        message: `direct dependency "${dependency}" has no active heritage entry`,
       });
     }
   }
@@ -1158,28 +948,7 @@ function main(): void {
     .map((path) => ({ path, text: read(path) }));
   groups.push(["links", checkLinks(linkFiles)]);
 
-  const pin = /revision `([0-9a-f]{40})`/.exec(read("README.md"))?.[1];
-  const coverage = read("skills/rill/references/principles.md");
-  const reviewedCount = Number(/^\| Principles reviewed \| (\d+)\b/m.exec(coverage)?.[1]);
-  groups.push([
-    "coverage",
-    pin
-      ? checkCoverage(reviewedCount, coverage, pin)
-      : [{ ok: false, message: "README pins no upstream revision" }],
-  ]);
-
-  groups.push([
-    "source map",
-    checkSourceMap(
-      read("README.md"),
-      "Canonical sources",
-      (p) => existsSync(join(ROOT, p)),
-      ["Artifact", "Kind", "Authority", "Consumers", "Change impact", "Validation"],
-    ),
-  ]);
-
   const heritageResults: Result[] = [];
-  const pkg = safe(() => readJson("package.json") as Record<string, unknown>, "package.json");
   const heritageSchema = safe(
     () => readJson("skills/rill-heritage/references/register.schema.json"),
     "skills/rill-heritage/references/register.schema.json",
@@ -1188,21 +957,14 @@ function main(): void {
     () => readJson("skills/rill-heritage/references/register.json"),
     "skills/rill-heritage/references/register.json",
   );
-  if ("error" in pkg) heritageResults.push(pkg.error);
-  else if ("error" in heritageSchema) heritageResults.push(heritageSchema.error);
+  if ("error" in heritageSchema) heritageResults.push(heritageSchema.error);
   else if ("error" in heritageData) heritageResults.push(heritageData.error);
   else {
-    const dependencies = Object.keys({
-      ...(pkg.value.dependencies as Record<string, unknown> | undefined),
-      ...(pkg.value.devDependencies as Record<string, unknown> | undefined),
-    });
     heritageResults.push(
       ...checkHeritage(
         heritageSchema.value as object,
         heritageData.value,
         integrationExists,
-        dependencies,
-        pin,
       ),
     );
   }

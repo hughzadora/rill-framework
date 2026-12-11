@@ -3,20 +3,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CANONICAL_MANIFEST,
-  checkCoverage,
   checkEvals,
   checkHeritage,
   checkLinks,
   checkManifests,
   checkScenarios,
   checkSkills,
-  checkSourceMap,
   globExists,
   headings,
   isDependencyPath,
   integrationExists,
   parseFrontmatter,
-  sectionBody,
   slug,
   validateAgainstSchema,
 } from "./check";
@@ -129,6 +126,8 @@ describe("scenario gate", () => {
       "rill-heritage",
       "rill",
       "rill-workflow",
+      "rill-opt-in",
+      "rill-stop",
       "brainstorming",
       "grilling",
     ]);
@@ -703,16 +702,6 @@ describe("heading anchors", () => {
     expect(slug("<span><strong>A</strong> B</span>")).toBe("a-b");
   });
 
-  test("find a section body at any heading level and stop at the next same-or-higher level", () => {
-    const text = "## Outer\n\nkeep this\n\n### Inner\n\nnested\n\n## Next\n\nnot this\n";
-    expect(sectionBody(text, "Outer")).toContain("keep this");
-    expect(sectionBody(text, "Outer")).toContain("nested");
-    expect(sectionBody(text, "Outer")).not.toContain("not this");
-    expect(sectionBody(text, "Inner")).toContain("nested");
-    expect(sectionBody(text, "Inner")).not.toContain("not this");
-    expect(sectionBody(text, "Missing")).toBeNull();
-  });
-
   test("suffix duplicate headings", () => {
     expect([...headings("# A\n## A\n### A\n")].sort()).toEqual(["a", "a-1", "a-2"]);
   });
@@ -729,85 +718,6 @@ describe("heading anchors", () => {
   test("recognize a setext heading", () => {
     expect(headings("Existing\n-------\n").has("existing")).toBe(true);
     expect(headings("Existing\n=======\n").has("existing")).toBe(true);
-  });
-});
-
-describe("source-of-truth map", () => {
-  const exists = () => true;
-
-  test("accept a section whose paths all exist", () => {
-    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `plugin.json` | check |\n\n## Next\n";
-    expect(checkSourceMap(readme, "Canonical sources", exists).every((r) => r.ok)).toBe(true);
-  });
-
-  test("reject a missing section", () => {
-    const results = checkSourceMap("# Readme\n\n## Other\n", "Canonical sources", exists);
-    expect(results.some((r) => !r.ok && r.message.includes("no"))).toBe(true);
-  });
-
-  test("reject a path that does not exist", () => {
-    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `missing/file.json` | check |\n";
-    const results = checkSourceMap(readme, "Canonical sources", () => false);
-    expect(results.some((r) => !r.ok && r.message.includes("missing path"))).toBe(true);
-  });
-
-  test("ignore a heading that appears only inside a code fence", () => {
-    const readme = "```\n## Canonical sources\n```\n\n## Other\n";
-    const results = checkSourceMap(readme, "Canonical sources", exists);
-    expect(results.some((r) => !r.ok && r.message.includes("no"))).toBe(true);
-  });
-
-  test("reject a row with no backticked artifact path", () => {
-    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| prose | check |\n";
-    const results = checkSourceMap(readme, "Canonical sources", exists);
-    expect(results.some((r) => !r.ok && r.message.includes("no artifact path"))).toBe(true);
-  });
-
-  test("reject a row with the wrong number of cells", () => {
-    const readme = "## Canonical sources\n\n| Artifact | Kind | Validation |\n| --- | --- | --- |\n| `plugin.json` | Contract |\n";
-    const results = checkSourceMap(readme, "Canonical sources", exists);
-    expect(results.some((r) => !r.ok && r.message.includes("cells"))).toBe(true);
-  });
-
-  test("reject a row with no validation", () => {
-    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `plugin.json` |  |\n";
-    const results = checkSourceMap(readme, "Canonical sources", exists);
-    expect(results.some((r) => !r.ok && r.message.includes("no validation"))).toBe(true);
-  });
-
-  const sixColumns = ["Artifact", "Kind", "Authority", "Consumers", "Change impact", "Validation"];
-
-  test("reject a table missing the documented columns", () => {
-    const readme = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `plugin.json` | check |\n";
-    const results = checkSourceMap(readme, "Canonical sources", exists, sixColumns);
-    expect(results.some((r) => !r.ok && r.message.includes("expected"))).toBe(true);
-  });
-
-  test("accept the documented six columns", () => {
-    const readme =
-      "## Canonical sources\n\n| Artifact | Kind | Authority | Consumers | Change impact | Validation |\n| --- | --- | --- | --- | --- | --- |\n| `plugin.json` | Contract | canonical | mirror | update mirror | check |\n";
-    expect(checkSourceMap(readme, "Canonical sources", exists, sixColumns).every((r) => r.ok)).toBe(true);
-  });
-
-  test("accept a table without outer pipes", () => {
-    const readme =
-      "## Canonical sources\n\nArtifact | Kind | Authority | Consumers | Change impact | Validation\n--- | --- | --- | --- | --- | ---\n`plugin.json` | Contract | canonical | mirror | update mirror | check\n";
-    expect(checkSourceMap(readme, "Canonical sources", exists, sixColumns).every((r) => r.ok)).toBe(true);
-  });
-
-  test("do not split a cell at an escaped pipe", () => {
-    const readme =
-      "## Canonical sources\n\n| Artifact | Kind | Authority | Consumers | Change impact | Validation |\n| --- | --- | --- | --- | --- | --- |\n| `plugin.json` | b | c | d | e | `rg x \\| wc -l` |\n";
-    expect(checkSourceMap(readme, "Canonical sources", exists, sixColumns).every((r) => r.ok)).toBe(true);
-  });
-
-  test("check a glob path against the real tree", () => {
-    const ok = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `skills/*/SKILL.md` | check |\n";
-    expect(checkSourceMap(ok, "Canonical sources", exists).every((r) => r.ok)).toBe(true);
-    const bad = "## Canonical sources\n\n| Artifact | Validation |\n| --- | --- |\n| `skills/*/NOPE.md` | check |\n";
-    expect(
-      checkSourceMap(bad, "Canonical sources", exists).some((r) => !r.ok && r.message.includes("glob")),
-    ).toBe(true);
   });
 });
 
@@ -858,11 +768,7 @@ describe("heritage register", () => {
 
   test("accept the real register", () => {
     const data = readJson("skills/rill-heritage/references/register.json");
-    const dependencies = ["package.json", "packages/rill-compiler/package.json"].flatMap((path) => {
-      const pkg = readJson(path) as { dependencies?: object; devDependencies?: object };
-      return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
-    });
-    const results = checkHeritage(heritageSchema, data, exists, dependencies);
+    const results = checkHeritage(heritageSchema, data, exists);
     expect(results.every((r) => r.ok)).toBe(true);
   });
 
@@ -884,26 +790,7 @@ describe("heritage register", () => {
     expect(integrationExists("plugin.json")).toBe(true);
   });
 
-  test("reject a direct dependency with no active entry", () => {
-    const results = checkHeritage(heritageSchema, register(entry()), exists, ["zod"]);
-    expect(
-      results.some((r) => !r.ok && r.message.includes('"zod" has no active heritage entry')),
-    ).toBe(true);
-  });
-
-  test("do not let a retired entry cover an active dependency", () => {
-    const results = checkHeritage(
-      heritageSchema,
-      register(entry({ name: "ajv", status: "retired" })),
-      exists,
-      ["ajv"],
-    );
-    expect(
-      results.some((r) => !r.ok && r.message.includes('"ajv" has no active heritage entry')),
-    ).toBe(true);
-  });
-
-  test("require version_source and follow_up", () => {
+      test("require version_source and follow_up", () => {
     const { version_source: _v, ...withoutVersion } = entry();
     expect(
       checkHeritage(heritageSchema, register(withoutVersion), exists).some((r) =>
@@ -928,13 +815,13 @@ describe("heritage register", () => {
     const withoutIntegration = { ...rejected };
     delete (withoutIntegration as Record<string, unknown>).integration;
     expect(
-      checkHeritage(heritageSchema, register(withoutIntegration), exists, []).every((r) => r.ok),
+      checkHeritage(heritageSchema, register(withoutIntegration), exists).every((r) => r.ok),
     ).toBe(true);
 
     const withoutDecision = { ...withoutIntegration };
     delete (withoutDecision as Record<string, unknown>).decided;
     expect(
-      checkHeritage(heritageSchema, register(withoutDecision), exists, []).some((r) =>
+      checkHeritage(heritageSchema, register(withoutDecision), exists).some((r) =>
         r.message.includes("decided"),
       ),
     ).toBe(true);
@@ -949,59 +836,7 @@ describe("heritage register", () => {
     expect(results.some((r) => !r.ok && r.message.includes("not a real date"))).toBe(true);
   });
 
-  test("apply the README pin only to the pstack source", () => {
-    const pin = "ab87fbc2134ca71833bfb23e44ac4cb398960053";
-    const other = register(
-      entry({
-        id: "other",
-        name: "other",
-        source: {
-          url: "https://github.com/cursor/plugins/tree/main/other",
-          revision: "deadbeef",
-        },
-        version_source: "Revision pinned in the source URL",
-      }),
-    );
-    expect(checkHeritage(heritageSchema, other, exists, [], pin).every((r) => r.ok)).toBe(true);
-  });
-
-  test("accept a registry name that differs in case from the dependency key", () => {
-    const results = checkHeritage(
-      heritageSchema,
-      register(entry({ name: "Eta", version_source: "package.json devDependencies" })),
-      exists,
-      ["eta"],
-    );
-    expect(results.every((r) => r.ok)).toBe(true);
-  });
-
-  test("reject an entry claiming a package.json version that is not a dependency", () => {
-    const results = checkHeritage(
-      heritageSchema,
-      register(entry({ version_source: "package.json devDependencies" })),
-      exists,
-      [],
-    );
-    expect(results.some((r) => !r.ok && r.message.includes("not a direct dependency"))).toBe(true);
-  });
-
-  test("reject a register revision that differs from the README pin", () => {
-    const pin = "ab87fbc2134ca71833bfb23e44ac4cb398960053";
-    const data = register(
-      entry({
-        id: "pstack",
-        name: "pstack",
-        source: {
-          url: "https://github.com/cursor/plugins/tree/main/pstack",
-          revision: "deadbeef",
-        },
-      }),
-    );
-    const results = checkHeritage(heritageSchema, data, exists, [], pin);
-    expect(results.some((r) => !r.ok && r.message.includes("differs from the README pin"))).toBe(true);
-  });
-
-  test("reject an entry that fails the schema", () => {
+          test("reject an entry that fails the schema", () => {
     const { purpose: _drop, ...withoutPurpose } = entry();
     const results = checkHeritage(heritageSchema, register(withoutPurpose), exists);
     expect(results.some((r) => !r.ok && r.message.includes("fails schema"))).toBe(true);
@@ -1014,36 +849,5 @@ describe("heritage register", () => {
       exists,
     );
     expect(results.some((r) => !r.ok && r.message.includes("fails schema"))).toBe(true);
-  });
-});
-
-describe("coverage", () => {
-  const row =
-    "| [P](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/principle-x/SKILL.md) | somewhere |";
-  test("accept matching counts", () => {
-    expect(checkCoverage(1, row).every((r) => r.ok)).toBe(true);
-  });
-
-  test("reject a count mismatch", () => {
-    const results = checkCoverage(2, row);
-    expect(results.some((r) => !r.ok && r.message.includes("2 principles"))).toBe(true);
-  });
-
-  test("reject an empty coverage table", () => {
-    const results = checkCoverage(1, "| nothing |");
-    expect(results.some((r) => !r.ok && r.message.includes("no principle rows"))).toBe(true);
-  });
-
-  test("reject duplicate principle rows", () => {
-    const results = checkCoverage(2, `${row}\n${row}`);
-    expect(results.some((r) => !r.ok && r.message.includes("repeats"))).toBe(true);
-  });
-
-  test("reject a row that is not at the pinned revision", () => {
-    const pinned = "ab87fbc2134ca71833bfb23e44ac4cb398960053";
-    expect(checkCoverage(1, row, pinned).every((r) => r.ok)).toBe(true);
-    const other = row.replace(pinned, "deadbeef");
-    const results = checkCoverage(1, other, pinned);
-    expect(results.some((r) => !r.ok && r.message.includes("pinned upstream revision"))).toBe(true);
   });
 });

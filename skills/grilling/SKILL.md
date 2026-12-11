@@ -9,7 +9,7 @@ disable-model-invocation: true
 Use after the agent has researched relevant facts and formed a proposal. Challenge consequential requirements, product direction, and material plans with the Owner before proceeding.
 
 - Find assumptions, conflicting requirements, user impact, boundary cases, failure and recovery paths, and evidence that would disprove the proposal.
-- Ask one concise Chinese question at a time. Use native decision tools with a recommendation when available; otherwise ask one direct question without simulating a numbered questionnaire.
+- Ask one concise question at a time in the Owner's language. Use native decision tools with a recommendation when available; otherwise ask one direct question without simulating a numbered questionnaire.
 - Recompute unresolved decisions after each answer. Reuse recorded decisions and facts; never ask the Owner to do research.
 - Continue only after material product decisions are settled or the Owner explicitly directs work within a stated scope. Technical decisions and routine execution remain the agent's responsibility.
 - Record settled outcomes in the existing issue or owning document, then continue at the first incomplete Rill workflow responsibility.

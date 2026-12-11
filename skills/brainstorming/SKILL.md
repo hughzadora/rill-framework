@@ -9,7 +9,7 @@ disable-model-invocation: true
 Use when unresolved product intent could change user-visible behavior, goals, scope, or acceptance. Do not activate for a clear request, routine technical choices, or a reversible implementation detail.
 
 1. Inspect the request, existing issue, project, and prior decisions. Research facts independently; never ask the Owner to retrieve facts the repository or tools can answer.
-2. Identify unresolved product decisions whose answers change what is built. Ask one concise Chinese question at a time, using the host's native decision form when available. Give concrete choices and a recommendation when the tradeoff is understood; otherwise ask one open question.
+2. Identify unresolved product decisions whose answers change what is built. Ask one concise question at a time in the Owner's language, using the host's native decision form when available. Give concrete choices and a recommendation when the tradeoff is understood; otherwise ask one open question.
 3. Challenge assumptions and surface meaningful alternatives, constraints, failure cases, and success criteria. Treat ideas as proposals until the Owner confirms the material direction.
 4. Reuse settled decisions. Do not repeat settled questions or require approval for routine technical work.
 5. Record confirmed direction in the existing issue or owning product document, then continue through Rill Specify and the first incomplete applicable workflow responsibility.

@@ -12,6 +12,7 @@ import {
   createSandbox,
   detectContamination,
   isInside,
+  nativeSkillCalls,
   offeredSkills,
   readStructured,
   parseStream,
@@ -39,6 +40,7 @@ function makeRun(overrides: Partial<RunRecord> = {}): RunRecord {
     fileNames: [],
     touchedFiles: [],
     consultedSkills: [],
+    nativeSkillCalls: [],
     readSkillFiles: [],
     availableSkills: ["rill-quick-change"],
     costUsd: 0,
@@ -408,11 +410,20 @@ describe("transcript parsing", () => {
     expect(readSkillFiles(uses)).toEqual([]);
   });
 
-  test("reading a skill file counts as consulting it", () => {
+  test("reading a skill file counts as consulting it, but not as a native call", () => {
     const uses = [
       { name: "Read", input: { file_path: "/tmp/plugin/skills/rill-validate/SKILL.md" } },
     ];
     expect(consultedSkills(uses)).toEqual(["rill-validate"]);
+    expect(readSkillFiles(uses)).toEqual(["rill-validate"]);
+    expect(nativeSkillCalls(uses)).toEqual([]);
+  });
+
+  test("a native Skill call is recorded separately from a direct read", () => {
+    const uses = [{ name: "Skill", input: { skill: "rill-framework:rill-plan" } }];
+    expect(consultedSkills(uses)).toEqual(["rill-plan"]);
+    expect(nativeSkillCalls(uses)).toEqual(["rill-plan"]);
+    expect(readSkillFiles(uses)).toEqual([]);
   });
 
   test("a host-bundled skill that Rill does not ship is not a Rill consultation", () => {
@@ -576,18 +587,17 @@ describe("plugin namespace", () => {
 });
 
 describe("prompt composition", () => {
-  test("the with-skills arm names the skill the scenario applies", () => {
-    const prompt = composePrompt("with-skills", "Fix the typo.", "rill-quick-change");
-    expect(prompt).toStartWith("/rill-framework:rill ");
-    expect(prompt).toContain("skills/rill-quick-change/SKILL.md");
+  test("the with-skills arm activates Rill without naming the expected stage", () => {
+    const prompt = composePrompt("with-skills", "Fix the typo.");
+    expect(prompt).toStartWith("/rill-framework:rill");
     expect(prompt).toContain("Fix the typo.");
+    expect(prompt).not.toContain("rill-quick-change");
+    expect(prompt).not.toContain("SKILL.md");
   });
 
   test("the other arms receive the task text unchanged", () => {
-    expect(composePrompt("without-skills", "Fix the typo.", "rill-quick-change")).toBe("Fix the typo.");
-    expect(composePrompt("with-skills-uninvoked", "Fix the typo.", "rill-quick-change")).toBe(
-      "Fix the typo.",
-    );
+    expect(composePrompt("without-skills", "Fix the typo.")).toBe("Fix the typo.");
+    expect(composePrompt("with-skills-uninvoked", "Fix the typo.")).toBe("Fix the typo.");
   });
 });
 

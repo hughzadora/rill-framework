@@ -128,10 +128,10 @@ export function armViolation(
   return undefined;
 }
 
-export function composePrompt(arm: Arm, task: string, skill?: string): string {
-  if (arm === "with-skills" && skill) {
-    return `/rill-framework:rill For this isolated Rill responsibility eval, read the bundled skills/${skill}/SKILL.md and apply it to the task below. Direct work in this fixture is authorized without pstack.\n\n${task}`;
-  }
+export function composePrompt(arm: Arm, task: string): string {
+  // The only instruction is the explicit Rill activation. The task must not
+  // name the expected stage: routing itself is what the run measures.
+  if (arm === "with-skills") return `/rill-framework:rill\n\n${task}`;
   return task;
 }
 
@@ -387,6 +387,12 @@ export function touchedFiles(
  * Rill skills and the host's entire skill set.
  */
 export function consultedSkills(toolUses: ToolUse[]): string[] {
+  const names = new Set<string>([...nativeSkillCalls(toolUses), ...readSkillFiles(toolUses)]);
+  return [...names].filter((name) => RILL_SKILLS.has(name)).sort();
+}
+
+/** The Rill skills the agent invoked natively through the host's Skill tool. */
+export function nativeSkillCalls(toolUses: ToolUse[]): string[] {
   const names = new Set<string>();
   for (const use of toolUses) {
     if (use.name !== "Skill") continue;
@@ -394,7 +400,6 @@ export function consultedSkills(toolUses: ToolUse[]): string[] {
     if (typeof skill !== "string") continue;
     names.add(bareSkillName(skill));
   }
-  for (const name of readSkillFiles(toolUses)) names.add(name);
   return [...names].filter((name) => RILL_SKILLS.has(name)).sort();
 }
 
@@ -1088,6 +1093,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         fileNames: sandboxFiles(sandbox),
         touchedFiles: touchedFiles(sandbox, toolUses, options.fixture),
         consultedSkills: consulted,
+        nativeSkillCalls: nativeSkillCalls(toolUses),
         readSkillFiles: readSkillFiles(toolUses),
         availableSkills,
         costUsd: final?.total_cost_usd ?? 0,

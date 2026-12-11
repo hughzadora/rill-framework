@@ -39,7 +39,7 @@ const OS_LABELS: Record<OperatingSystem, string> = {
 };
 
 function altFor(badge: Badge, input: ProjectInput, facts: Facts): string {
-  if (badge.alt) return badge.alt;
+  if (badge.alt && badge.kind !== "workflow") return badge.alt;
   if (badge.kind === "version") return `Version ${facts.version} from the declared version source`;
   if (badge.kind === "license") return `License ${input.sections.license.spdx}`;
   if (badge.kind === "release") {
@@ -53,7 +53,7 @@ function altFor(badge: Badge, input: ProjectInput, facts: Facts): string {
     const names = (badge.os ?? []).map((key) => OS_LABELS[key]).join(", ");
     return `Operating systems: ${names}`;
   }
-  return `Release workflow (manual dispatch available) status for ${input.identity.repository}`;
+  return `Release workflow status for ${input.identity.repository}`;
 }
 
 const BADGE_ORDER: Record<Badge["kind"], number> = { version: 0, license: 1, workflow: 2, release: 3, platform: 4, os: 5 };

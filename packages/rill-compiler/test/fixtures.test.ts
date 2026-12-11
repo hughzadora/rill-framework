@@ -21,7 +21,9 @@ function stage(fixture: string): { root: string; config: string } {
   const root = mkdtempSync(join(tmpdir(), `rill-fixture-${fixture}-`));
   mkdirSync(join(root, ".git"), { recursive: true });
   writeFileSync(join(root, ".git", "config"), `[remote "origin"]\n\turl = ${ORIGINS[fixture]}\n`);
-  mkdirSync(join(root, ".github"), { recursive: true });
+  mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+  writeFileSync(join(root, ".github", "workflows", "release.yml"), "name: release\n");
+  writeFileSync(join(root, "LICENSE"), "fixture license\n");
   writeFileSync(join(root, "package.json"), readFileSync(join(source, "package.json")));
   writeFileSync(join(root, ".github/repo-metadata.json"), readFileSync(join(source, "repo-metadata.json")));
   const config = join(root, "rill-compiler.json");

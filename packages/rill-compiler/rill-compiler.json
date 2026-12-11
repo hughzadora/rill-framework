@@ -15,8 +15,7 @@
       },
       {
         "kind": "workflow",
-        "workflow": "release.yml",
-        "alt": "Release workflow (manual dispatch available) status"
+        "workflow": "release.yml"
       },
       {
         "kind": "release"

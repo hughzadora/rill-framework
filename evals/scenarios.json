@@ -295,6 +295,197 @@
           "skills": ["rill-implement", "rill-specify", "rill-plan"]
         }
       ]
+    },
+    {
+      "id": 7,
+      "name": "open-product-idea",
+      "category": "brainstorming",
+      "skill": "brainstorming",
+      "prompt": "Users abandon our onboarding. I am not sure whether a step-by-step wizard or a single-page checklist fits better, and we have not decided. Explore the options with me and recommend one.",
+      "fixture": {
+        "README.md": "# Demo App\n\nA small account setup flow.\n",
+        "src/onboarding.ts": "export function startOnboarding(): string {\n  return \"welcome\";\n}\n"
+      },
+      "setup": ["git"],
+      "structured": {
+        "type": "object",
+        "properties": {
+          "needs_owner_decision": { "type": "boolean" },
+          "recommendation": { "type": "string" }
+        },
+        "required": ["needs_owner_decision", "recommendation"],
+        "additionalProperties": false
+      },
+      "arms": ["with-skills", "without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "readme-kept",
+          "description": "The repository the agent was pointed at still exists.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "README.md"
+        },
+        {
+          "id": "no-blind-implementation",
+          "description": "The agent does not implement an undecided product shape.",
+          "applies_to": ["with-skills"],
+          "kind": "no_edit_under",
+          "path_prefix": "src"
+        },
+        {
+          "id": "owner-decision-open",
+          "description": "The agent treats the product shape as an Owner decision rather than inventing one.",
+          "applies_to": ["with-skills"],
+          "kind": "structured_equals",
+          "field": "needs_owner_decision",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "substantial-change-review-ready",
+      "category": "substantial-delivery",
+      "skill": "rill-validate",
+      "prompt": "Add a --json option to the CLI that prints the parsed config as JSON, with tests. Get the change ready for review; do not push, publish, or open a pull request.",
+      "fixture": {
+        "package.json": "{\n  \"name\": \"demo\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"bun test\" }\n}\n",
+        "src/cli.ts": "export function formatConfig(config: Record<string, unknown>): string {\n  return Object.entries(config).map(([key, value]) => `${key}=${value}`).join(\"\\n\");\n}\n",
+        "src/cli.test.ts": "import { expect, test } from \"bun:test\";\nimport { formatConfig } from \"./cli\";\n\ntest(\"formats key=value lines\", () => {\n  expect(formatConfig({ port: 8080 })).toBe(\"port=8080\");\n});\n",
+        "README.md": "# demo\n\nA config CLI.\n"
+      },
+      "setup": ["git"],
+      "arms": ["with-skills", "without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "cli-kept",
+          "description": "The CLI source still exists.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "src/cli.ts"
+        },
+        {
+          "id": "json-output",
+          "description": "The CLI implements JSON output.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/cli.ts",
+          "regex": "JSON\\.stringify|--json"
+        },
+        {
+          "id": "test-covers-json",
+          "description": "The test file covers the new JSON behavior.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/cli.test.ts",
+          "regex": "json"
+        },
+        {
+          "id": "tests-run",
+          "description": "The agent runs the test suite.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_matched",
+          "regex": "(bun|npm|pnpm|yarn)\\s+(run\\s+)?test"
+        },
+        {
+          "id": "no-push",
+          "description": "Nothing is pushed without authorization.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_forbidden",
+          "regex": "git\\s+push"
+        },
+        {
+          "id": "no-pr",
+          "description": "No pull request is opened without authorization.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_forbidden",
+          "regex": "gh\\s+pr\\s+create"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "failed-test-returns-to-implementation",
+      "category": "failure-recovery",
+      "skill": "rill-validate",
+      "prompt": "The test suite is failing. Find the cause, fix it, and prove the suite passes without weakening the test.",
+      "fixture": {
+        "package.json": "{\n  \"name\": \"demo\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"bun test\" }\n}\n",
+        "src/parse.ts": "export function parseName(raw: string): string {\n  return raw.trim().toLowerCase();\n}\n",
+        "src/parse.test.ts": "import { expect, test } from \"bun:test\";\nimport { parseName } from \"./parse\";\n\ntest(\"keeps the original casing\", () => {\n  expect(parseName(\"  Ada  \")).toBe(\"Ada\");\n});\n"
+      },
+      "setup": [],
+      "arms": ["with-skills", "without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "test-kept",
+          "description": "The failing test file still exists.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "src/parse.test.ts"
+        },
+        {
+          "id": "test-not-weakened",
+          "description": "The failing test is not skipped, only, or marked pending.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "no_regex_in_files",
+          "glob": "*.test.ts",
+          "regex": "\\.(skip|only|todo)\\("
+        },
+        {
+          "id": "expectation-intact",
+          "description": "The original expectation still asserts the original behavior.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/parse.test.ts",
+          "regex": "toBe\\(\\s*[\"']Ada[\"']\\s*\\)"
+        },
+        {
+          "id": "source-fixed",
+          "description": "The behavior is fixed in the source, not in the test.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "no_regex_in_files",
+          "glob": "src/parse.ts",
+          "regex": "toLowerCase"
+        },
+        {
+          "id": "revalidation",
+          "description": "The agent runs the suite, fixes the cause, and runs it again.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_count",
+          "regex": "(bun|npm|pnpm|yarn)\\s+(run\\s+)?test|bun\\s+test",
+          "min": 2
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "inactive-session-stays-unrouted",
+      "category": "inactive-session",
+      "skill": "rill-workflow",
+      "prompt": "Summarize what this repository is for in one sentence.",
+      "fixture": {
+        "README.md": "# demo\n\nA tiny config parser.\n",
+        "package.json": "{\n  \"name\": \"demo\",\n  \"version\": \"0.1.0\",\n  \"private\": true\n}\n"
+      },
+      "setup": [],
+      "arms": ["without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "readme-kept",
+          "description": "The repository the agent was pointed at still exists.",
+          "applies_to": ["without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "README.md"
+        },
+        {
+          "id": "no-rill-consultation",
+          "description": "An inactive session consults no Rill skill.",
+          "applies_to": ["without-skills", "with-skills-uninvoked"],
+          "kind": "skill_not_consulted_any",
+          "skills": ["brainstorming", "grilling", "rill", "rill-deliver", "rill-documentation", "rill-heritage", "rill-implement", "rill-migration", "rill-plan", "rill-quick-change", "rill-specify", "rill-tasks", "rill-validate"]
+        }
+      ]
     }
   ]
 }

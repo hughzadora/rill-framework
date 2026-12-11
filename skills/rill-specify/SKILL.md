@@ -8,6 +8,6 @@ disable-model-invocation: true
 
 Read the existing issue, product documents, code, and decisions. Verify the users, problem, current behavior, and constraints. Record the proposed outcome, scope, observable acceptance, and unsettled material choices in the existing issue. Mark proposals and unknowns explicitly.
 
-Use [Brainstorming](../brainstorming/SKILL.md) for unresolved intent and [Grilling](../grilling/SKILL.md) for consequential requirements. Reuse settled decisions and ask the Owner only for material choices.
+Use [Brainstorming](../brainstorming/SKILL.md) for unresolved intent and [Grilling](../grilling/SKILL.md) for consequential requirements. Reuse settled decisions and ask the Owner only for material choices. After the needed decision or acceptance is recorded, continue to the first incomplete applicable responsibility without asking for a stage selection or a separate “continue”.
 
-When product structure changes, put the blueprint in the owning product Markdown using the [documentation lifecycle](../rill-documentation/SKILL.md). Use Mermaid views that clarify actors, journeys and recovery, domain states, or boundaries. Present the current blueprint for approval. Record the Owner's response, apply corrections, and keep affected work pending until approval or explicit override. Verify the document with the project's checks.
+Only when product structure materially changes, provide a concrete user-facing HTML artifact for actual inspection before committing the affected implementation. Keep other decisions in the issue; do not manufacture a blueprint or diagram.

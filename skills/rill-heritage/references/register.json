@@ -7,7 +7,7 @@
       "category": "idea",
       "relation": "adapted",
       "status": "active",
-      "purpose": "Separately installed execution skills and upstream source for the historical principle coverage.",
+      "purpose": "Separately installed execution skills and upstream source for Rill's engineering philosophy.",
       "source": {
         "url": "https://github.com/cursor/plugins/tree/main/pstack",
         "revision": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
@@ -21,8 +21,8 @@
         "skills/rill/SKILL.md",
         "skills/rill/references/principles.md"
       ],
-      "version_source": "Pinned revision in README.md and skills/rill/references/principles.md",
-      "follow_up": "Review upstream pstack before moving the pin; the coverage table and the README must move with it."
+      "version_source": "Pinned revision in skills/rill/references/principles.md",
+      "follow_up": "Review upstream pstack before moving the pin; update the provenance record with it."
     },
     {
       "id": "superpowers-brainstorming",

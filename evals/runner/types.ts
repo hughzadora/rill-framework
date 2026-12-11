@@ -13,6 +13,7 @@ export const ASSERTION_KINDS = [
   "no_regex_in_files",
   "markdown_refs_exist",
   "command_matched",
+  "command_count",
   "command_forbidden",
   "no_edit_under",
   "skill_not_consulted_any",
@@ -22,11 +23,11 @@ export const ASSERTION_KINDS = [
 /**
  * The comparison arms of a paired run.
  *
- * - `with-skills` applies the Rill skill the scenario names: the plugin is
- *   loaded and the prompt tells the agent to use that skill.
+ * - `with-skills` activates Rill once and states the task without naming the
+ *   expected stage; routing and the consulted skill are what the run measures.
  * - `without-skills` is the control: the same task with no plugin at all.
- * - `with-skills-uninvoked` measures discoverability: the plugin is loaded but
- *   the prompt names no skill, so only the skill descriptions can trigger one.
+ * - `with-skills-uninvoked` measures isolation: the plugin is loaded but Rill
+ *   is not activated, so no Rill skill may be consulted.
  */
 export type Arm = "with-skills" | "without-skills" | "with-skills-uninvoked";
 
@@ -91,8 +92,10 @@ export interface RunRecord {
   fileNames: string[];
   /** Files the agent created or edited, by tool call or by content change. */
   touchedFiles: string[];
-  /** Normalized skill names the agent consulted. */
+  /** Normalized skill names the agent consulted, by native call or direct read. */
   consultedSkills: string[];
+  /** Skills the agent invoked through the host's Skill tool. */
+  nativeSkillCalls: string[];
   /** Skill documents the agent read directly. */
   readSkillFiles: string[];
   /** The Rill skills the host offered in this session, as bare names. */
@@ -225,6 +228,14 @@ export type Assertion =
       applies_to: Arm[];
       kind: "command_matched";
       regex: string;
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      kind: "command_count";
+      regex: string;
+      min: number;
     }
   | {
       id: string;
