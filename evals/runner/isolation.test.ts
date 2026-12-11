@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   assertSandboxPath,
   bashCommands,
@@ -406,10 +406,22 @@ describe("bounded resources", () => {
 
   test("a suite-wide budget rejects an excessive matrix but allows the default", () => {
     expect(() => parseArgs([])).not.toThrow();
-    expect(() => parseArgs(["--repeats", "2"])).not.toThrow();
+    expect(() => parseArgs(["--scenario", "quick-change-typo", "--repeats", "2"])).not.toThrow();
     expect(() => parseArgs(["--repeats", "100", "--max-budget-usd", "5"])).toThrow(
       /total suite budget/,
     );
+  });
+
+  test("the suite-wide budget counts every scenario in the suite file", () => {
+    const scenarios = (
+      JSON.parse(
+        readFileSync(resolve(import.meta.dir, "..", "scenarios.json"), "utf8"),
+      ) as { scenarios: unknown[] }
+    ).scenarios.length;
+    expect(scenarios).toBeGreaterThan(6);
+    expect(() =>
+      parseArgs(["--arm", "with-skills", "--arm", "without-skills", "--arm", "with-skills-uninvoked"]),
+    ).toThrow(/total suite budget/);
   });
 });
 

@@ -13,11 +13,16 @@ function declaresReadme(outputs: ProjectInput["references"]["outputs"]): boolean
   return Array.isArray(outputs) && outputs.length === 1 && outputs[0]?.path === "README.md" && outputs[0]?.template === "readme";
 }
 
-/** The enclosing checkout bounds package-relative references that reach above the build root. */
+/**
+ * The repository root bounds package-relative references that reach above the build root.
+ *
+ * `.git` identifies a checkout; `.github/workflows` identifies the same root in an
+ * exported tree such as `git archive` or a tarball, where no `.git` exists.
+ */
 function repositoryBoundary(repoRoot: string): string {
   let dir = resolve(repoRoot);
   for (;;) {
-    if (existsSync(join(dir, ".git"))) return dir;
+    if (existsSync(join(dir, ".git")) || existsSync(join(dir, ".github", "workflows"))) return dir;
     const parent = dirname(dir);
     if (parent === dir) return resolve(repoRoot);
     dir = parent;
@@ -63,7 +68,7 @@ export function compile(input: ProjectInput, options: CompileOptions): CompileSu
       diagnostics.push({ code: "badge-kind-duplicate", severity: "error", path: `identity.badges[${index}].kind`, message: `badge kind ${badge.kind} may appear only once` });
     }
     badgeKinds.add(badge.kind);
-    if (badge.kind === "workflow") {
+    if (badge.kind === "workflow" && typeof badge.workflow === "string" && badge.workflow.length > 0) {
       validateLocalTarget(join(boundary, ".github", "workflows", badge.workflow), boundary, `identity.badges[${index}].workflow`, diagnostics);
     }
   }

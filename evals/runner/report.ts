@@ -42,6 +42,8 @@ interface RunOutcome {
   arm_violation?: string | null;
   invalid_reason?: string | null;
   consulted_skills: string[];
+  native_skill_calls?: string[];
+  read_skill_files?: string[];
   sandboxed?: boolean;
   assertions: Array<{ id: string; ok: boolean; detail: string }>;
 }
@@ -186,19 +188,22 @@ function errorTable(runs: RunOutcome[]): string {
   return lines.join("\n");
 }
 
-/** Render the skills each arm consulted. */
+/** Render how each arm reached the skills it consulted: a native call or a direct read. */
 function skillTable(runs: RunOutcome[]): string {
-  const groups = new Map<string, Set<string>>();
+  const groups = new Map<string, { native: Set<string>; read: Set<string> }>();
   for (const run of runs) {
     const key = `${run.scenario} | ${run.arm}`;
-    const skills = groups.get(key) ?? new Set<string>();
-    for (const skill of run.consulted_skills) skills.add(skill);
-    groups.set(key, skills);
+    const group = groups.get(key) ?? { native: new Set<string>(), read: new Set<string>() };
+    for (const skill of run.native_skill_calls ?? []) group.native.add(skill);
+    for (const skill of run.read_skill_files ?? []) group.read.add(skill);
+    groups.set(key, group);
   }
-  const lines = ["| Scenario | Arm | Skills consulted |", "| --- | --- | --- |"];
-  for (const [key, skills] of [...groups.entries()].sort()) {
+  const lines = ["| Scenario | Arm | Native calls | Direct reads |", "| --- | --- | --- | --- |"];
+  for (const [key, group] of [...groups.entries()].sort()) {
     const [scenario, arm] = key.split(" | ");
-    lines.push(`| ${scenario} | ${arm} | ${[...skills].sort().join(", ") || "-"} |`);
+    const native = [...group.native].sort().join(", ") || "-";
+    const read = [...group.read].sort().join(", ") || "-";
+    lines.push(`| ${scenario} | ${arm} | ${native} | ${read} |`);
   }
   return lines.join("\n");
 }

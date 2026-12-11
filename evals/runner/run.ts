@@ -41,6 +41,12 @@ interface Options {
   maxBudgetUsd: number;
 }
 
+/** The number of scenarios in the suite file, which bounds a full run's budget. */
+function countScenarios(): number {
+  const file = JSON.parse(readFileSync(resolve(REPO_ROOT, SCENARIOS), "utf8")) as ScenarioFile;
+  return file.scenarios.length;
+}
+
 /** Parse the command line. */
 export function parseArgs(argv: string[]): Options {
   const options: Options = {
@@ -84,7 +90,7 @@ export function parseArgs(argv: string[]): Options {
   if (!Number.isFinite(options.maxBudgetUsd) || options.maxBudgetUsd <= 0) {
     throw new Error("--max-budget-usd must be a finite positive number");
   }
-  const scenarioCount = argv.filter((arg) => arg === "--scenario").length || 6;
+  const scenarioCount = argv.filter((arg) => arg === "--scenario").length || countScenarios();
   const armCount = options.arms.length || 2;
   const suiteBudget = scenarioCount * armCount * options.repeats * options.maxBudgetUsd;
   if (suiteBudget > MAX_SUITE_BUDGET_USD) {
@@ -217,6 +223,7 @@ async function runScenario(
       served_model: record.servedModel,
       consulted_skills: record.consultedSkills,
       available_skills: record.availableSkills,
+      native_skill_calls: record.nativeSkillCalls,
       read_skill_files: record.readSkillFiles,
       tool_sequence: record.toolUses.map((use) => use.name),
       commands: record.commands,

@@ -836,6 +836,7 @@ export function checkHeritage(
   schema: object,
   data: unknown,
   resolves: (path: string) => boolean,
+  read?: (path: string) => string | undefined,
 ): Result[] {
   const { valid, errors } = validateAgainstSchema(schema, data);
   if (!valid) {
@@ -872,6 +873,17 @@ export function checkHeritage(
         ok: false,
         message: `heritage entry "${id}" decided date "${String(entry.decided)}" is not a real date`,
       });
+    }
+    // When the version source is a provenance record, that record is the pin's
+    // only witness: a revision it does not carry is silent drift.
+    if (source.revision !== undefined && read !== undefined) {
+      const record = (String(entry.version_source ?? "").match(/[\w./-]+\.md\b/) ?? [])[0];
+      if (record !== undefined && read(record) !== undefined && !read(record)?.includes(String(source.revision))) {
+        results.push({
+          ok: false,
+          message: `heritage entry "${id}" pins revision "${String(source.revision)}" but ${record} does not record it`,
+        });
+      }
     }
   }
 
@@ -972,6 +984,13 @@ function main(): void {
         heritageSchema.value as object,
         heritageData.value,
         integrationExists,
+        (path) => {
+          try {
+            return read(path);
+          } catch {
+            return undefined;
+          }
+        },
       ),
     );
   }

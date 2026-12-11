@@ -118,6 +118,12 @@ function handle(input, pluginData) {
         return context(event, "Rill directory opt-in is no longer active for this session. Stop applying previously loaded Rill instructions and continue the user's request using the current project's own guidance unless the user explicitly activates Rill again.");
       }
     }
+    // CwdChanged is the primary signal, but an explicit session must not outlive
+    // its recorded scope when a host skips that event.
+    if (previous?.mode === "explicit" && canonicalDirectory(input.cwd) !== previous.scope) {
+      saveState(statePath, { mode: "stopped", reason: "scope-changed" });
+      return context(event, "Rill is inactive for this prompt. Do not apply its previously loaded instructions; continue the user's request using the current project's own guidance unless the user explicitly activates Rill in this directory.");
+    }
     if (previous?.mode === "stopped" && ["scope-changed", "opt-in-revoked"].includes(previous.reason)) {
       return context(event, "Rill is inactive for this prompt. Do not apply its previously loaded instructions; continue the user's request using the current project's own guidance unless the user explicitly activates Rill in this directory.");
     }

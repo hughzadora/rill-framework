@@ -107,6 +107,20 @@ describe("Claude Code Rill session hooks", () => {
     expect(start("resume", { cwd: other })).toEqual({});
   });
 
+  test("an explicit session stops when a prompt arrives outside its scope without a CwdChanged event", () => {
+    expectActive(activate(), "UserPromptExpansion");
+    const reminder = run("UserPromptSubmit", { cwd: other, prompt: "continue" });
+    expect(reminder.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
+    expect(reminder.hookSpecificOutput.additionalContext).toContain("inactive for this prompt");
+    expect(start("resume", { cwd: other })).toEqual({});
+    expect(JSON.parse(readFileSync(stateFile(), "utf8")).reason).toBe("scope-changed");
+  });
+
+  test("a prompt inside the recorded scope keeps an explicit session active", () => {
+    expectActive(activate(), "UserPromptExpansion");
+    expect(run("UserPromptSubmit", { cwd: scope, prompt: "continue" })).toEqual({});
+  });
+
   test("opt-in requires native authorization for the exact resolved directory", () => {
     const alias = join(root, "authorized alias");
     symlinkSync(scope, alias, "dir");

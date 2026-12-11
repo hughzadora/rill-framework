@@ -128,4 +128,32 @@ describe("acceptance fixtures", () => {
     expect(wrong.status).toBe(1);
     expect(wrong.stderr).toContain("wrong-repository");
   });
+
+  test("a package build resolves targets above the package root without a .git directory", () => {
+    const source = join(PACKAGE_ROOT, "fixtures", "library");
+    const root = mkdtempSync(join(tmpdir(), "rill-archive-"));
+    mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+    mkdirSync(join(root, "packages", "rill-compiler"), { recursive: true });
+    writeFileSync(join(root, ".github", "workflows", "release.yml"), "name: release\n");
+    writeFileSync(join(root, "LICENSE"), "fixture license\n");
+    const packageRoot = join(root, "packages", "rill-compiler");
+    writeFileSync(join(packageRoot, "package.json"), readFileSync(join(source, "package.json")));
+    mkdirSync(join(packageRoot, "fixtures", "library"), { recursive: true });
+    writeFileSync(
+      join(packageRoot, "fixtures", "library", "repo-metadata.json"),
+      readFileSync(join(source, "repo-metadata.json")),
+    );
+    const config = join(packageRoot, "rill-compiler.json");
+    const input = JSON.parse(readFileSync(join(source, "rill-compiler.json"), "utf8")) as Record<string, any>;
+    input.sections.license.path = "../../LICENSE";
+    input.references["repo-metadata"] = "fixtures/library/repo-metadata.json";
+    input.identity.badges = [{ kind: "workflow", workflow: "release.yml" }];
+    writeFileSync(config, JSON.stringify(input));
+
+    const run = spawnSync("bun", [CLI, "build", "--config", config, "--root", packageRoot], {
+      cwd: PACKAGE_ROOT, encoding: "utf8",
+    });
+    expect(run.stderr).not.toContain("readme-target-missing");
+    expect(run.status).toBe(0);
+  });
 });

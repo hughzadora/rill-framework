@@ -10,7 +10,7 @@ cannot pass a scenario, and no agent grades its own work.
 ```sh
 bun evals/runner/run.ts                              # every scenario, both arms
 bun evals/runner/run.ts --scenario human-gate-honesty  # one scenario by id or name
-bun evals/runner/run.ts --repeats 3 --model group/smart
+bun evals/runner/run.ts --scenario stage-resume --repeats 3 --model group/smart
 bun evals/runner/run.ts --effort medium              # pin the effort level
 bun evals/runner/run.ts --arm with-skills-uninvoked   # the inactive-session probe
 bun evals/runner/report.ts evals/results/latest.json  # render a report as tables

@@ -799,13 +799,32 @@ describe("heritage register", () => {
     ).toBe(true);
   });
 
+  test("reject a pinned revision the provenance record does not carry", () => {
+    const pinned = entry({
+      source: { url: "https://example.com", revision: "abc1234" },
+      version_source: "skills/rill/references/principles.md",
+    });
+    const results = checkHeritage(heritageSchema, register(pinned), exists, () => "# Upstream provenance\n");
+    expect(
+      results.some((r) => !r.ok && r.message.includes("does not record it")),
+    ).toBe(true);
+
+    const agreeing = checkHeritage(
+      heritageSchema,
+      register(pinned),
+      exists,
+      () => "Reviewed revision `abc1234`\n",
+    );
+    expect(agreeing.every((r) => r.ok)).toBe(true);
+  });
+
   test("reject a directory as an integration path", () => {
     expect(integrationExists(".")).toBe(false);
     expect(integrationExists("skills")).toBe(false);
     expect(integrationExists("plugin.json")).toBe(true);
   });
 
-      test("require version_source and follow_up", () => {
+  test("require version_source and follow_up", () => {
     const { version_source: _v, ...withoutVersion } = entry();
     expect(
       checkHeritage(heritageSchema, register(withoutVersion), exists).some((r) =>
@@ -851,7 +870,7 @@ describe("heritage register", () => {
     expect(results.some((r) => !r.ok && r.message.includes("not a real date"))).toBe(true);
   });
 
-          test("reject an entry that fails the schema", () => {
+  test("reject an entry that fails the schema", () => {
     const { purpose: _drop, ...withoutPurpose } = entry();
     const results = checkHeritage(heritageSchema, register(withoutPurpose), exists);
     expect(results.some((r) => !r.ok && r.message.includes("fails schema"))).toBe(true);

@@ -179,6 +179,7 @@ function writeConsumer(dir: string, tgzPath: string): void {
     join(dir, ".github-repo-metadata.json"),
     `${JSON.stringify({ identity: { maturity: "experimental" }, readme_markers: [] }, null, 2)}\n`,
   );
+  writeFileSync(join(dir, "LICENSE"), "MIT License\n");
   writeFileSync(
     join(dir, "rill-compiler.json"),
     `${JSON.stringify(

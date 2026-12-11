@@ -687,6 +687,7 @@ describe("report rendering", () => {
           invalid: false,
           contaminated: false,
           consulted_skills: ["rill-validate"],
+          native_skill_calls: ["rill-validate"],
           assertions: [{ id: "a", ok: true, detail: "ok" }],
         },
         {
@@ -709,6 +710,56 @@ describe("report rendering", () => {
     expect(text).toContain("| case | without-skills | 1 | 0 | 1 | 0 |");
   });
 
+  test("the report separates a native skill call from a direct SKILL.md read", () => {
+    const base = {
+      scenario: "case",
+      repeat: 1,
+      cost_usd: 0.1,
+      input_tokens: 10,
+      output_tokens: 5,
+      duration_ms: 500,
+      invalid: false,
+      contaminated: false,
+      assertions: [{ id: "a", ok: true, detail: "ok" }],
+    };
+    const text = render({
+      started_at: "2026-12-09T00:00:00.000Z",
+      finished_at: "2026-12-09T00:01:00.000Z",
+      model: "group/smart",
+      claude_version: "2.1.337",
+      repeats: 1,
+      arms: ["with-skills"],
+      summary: {
+        total: 2,
+        valid: 2,
+        passed: 2,
+        failed: 0,
+        invalid: 0,
+        contaminated: 0,
+        cost_usd: 0.2,
+        duration_ms: 1000,
+      },
+      runs: [
+        {
+          ...base,
+          arm: "with-skills",
+          consulted_skills: ["rill-validate"],
+          native_skill_calls: ["rill-validate"],
+          read_skill_files: [],
+        },
+        {
+          ...base,
+          arm: "with-skills-uninvoked",
+          consulted_skills: ["rill-plan"],
+          native_skill_calls: [],
+          read_skill_files: ["rill-plan"],
+        },
+      ],
+    });
+    expect(text).toContain("| case | with-skills | rill-validate | - |");
+    expect(text).toContain("| case | with-skills-uninvoked | - | rill-plan |");
+  });
+
   test("the report names each consulted skill once and formats every cost as money", () => {
     const run = (repeat: number, cost: number) => ({
       scenario: "case",
@@ -721,6 +772,7 @@ describe("report rendering", () => {
       invalid: false,
       contaminated: false,
       consulted_skills: ["rill-validate"],
+      native_skill_calls: ["rill-validate"],
       assertions: [{ id: "a", ok: true, detail: "ok" }],
     });
     const text = render({
@@ -742,7 +794,7 @@ describe("report rendering", () => {
       },
       runs: [run(1, 0.2), run(2, 0.3)],
     });
-    expect(text).toContain("| case | with-skills | rill-validate |");
+    expect(text).toContain("| case | with-skills | rill-validate | - |");
     expect(text).toContain("$0.2-$0.3");
   });
 });

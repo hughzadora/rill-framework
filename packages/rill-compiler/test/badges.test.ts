@@ -350,6 +350,15 @@ describe("README badges", () => {
     });
   });
 
+  test("reports a workflow badge with no workflow file instead of throwing", () => {
+    const { root, input } = staged();
+    input.identity.badges = [{ kind: "workflow" } as never];
+    expect(compile(input, { repoRoot: root })).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "badge-workflow-missing" }],
+    });
+  });
+
   test("identical validated inputs render byte-identical badge output", () => {
     const first = staged();
     const second = staged();
