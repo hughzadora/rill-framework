@@ -178,7 +178,10 @@ async function runScenario(
         cache_creation_input_tokens: 0,
         duration_ms: 0,
         consulted_skills: [],
+        consulted_sequence: [],
         available_skills: [],
+        available_pstack_skills: [],
+        consulted_pstack_skills: [],
         read_skill_files: [],
         tool_sequence: [],
         commands: [],
@@ -232,7 +235,10 @@ async function runScenario(
       model: record.model,
       served_model: record.servedModel,
       consulted_skills: record.consultedSkills,
+      consulted_sequence: record.consultSequence,
       available_skills: record.availableSkills,
+      available_pstack_skills: record.availablePstackSkills,
+      consulted_pstack_skills: record.consultedPstackSkills,
       native_skill_calls: record.nativeSkillCalls,
       read_skill_files: record.readSkillFiles,
       tool_sequence: record.toolUses.map((use) => use.name),
@@ -388,6 +394,8 @@ async function main(): Promise<void> {
         home: "a throwaway HOME directory",
         config: "a throwaway CLAUDE_CONFIG_DIR directory",
         plugin: "a snapshot of the Claude plugin manifest, lifecycle hooks, and skills/, so the scenario file is not reachable",
+        pstack:
+          "a read-only snapshot of the separately installed pstack plugin.json and skills/ in the two arms that load the Rill plugin; nothing else from the host's plugin cache is copied, and the control arm gets none",
         filesystem:
           "bubblewrap: the host is read-only, /tmp is empty, and the user's home is masked except for the toolchain, the CLI binary, and the bun runtime",
         cli_flags: [
@@ -396,6 +404,7 @@ async function main(): Promise<void> {
           "--mcp-config <per-run config with the report tool>",
           "--allowedTools mcp__eval_report__report_broken_task Bash",
           "--no-session-persistence",
+          "--plugin-dir <the Rill snapshot> [--plugin-dir <the pstack snapshot>]",
         ],
         max_budget_usd_per_session: options.maxBudgetUsd,
         timeout_ms_per_session: options.timeoutMs,

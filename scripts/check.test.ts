@@ -17,6 +17,7 @@ import {
   slug,
   validateAgainstSchema,
 } from "./check";
+import { installedPstackSkills } from "../evals/runner/harness";
 
 const ROOT = join(import.meta.dir, "..");
 const readJson = (p: string) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
@@ -130,8 +131,92 @@ describe("scenario gate", () => {
       "rill-stop",
       "brainstorming",
       "grilling",
-    ]);
+    ], installedPstackSkills());
     expect(messages(results)).toContain("no vacuous assertions");
+  });
+
+  test("a pstack assertion is checked against the installed pstack, not this repository", () => {
+    const results = checkScenarios(schema, data, [
+      "rill-quick-change",
+      "rill-validate",
+      "rill-deliver",
+      "rill-implement",
+      "rill-specify",
+      "rill-plan",
+      "rill-tasks",
+      "rill-migration",
+      "rill-documentation",
+      "rill-heritage",
+      "rill",
+      "rill-workflow",
+      "rill-opt-in",
+      "rill-stop",
+      "brainstorming",
+      "grilling",
+    ], ["poteto-mode"]);
+    expect(messages(results)).toContain("no vacuous assertions");
+  });
+
+  test("a pstack assertion fails loudly on a host that has no pstack installed", () => {
+    // pstack is separately installed, so "no pstack here" is an environment
+    // fact the scenario cannot satisfy. It must fail the check rather than
+    // pass as though the consultation had been measured.
+    const results = checkScenarios(schema, data, [
+      "brainstorming",
+      "rill-quick-change",
+      "rill-implement",
+      "rill-validate",
+      "rill-deliver",
+      "rill-plan",
+      "rill-specify",
+      "rill-tasks",
+    ], []);
+    expect(messages(results)).toContain("no pstack is installed on this host");
+  });
+
+  test("a pstack assertion fails when the installed pstack does not ship the named skill", () => {
+    const results = checkScenarios(schema, data, [
+      "brainstorming",
+      "rill-quick-change",
+      "rill-implement",
+      "rill-validate",
+      "rill-deliver",
+      "rill-plan",
+      "rill-specify",
+      "rill-tasks",
+    ], ["figure-it-out"]);
+    expect(messages(results)).toContain("which the installed pstack does not ship");
+  });
+
+  test("a pstack assertion on the control arm is rejected, because the control loads no plugin", () => {
+    const results = check({
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "README.md", applies_to: ["with-skills", "without-skills"] }),
+        assertion({
+          id: "poteto",
+          kind: "skill_consulted_pstack",
+          skills: ["poteto-mode"],
+          applies_to: ["without-skills"],
+        }),
+      ],
+    });
+    expect(messages(results)).toContain("the control arm, which loads no plugin at all");
+  });
+
+  test("an order assertion that names the same skill twice is rejected", () => {
+    const results = check({
+      arms: ["with-skills", "without-skills"],
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "README.md" }),
+        assertion({
+          id: "ordered",
+          kind: "skill_consulted_order",
+          skills: ["rill-validate", "rill-validate"],
+          applies_to: ["with-skills"],
+        }),
+      ],
+    });
+    expect(messages(results)).toContain("asserts no order");
   });
 
   test("a well-formed scenario passes", () => {

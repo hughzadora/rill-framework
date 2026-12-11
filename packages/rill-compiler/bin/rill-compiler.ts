@@ -28,7 +28,8 @@ const packageRoot = resolve(import.meta.dir, "..");
 
 function printDiagnostics(diagnostics: Diagnostic[]): void {
   for (const d of diagnostics) {
-    console.error(`FAIL\t${d.code}\t${d.path ?? "-"}\t${d.message}`);
+    const level = d.severity === "warning" ? "WARN" : "FAIL";
+    console.error(`${level}\t${d.code}\t${d.path ?? "-"}\t${d.message}`);
   }
 }
 
@@ -72,6 +73,8 @@ function main(): number {
     printDiagnostics(result.diagnostics);
     return 1;
   }
+  const diagnostics = "diagnostics" in result ? result.diagnostics : [];
+  printDiagnostics(diagnostics.filter(({ severity }) => severity === "warning"));
   if (command === "build") {
     const writeDiagnostics = writeOutputs(result.outputs, input, options);
     if (writeDiagnostics.length > 0) {

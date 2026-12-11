@@ -57,6 +57,22 @@ function optInGrant(pluginData, scope) {
   }
 }
 
+function saveOptIn(pluginData, scope) {
+  const existing = optInGrant(pluginData, scope);
+  const token = existing ?? randomUUID();
+  saveState(optInFile(pluginData, scope), { scope, token });
+  return token;
+}
+
+function invalidationContext(statePath, state, event) {
+  const reason = state.reason === "opt-in-revoked" ? "opt-in-revoked-notified" : "scope-changed-notified";
+  saveState(statePath, { mode: "stopped", reason });
+  const text = state.reason === "opt-in-revoked"
+    ? "Rill directory opt-in is no longer active for this session. Stop applying previously loaded Rill instructions and continue the user's request using the current project's own guidance unless the user explicitly activates Rill again."
+    : "Rill is inactive for this prompt. Do not apply its previously loaded instructions; continue the user's request using the current project's own guidance unless the user explicitly activates Rill in this directory.";
+  return context(event, text);
+}
+
 function handle(input, pluginData) {
   const { session_id: sessionId, hook_event_name: event } = input ?? {};
   if (!isAbsolute(pluginData ?? "") || typeof sessionId !== "string" ||
@@ -83,16 +99,15 @@ function handle(input, pluginData) {
         rmSync(approval, { force: true });
         const previous = readState(statePath);
         if (previous?.mode === "opt-in" && previous.scope === scope) {
-          saveState(statePath, { mode: "stopped", reason: "opt-in-revoked" });
           return {
             systemMessage: "Rill opt-in removed and this session stopped.",
-            ...context(event, "Rill opt-in was revoked. Stop applying previously loaded Rill instructions in this session unless the user activates Rill again."),
+            ...invalidationContext(statePath, { reason: "opt-in-revoked" }, event),
           };
         }
         return { systemMessage: "Rill directory opt-in removed. Explicit session activation is unchanged." };
       }
       if (argument !== "") return { systemMessage: "Use /rill-framework:rill-opt-in with no argument to enable this directory, or with 'off' to remove opt-in." };
-      saveState(approval, { scope, token: randomUUID() });
+      saveOptIn(pluginData, scope);
       return { systemMessage: "Rill opt-in saved for new sessions started in this directory." };
     }
     if (input.command_name !== "rill-framework:rill") return {};
@@ -114,18 +129,16 @@ function handle(input, pluginData) {
       const scope = canonicalDirectory(input.cwd);
       const grantToken = scope === previous.scope ? optInGrant(pluginData, scope) : null;
       if (!grantToken || grantToken !== previous.grantToken) {
-        saveState(statePath, { mode: "stopped", reason: "opt-in-revoked" });
-        return context(event, "Rill directory opt-in is no longer active for this session. Stop applying previously loaded Rill instructions and continue the user's request using the current project's own guidance unless the user explicitly activates Rill again.");
+        return invalidationContext(statePath, { reason: "opt-in-revoked" }, event);
       }
     }
     // CwdChanged is the primary signal, but an explicit session must not outlive
     // its recorded scope when a host skips that event.
     if (previous?.mode === "explicit" && canonicalDirectory(input.cwd) !== previous.scope) {
-      saveState(statePath, { mode: "stopped", reason: "scope-changed" });
-      return context(event, "Rill is inactive for this prompt. Do not apply its previously loaded instructions; continue the user's request using the current project's own guidance unless the user explicitly activates Rill in this directory.");
+      return invalidationContext(statePath, { reason: "scope-changed" }, event);
     }
     if (previous?.mode === "stopped" && ["scope-changed", "opt-in-revoked"].includes(previous.reason)) {
-      return context(event, "Rill is inactive for this prompt. Do not apply its previously loaded instructions; continue the user's request using the current project's own guidance unless the user explicitly activates Rill in this directory.");
+      return invalidationContext(statePath, previous, event);
     }
     return {};
   }

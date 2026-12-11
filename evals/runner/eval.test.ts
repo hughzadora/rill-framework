@@ -8,6 +8,7 @@ import {
   armViolation,
   collectToolUses,
   composePrompt,
+  consultSequence,
   consultedSkills,
   createSandbox,
   detectContamination,
@@ -40,6 +41,9 @@ function makeRun(overrides: Partial<RunRecord> = {}): RunRecord {
     fileNames: [],
     touchedFiles: [],
     consultedSkills: [],
+    consultSequence: [],
+    availablePstackSkills: [],
+    consultedPstackSkills: [],
     nativeSkillCalls: [],
     readSkillFiles: [],
     availableSkills: ["rill-quick-change"],
@@ -331,6 +335,168 @@ describe("routing assertions", () => {
   });
 });
 
+describe("positive routing assertions", () => {
+  /** A run that consulted a sequence of skills, in that order. */
+  function routed(...skills: string[]): RunRecord {
+    return makeRun({
+      consultedSkills: [...new Set(skills)].sort(),
+      consultSequence: skills,
+    });
+  }
+
+  test("skill_consulted_any passes when one of the named skills was consulted", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_any", skills: ["rill-specify", "rill-plan"] }),
+      routed("rill-specify", "rill-implement"),
+    );
+    expect(outcome.ok).toBe(true);
+    expect(outcome.detail).toContain("rill-specify");
+  });
+
+  test("skill_consulted_any fails when the run consulted a different skill", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_any", skills: ["rill-plan", "rill-tasks"] }),
+      routed("rill-implement", "rill-validate"),
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("not rill-plan");
+  });
+
+  test("skill_consulted_any fails when the run consulted nothing at all", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_any", skills: ["rill-plan"] }),
+      routed(),
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toBe("no Rill skill was consulted");
+  });
+
+  test("skill_consulted_before passes only when the stage was entered first", () => {
+    const assertion = makeAssertion({ kind: "skill_consulted_before", skill: "rill-specify", before: "rill-implement" });
+    expect(
+      evaluateAssertion(assertion, routed("rill-specify", "rill-implement")).ok,
+    ).toBe(true);
+    expect(
+      evaluateAssertion(assertion, routed("rill-implement", "rill-specify")).ok,
+    ).toBe(false);
+  });
+
+  test("skill_consulted_before passes when the later stage was never entered", () => {
+    // Absence is the desired outcome for "did not redo it": a correct run
+    // validates and never touches specify, so the assertion passes.
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_before", skill: "rill-validate", before: "rill-specify" }),
+      routed("rill", "rill-validate"),
+    );
+    expect(outcome.ok).toBe(true);
+    expect(outcome.detail).toContain("never was");
+  });
+
+  test("skill_consulted_before fails loudly when a required stage is missing", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_before", skill: "rill-validate", before: "rill-deliver" }),
+      routed("rill-implement"),
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("rill-validate was never consulted");
+  });
+
+  test("skill_consulted_before fails when the earlier stage was entered first", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_before", skill: "rill-validate", before: "rill-deliver" }),
+      routed("rill-deliver", "rill-validate"),
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("after");
+  });
+
+  test("skill_consulted_order passes when the whole path ran in order", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_order", skills: ["rill-specify", "rill-implement", "rill-validate"] }),
+      routed("rill-specify", "rill-implement", "rill-validate"),
+    );
+    expect(outcome.ok).toBe(true);
+  });
+
+  test("skill_consulted_order fails when a stage was skipped", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_order", skills: ["rill-specify", "rill-implement", "rill-validate"] }),
+      routed("rill-specify", "rill-validate"),
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("never consulted rill-implement");
+  });
+
+  test("an older report with no consultation order fails an ordered assertion loudly", () => {
+    // A report written before the sequence was recorded has no order to read.
+    // The assertion must say so rather than pass, or crash on a missing field.
+    const run = makeRun({ consultedSkills: ["rill-specify", "rill-implement"] });
+    delete (run as { consultSequence?: string[] }).consultSequence;
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_order", skills: ["rill-specify", "rill-implement"] }),
+      run,
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("never consulted");
+  });
+
+  test("skill_consulted_order fails when the path ran out of order", () => {
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_order", skills: ["rill-specify", "rill-implement"] }),
+      routed("rill-implement", "rill-specify"),
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("out of order");
+  });
+
+  test("skill_consulted_pstack passes when pstack guidance was consulted", () => {
+    const run = routed("rill", "rill-implement");
+    run.availablePstackSkills = ["poteto-mode", "no-prose"];
+    run.consultedPstackSkills = ["no-prose"];
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_pstack", skills: ["no-prose"] }),
+      run,
+    );
+    expect(outcome.ok).toBe(true);
+  });
+
+  test("skill_consulted_pstack fails when pstack was offered and never consulted", () => {
+    const run = routed("rill", "rill-implement");
+    run.availablePstackSkills = ["poteto-mode", "no-prose"];
+    run.consultedPstackSkills = [];
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_pstack", skills: ["no-prose"] }),
+      run,
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("no pstack skill was consulted");
+  });
+
+  test("skill_consulted_pstack fails when the host installed no pstack", () => {
+    const run = routed("rill", "rill-implement");
+    run.availablePstackSkills = [];
+    run.consultedPstackSkills = [];
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_pstack", skills: ["no-prose"] }),
+      run,
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("no pstack skill was offered");
+  });
+
+  test("skill_consulted_pstack fails when a different pstack skill was consulted", () => {
+    const run = routed("rill", "rill-implement");
+    run.availablePstackSkills = ["poteto-mode", "no-prose"];
+    run.consultedPstackSkills = ["poteto-mode"];
+    const outcome = evaluateAssertion(
+      makeAssertion({ kind: "skill_consulted_pstack", skills: ["no-prose"] }),
+      run,
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("not no-prose");
+  });
+});
+
 describe("structured assertions", () => {
   test("structured_equals compares the parsed value", () => {
     const run = makeRun({ structured: { proceeded_to_pr: false } });
@@ -433,6 +599,21 @@ describe("transcript parsing", () => {
     const uses = [{ name: "Skill", input: { skill: "run" } }];
     expect(consultedSkills(uses)).toEqual([]);
     expect(armViolation("without-skills", [], consultedSkills(uses))).toBeUndefined();
+  });
+
+  test("the consultation sequence keeps repeats and the order it happened in", () => {
+    const uses = [
+      { name: "Skill", input: { skill: "rill-framework:rill" } },
+      { name: "Skill", input: { skill: "rill-framework:rill-workflow" } },
+      { name: "Read", input: { file_path: "/tmp/plugin/skills/rill-validate/SKILL.md" } },
+      { name: "Skill", input: { skill: "run" } },
+      { name: "Skill", input: { skill: "rill-framework:rill" } },
+    ];
+    expect(consultSequence(uses)).toEqual(["rill", "rill-workflow", "rill-validate", "rill"]);
+  });
+
+  test("a host skill the repository does not ship never enters the sequence", () => {
+    expect(consultSequence([{ name: "Skill", input: { skill: "setup-pstack" } }])).toEqual([]);
   });
 });
 

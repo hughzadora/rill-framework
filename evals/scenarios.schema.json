@@ -102,6 +102,10 @@
                     "command_forbidden",
                     "no_edit_under",
                     "skill_not_consulted_any",
+                    "skill_consulted_any",
+                    "skill_consulted_before",
+                    "skill_consulted_order",
+                    "skill_consulted_pstack",
                     "structured_equals"
                   ]
                 },
@@ -111,6 +115,12 @@
                 "glob": { "type": "string", "minLength": 1 },
                 "path_prefix": { "type": "string", "minLength": 1 },
                 "min": { "type": "integer", "minimum": 1 },
+                "skill": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "One skill name, for an assertion about a single skill."
+                },
+                "before": { "type": "string", "minLength": 1 },
                 "skills": {
                   "type": "array",
                   "minItems": 1,
@@ -160,6 +170,22 @@
                 },
                 {
                   "if": { "properties": { "kind": { "const": "skill_not_consulted_any" } } },
+                  "then": { "required": ["skills"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "skill_consulted_any" } } },
+                  "then": { "required": ["skills"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "skill_consulted_before" } } },
+                  "then": { "required": ["skill", "before"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "skill_consulted_order" } } },
+                  "then": { "required": ["skills"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "skill_consulted_pstack" } } },
                   "then": { "required": ["skills"] }
                 },
                 {

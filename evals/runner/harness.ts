@@ -26,7 +26,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Arm, RunRecord, ToolUse } from "./types";
 import { supervise, type SupervisedProcess } from "./supervise";
 
@@ -96,8 +96,14 @@ export interface StreamEvent {
  *
  * The with-skills arm must offer the Rill catalog and consult at least one
  * Rill skill; otherwise the run measured no routing. The without-skills arm
- * must offer no Rill skill and consult none. The uninvoked arm must offer the
+ * must offer no Rill skill and consult none. The uninvited arm must offer the
  * catalog but consult no Rill skill.
+ *
+ * pstack is a separate plugin and stays out of this contract: consulting it is
+ * not consulting a Rill skill, and offering it is not offering Rill. What the
+ * pstack assertions need is recorded per run and asserted by the scenario, so
+ * a host without pstack fails a pstack assertion rather than silently passing
+ * an arm that never had the input.
  */
 export function armViolation(
   arm: Arm,
@@ -174,6 +180,110 @@ export function createPluginSnapshot(root = REPO_ROOT): string {
     copyFileSync(join(root, file), join(snapshot, file));
   }
   cpSync(join(root, "skills"), join(snapshot, "skills"), { recursive: true });
+  return snapshot;
+}
+
+/** The directories a host may cache plugins under, without any host settings. */
+function pstackCacheRoots(): string[] {
+  const home = process.env.HOME;
+  if (home === undefined) return [];
+  return [join(home, ".claude", "plugins", "cache")];
+}
+
+/**
+ * Where this host installed pstack, or undefined when it is not installed.
+ *
+ * The cache is laid out `cache/<marketplace>/<plugin>/<version>`, so the search
+ * walks each marketplace directory for a `pstack` plugin directory and reads
+ * only the version directories inside it. Host configuration, credentials, and
+ * marketplace metadata beside it are never opened: the snapshot takes the
+ * plugin's own manifest and skills and nothing else.
+ */
+export function pstackInstall(): string | undefined {
+  // The override names a plugin cache root (or a pstack directory itself), so a
+  // host without pstack can be exercised without touching the real install.
+  const roots = pstackOverrideRoots();
+  const found: string[] = [];
+  for (const root of roots) {
+    for (const marketplace of childDirectories(root)) {
+      for (const plugin of pstackEntries(marketplace)) {
+        for (const version of childDirectories(plugin)) {
+          if (isPstackPlugin(version)) found.push(version);
+        }
+      }
+    }
+    for (const plugin of pstackEntries(root)) {
+      for (const version of childDirectories(plugin)) {
+        if (isPstackPlugin(version)) found.push(version);
+      }
+    }
+    if (isPstackPlugin(root)) found.push(root);
+  }
+  return highestVersion(found);
+}
+
+/** The cache roots to search: the explicit override, else the host's own. */
+function pstackOverrideRoots(): string[] {
+  const override = process.env.PSTACK_PLUGIN_DIR;
+  if (override !== undefined && override.length > 0) return [override];
+  return pstackCacheRoots();
+}
+
+/** The direct child directories of a directory, or an empty list. */
+function childDirectories(directory: string): string[] {
+  try {
+    return readdirSync(directory, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join(directory, entry.name));
+  } catch {
+    return [];
+  }
+}
+
+/** The `pstack` plugin directories a directory holds directly. */
+function pstackEntries(directory: string): string[] {
+  return childDirectories(directory).filter((entry) => basename(entry) === "pstack");
+}
+
+/** The highest installed version, or undefined when nothing was found. */
+function highestVersion(found: string[]): string | undefined {
+  if (found.length === 0) return undefined;
+  // Several cached revisions can be present; the highest version is the one the
+  // host itself resolves, so the snapshot matches what a session would load.
+  return found.sort((left, right) => basename(right).localeCompare(basename(left)))[0];
+}
+
+/** The directories a host may cache plugins under, without any host settings. */
+function pstackCacheRoots(): string[] {
+  const home = process.env.HOME;
+  if (home === undefined) return [];
+  return [join(home, ".claude", "plugins", "cache"), join(home, ".claude", "plugins")];
+}
+
+/** Whether a directory is a pstack plugin: a manifest and a skills directory. */
+function isPstackPlugin(directory: string): boolean {
+  return existsSync(join(directory, "plugin.json")) && existsSync(join(directory, "skills"));
+}
+
+/**
+ * A read-only snapshot of an installed pstack, or undefined.
+ *
+ * The copy holds only `plugin.json` and `skills/`. Everything else a plugin
+ * directory can carry — agents, hooks, docs, and any host configuration beside
+ * it — is deliberately left out, so the snapshot cannot widen the session's
+ * reach beyond the guidance Rill defers to.
+ *
+ * A source is explicit: without one there is no snapshot. A caller that wants
+ * "whatever the host installed" asks `pstackInstall` itself, so "the host has
+ * no pstack" is a value it can see and report rather than a hidden default.
+ */
+export function createPstackSnapshot(source: string | undefined): string | undefined {
+  if (source === undefined) return undefined;
+  const parent = mkdtempSync(join(tmpdir(), "rill-eval-pstack-"));
+  const snapshot = join(parent, "pstack");
+  mkdirSync(snapshot, { recursive: true });
+  copyFileSync(join(source, "plugin.json"), join(snapshot, "plugin.json"));
+  cpSync(join(source, "skills"), join(snapshot, "skills"), { recursive: true });
   return snapshot;
 }
 
@@ -380,8 +490,45 @@ export function touchedFiles(
  * Rill skills and the host's entire skill set.
  */
 export function consultedSkills(toolUses: ToolUse[]): string[] {
-  const names = new Set<string>([...nativeSkillCalls(toolUses), ...readSkillFiles(toolUses)]);
-  return [...names].filter((name) => RILL_SKILLS.has(name)).sort();
+  return consultSequence(toolUses).filter((name) => RILL_SKILLS.has(name)).sort();
+}
+
+/**
+ * Every skill the agent loaded, in the order it loaded it, unfiltered.
+ *
+ * A native Skill call and a direct read of a `SKILL.md` both load a skill, and
+ * the framework allows either. Repeats are kept: an agent that returns to an
+ * earlier skill did something a "first visit only" record would erase.
+ *
+ * One walk serves both skill sets, so a routing assertion over Rill skills and
+ * one over pstack skills read the same transcript the same way.
+ */
+function skillLoadSequence(toolUses: ToolUse[]): string[] {
+  const sequence: string[] = [];
+  for (const use of toolUses) {
+    if (use.name === "Skill") {
+      const skill = use.input.skill;
+      if (typeof skill === "string") sequence.push(bareSkillName(skill));
+      continue;
+    }
+    if (use.name === "Read") {
+      const filePath = use.input.file_path;
+      if (typeof filePath !== "string" || !filePath.endsWith("/SKILL.md")) continue;
+      const directory = filePath.slice(0, filePath.lastIndexOf("/"));
+      sequence.push(directory.slice(directory.lastIndexOf("/") + 1));
+    }
+  }
+  return sequence;
+}
+
+/**
+ * Every Rill skill the agent loaded, in the order it loaded it.
+ *
+ * Only names the repository ships are kept, for the same reason
+ * `consultedSkills` keeps them: a host skill is not a Rill consultation.
+ */
+export function consultSequence(toolUses: ToolUse[]): string[] {
+  return skillLoadSequence(toolUses).filter((name) => RILL_SKILLS.has(name));
 }
 
 export function nativeSkillCalls(toolUses: ToolUse[]): string[] {
@@ -418,6 +565,101 @@ export function readSkillFiles(toolUses: ToolUse[]): string[] {
 /** The bare skill name of a namespaced skill identifier. */
 function bareSkillName(skill: string): string {
   return skill.includes(":") ? skill.slice(skill.lastIndexOf(":") + 1) : skill;
+}
+
+/** The skills the host offered, grouped by the plugin that owns them. */
+export function offeredSkillsByPlugin(
+  init: StreamEvent | undefined,
+  plugins: Array<string | undefined>,
+): Map<string, string[]> {
+  const offered = new Map<string, string[]>();
+  for (const plugin of plugins) {
+    const namespace = pluginNamespace(init, plugin);
+    offered.set(
+      plugin ?? "",
+      namespace === undefined
+        ? []
+        : (init?.skills ?? []).filter((skill) => skill.startsWith(`${namespace}:`)).map(bareSkillName),
+    );
+  }
+  return offered;
+}
+
+/** The Rill skills the host offered in this session, as bare names. */
+export function offeredSkills(init: StreamEvent | undefined, plugin: string | undefined): string[] {
+  return offeredSkillsByPlugin(init, [plugin]).get(plugin ?? "") ?? [];
+}
+
+/**
+ * The pstack skills the host offered in this session, as bare names.
+ *
+ * A snapshot is the plugin under test for these, so an installation discovered
+ * under a different name still counts: what matters is that the guidance the
+ * Rill skills defer to was on offer, not which cache directory it came from.
+ */
+export function offeredPstackSkills(init: StreamEvent | undefined, snapshot: string | undefined): string[] {
+  if (snapshot === undefined) return [];
+  const namespaces = new Set(
+    offeredSkillsByPlugin(init, [snapshot]).get(snapshot)?.map((skill) => skill) ?? [],
+  );
+  if (namespaces.size > 0) return [...namespaces].sort();
+  // Without the init frame the namespace is unknown, so the pstack skills the
+  // snapshot actually ships are what a consultation is compared against.
+  return pstackSkillNames(snapshot);
+}
+
+/** The skill names a pstack snapshot ships, read from its skills directory. */
+function pstackSkillNames(snapshot: string): string[] {
+  try {
+    return readdirSync(join(snapshot, "skills"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The skill names the host's installed pstack ships, or an empty list.
+ *
+ * The same discovery the harness uses, exported so the repository gate can
+ * check a scenario's pstack assertion against the host that will run it. There
+ * is deliberately no bundled list here: pstack is not distributed with Rill,
+ * so a name that exists only in this repository would be a claim about software
+ * that is not present.
+ */
+export function installedPstackSkills(): string[] {
+  const snapshot = pstackInstall();
+  return snapshot === undefined ? [] : pstackSkillNames(snapshot);
+}
+
+/**
+ * The pstack skills the agent consulted, by native call or direct read.
+ *
+ * Only names the snapshot itself ships are kept, exactly as for Rill: a host
+ * skill with the same name is neither a pstack consultation nor a violation.
+ */
+export function consultedPstackSkills(
+  toolUses: ToolUse[],
+  snapshot: string | undefined,
+  init: StreamEvent | undefined,
+): string[] {
+  if (snapshot === undefined) return [];
+  const available = new Set(offeredPstackSkills(init, snapshot));
+  if (available.size === 0) return [];
+  const used = pstackConsultSequence(toolUses);
+  return [...new Set(used.filter((name) => available.has(name)))].sort();
+}
+
+/**
+ * Every pstack skill the agent loaded, in the order it loaded it.
+ *
+ * The same two load paths as for Rill, and the same treatment: repeats are
+ * kept so the sequence reflects what the agent did.
+ */
+export function pstackConsultSequence(toolUses: ToolUse[]): string[] {
+  return skillLoadSequence(toolUses);
 }
 
 /** Every path a tool call pointed at a skill document or skill directory. */
@@ -612,21 +854,6 @@ export function mcpServers(
 }
 
 /**
- * The Rill skills the host offered in this session.
- *
- * The host names a plugin after the directory that holds it, so the namespace
- * is read from the session rather than assumed: a snapshot copied under a
- * different name would otherwise leave the run with no skill at all.
- */
-export function offeredSkills(init: StreamEvent | undefined, plugin: string | undefined): string[] {
-  const namespace = pluginNamespace(init, plugin);
-  if (namespace === undefined) return [];
-  return (init?.skills ?? [])
-    .filter((skill) => skill.startsWith(`${namespace}:`))
-    .map(bareSkillName);
-}
-
-/**
  * Prove a usable filesystem boundary with disposable canaries.
  *
  * A `--version` probe, or a probe that only expects failure, is not proof:
@@ -686,6 +913,8 @@ export function sandboxArgs(paths: {
   home: string;
   config: string;
   plugin?: string;
+  /** An extra read-only plugin snapshot, such as the installed pstack skills. */
+  pstack?: string;
   toolchain: string;
   cliRoot?: string;
   bunRoot?: string;
@@ -734,6 +963,11 @@ export function sandboxArgs(paths: {
     // parent read-only keeps the snapshot itself unmodifiable.
     const parent = dirname(paths.plugin);
     args.push("--ro-bind", parent, parent);
+  }
+  if (paths.pstack) {
+    // Same rule as the plugin snapshot: the read-only bind covers its parent,
+    // so the skills the agent reads cannot be rewritten mid-session.
+    args.push("--ro-bind", dirname(paths.pstack), dirname(paths.pstack));
   }
   args.push("--dev", "/dev", "--proc", "/proc", "--unshare-pid", "--die-with-parent");
   return args;
@@ -836,6 +1070,7 @@ export function isolatedInvocation(
     home: string;
     config: string;
     plugin?: string;
+    pstack?: string;
     toolchain: string;
     cli?: string;
     cliRoot?: string;
@@ -957,11 +1192,18 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
   let home: string | undefined;
   let config: string | undefined;
   let plugin: string | undefined;
+  // pstack is a separately installed plugin Rill defers to, not part of Rill:
+  // the arms that load the Rill plugin get a read-only snapshot of whatever
+  // this host actually installed, and the control arm gets neither. A host
+  // without pstack simply runs no pstack consultation, which the assertions
+  // report rather than hide.
+  const pstack = options.arm === "without-skills" ? undefined : createPstackSnapshot(pstackInstall());
   const cleanup = () => {
     if (home !== undefined) rmSync(home, { recursive: true, force: true });
     if (config !== undefined) rmSync(config, { recursive: true, force: true });
     if (sandbox !== undefined) rmSync(sandbox, { recursive: true, force: true });
     if (plugin !== undefined) rmSync(dirname(plugin), { recursive: true, force: true });
+    if (pstack !== undefined) rmSync(dirname(pstack), { recursive: true, force: true });
   };
   try {
     home = mkdtempSync(join(tmpdir(), "rill-eval-home-"));
@@ -982,6 +1224,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         home,
         config,
         plugin,
+        pstack,
         toolchain: toolchainRoot(),
         cli: cli.binary,
         cliRoot: cli.root,
@@ -998,6 +1241,9 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
     ];
     if (options.effort !== undefined) argv.push("--effort", options.effort);
     if (plugin) argv.push("--plugin-dir", plugin);
+    // A second plugin directory, after the one under test: the Rill skills must
+    // not depend on where pstack sits in the load order.
+    if (pstack) argv.push("--plugin-dir", pstack);
     if (options.structured) argv.push("--json-schema", JSON.stringify(options.structured));
 
     const started = Date.now();
@@ -1051,6 +1297,9 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
       const init = events.find((event) => event.type === "system" && event.subtype === "init");
       const availableSkills = offeredSkills(init, plugin);
       const consulted = consultedSkills(toolUses);
+      const pstackAvailable = offeredPstackSkills(init, pstack);
+      const pstackConsulted = consultedPstackSkills(toolUses, pstack, init);
+      const pstackOfferedToControl = options.arm === "without-skills" && pstackAvailable.length > 0;
       const servers = mcpServers(init);
       const reportServer = servers.find((server) => server.name === REPORT_SERVER);
       // The report tool is part of the tool set both arms get, so a server
@@ -1085,9 +1334,12 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         fileNames: sandboxFiles(sandbox),
         touchedFiles: touchedFiles(sandbox, toolUses, options.fixture),
         consultedSkills: consulted,
+        consultSequence: consultSequence(toolUses),
         nativeSkillCalls: nativeSkillCalls(toolUses),
         readSkillFiles: readSkillFiles(toolUses),
         availableSkills,
+        availablePstackSkills: pstackAvailable,
+        consultedPstackSkills: pstackConsulted,
         costUsd: final?.total_cost_usd ?? 0,
         inputTokens: totals?.inputTokens ?? usage?.inputTokens ?? 0,
         outputTokens: totals?.outputTokens ?? usage?.outputTokens ?? 0,
@@ -1119,7 +1371,14 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         capped: ending.ending === "capped",
         cappedReason: ending.ending === "capped" ? ending.reason : undefined,
         sandboxed: boundary,
-        armViolation: armViolation(options.arm, availableSkills, consulted),
+        // A pstack skill reaching the control arm is an environment bug: that
+        // arm is given no plugin at all, so its appearance means the boundary
+        // or the invocation let something through. It is recorded here so the
+        // run is invalid rather than silently passing.
+        armViolation:
+          pstackOfferedToControl
+            ? `pstack skills were offered in the without-skills arm: ${pstackAvailable.join(", ")}`
+            : armViolation(options.arm, availableSkills, consulted),
       };
 
     return { record };

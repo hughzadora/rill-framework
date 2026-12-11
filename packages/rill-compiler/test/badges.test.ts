@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { check, compile, readInput, writeOutputs } from "../src/index";
@@ -130,25 +131,31 @@ describe("README badges", () => {
     expect(row).toContain("Release workflow status for acme/widgets");
   });
 
-  test("keeps an authored workflow alt the schema allows instead of dropping it", () => {
+  test("keeps schema-v2 legacy workflow alt valid but renders a truthful replacement with a warning", () => {
+    const legacyAlt = "Release workflow (manual dispatch available) status for acme/widgets";
     const { root, input } = staged({
       identity: {
         name: "Widgets",
         tagline: "Build web widgets faster.",
         description: "A Web widget kit.",
         repository: "acme/widgets",
-        badges: [
-          {
-            kind: "workflow",
-            workflow: "release.yml",
-            alt: "Release workflow (manual dispatch available) status",
-          },
-        ],
+        badges: [{ kind: "workflow", workflow: "release.yml", alt: legacyAlt }],
       },
     });
-    const row = badgeRow(render(root, input));
-    expect(row).toContain("Release workflow (manual dispatch available) status");
-    expect(row).not.toContain("Release workflow status for acme/widgets");
+    expect(readInput(join(root, "input.json"), PACKAGE_ROOT).valid).toBe(true);
+    const result = compile(input, { repoRoot: root });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const row = badgeRow(result.outputs[0].content);
+    expect(row).toContain('alt="Release workflow status for acme/widgets"');
+    expect(row).not.toContain("manual dispatch");
+    const cli = spawnSync("bun", [
+      join(PACKAGE_ROOT, "bin", "rill-compiler.ts"),
+      "build", "--config", join(root, "input.json"), "--root", root,
+    ], { cwd: PACKAGE_ROOT, encoding: "utf8" });
+    expect(cli.status).toBe(0);
+    expect(cli.stderr).toContain("WARN\tbadge-workflow-alt-outdated");
+    expect(readFileSync(join(root, "README.md"), "utf8")).not.toContain("manual dispatch");
   });
 
   test("renders a GitHub Release badge for the canonical version without implying npm publication", () => {

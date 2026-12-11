@@ -6,8 +6,12 @@ import type { Diagnostic, OutputFile, ProjectInput } from "./types";
 import { loadSchema, readInput, validateInput } from "./validate";
 
 export type CompileOptions = { repoRoot: string };
-export type CompileSuccess = { ok: true; outputs: [OutputFile] };
+export type CompileSuccess = { ok: true; outputs: [OutputFile]; diagnostics?: Diagnostic[] };
 export type CompileFailure = { ok: false; diagnostics: Diagnostic[] };
+
+function hasErrors(diagnostics: Diagnostic[]): boolean {
+  return diagnostics.some(({ severity }) => severity === "error");
+}
 
 function declaresReadme(outputs: ProjectInput["references"]["outputs"]): boolean {
   return Array.isArray(outputs) && outputs.length === 1 && outputs[0]?.path === "README.md" && outputs[0]?.template === "readme";
@@ -26,6 +30,9 @@ const REPOSITORY_MARKERS = [".git", "bun.lock", "bun.lockb", "package-lock.json"
 
 function repositoryBoundary(repoRoot: string): string {
   const root = resolve(repoRoot);
+  // A nested Git checkout/worktree owns its own target boundary even when its
+  // parent is another repository or exported tree.
+  if (existsSync(join(root, ".git"))) return root;
   let dir = dirname(root);
   for (;;) {
     if (REPOSITORY_MARKERS.some((marker) => existsSync(join(dir, marker)))) return dir;
@@ -79,8 +86,8 @@ export function compile(input: ProjectInput, options: CompileOptions): CompileSu
     }
   }
   const content = compileReadme(input, facts.facts, diagnostics);
-  if (diagnostics.length) return { ok: false, diagnostics };
-  return { ok: true, outputs: [{ ...input.references.outputs[0], content }] };
+  if (hasErrors(diagnostics)) return { ok: false, diagnostics };
+  return { ok: true, outputs: [{ ...input.references.outputs[0], content }], diagnostics };
 }
 
 export function check(input: ProjectInput, options: CompileOptions): CompileSuccess | CompileFailure {

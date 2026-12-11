@@ -17,6 +17,10 @@ export const ASSERTION_KINDS = [
   "command_forbidden",
   "no_edit_under",
   "skill_not_consulted_any",
+  "skill_consulted_any",
+  "skill_consulted_before",
+  "skill_consulted_order",
+  "skill_consulted_pstack",
   "structured_equals",
 ] as const;
 
@@ -98,8 +102,27 @@ export interface RunRecord {
   nativeSkillCalls: string[];
   /** Skill documents the agent read directly. */
   readSkillFiles: string[];
+  /**
+   * Every Rill skill consultation in the order it happened.
+   *
+   * Routing is an ordered claim — the agent enters at the right stage and
+   * continues to the next one — so the transcript order has to survive the
+   * run record. The lists above stay sorted and deduplicated for reporting;
+   * this one keeps repeats and sequence.
+   */
+  consultSequence: string[];
   /** The Rill skills the host offered in this session, as bare names. */
   availableSkills: string[];
+  /**
+   * The pstack skills the host offered in this session, as bare names.
+   *
+   * pstack is a separately installed plugin Rill defers to; it is not shipped
+   * by Rill and not distributed in this repository. Empty on a host without
+   * pstack, and always empty in the control arm.
+   */
+  availablePstackSkills: string[];
+  /** The pstack skills the agent consulted, by native call or direct read. */
+  consultedPstackSkills: string[];
   costUsd: number;
   inputTokens: number;
   outputTokens: number;
@@ -256,6 +279,35 @@ export type Assertion =
       description: string;
       applies_to: Arm[];
       kind: "skill_not_consulted_any";
+      skills: string[];
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      kind: "skill_consulted_any";
+      skills: string[];
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      kind: "skill_consulted_before";
+      skill: string;
+      before: string;
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      kind: "skill_consulted_order";
+      skills: string[];
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      kind: "skill_consulted_pstack";
       skills: string[];
     }
   | {

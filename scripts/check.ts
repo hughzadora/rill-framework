@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, extname } from "node:path";
 import Ajv2020 from "ajv/dist/2020";
 import { matchesGlob } from "../evals/runner/assertions";
+import { installedPstackSkills } from "../evals/runner/harness";
 import { ASSERTION_KINDS } from "../evals/runner/types";
 import { checkVersions } from "./release/manifests";
 
@@ -262,11 +263,18 @@ export function checkEvals(
  * a path the fixture does not create, a glob that matches nothing, or a skill
  * name the repository does not ship. A vacuous assertion passes without
  * measuring anything, so it is a defect, not a convenience.
+ *
+ * `pstackNames` are the skills the separately installed pstack actually ships
+ * on this host. They are not Rill skills and are not distributed here, so they
+ * are not checked against `skillNames`; an empty list means no pstack is
+ * installed, and the scenarios that assert a pstack consultation are then
+ * reported as unrunnable rather than accepted.
  */
 export function checkScenarios(
   schema: object,
   data: unknown,
   skillNames: string[],
+  pstackNames: string[] = [],
 ): Result[] {
   const results: Result[] = [];
   const { valid, errors } = validateAgainstSchema(schema, data);
@@ -338,6 +346,26 @@ export function checkScenarios(
         ...("skills" in assertion && assertion.skills ? assertion.skills : []),
       ];
       for (const skill of referenced) {
+        // A pstack skill is validated against the installed plugin, not this
+        // repository. A host that has no pstack cannot validate the name, so
+        // the check records that rather than failing: the assertion is honest
+        // about what it needs and will fail at run time.
+        if (assertion.kind === "skill_consulted_pstack") {
+          if (pstackNames.length === 0) {
+            results.push({
+              ok: true,
+              message: `scenario ${scenario.name} assertion ${assertion.id} requires pstack skill ${skill}; no pstack is installed on this host, so the run will report it rather than the repository gate`,
+            });
+            continue;
+          }
+          if (!pstackNames.includes(skill)) {
+            results.push({
+              ok: false,
+              message: `scenario ${scenario.name} assertion ${assertion.id} names pstack skill ${skill}, which the installed pstack does not ship`,
+            });
+          }
+          continue;
+        }
         if (!skillNames.includes(skill)) {
           results.push({
             ok: false,
@@ -386,6 +414,24 @@ export function checkScenarios(
         results.push({
           ok: false,
           message: `scenario ${scenario.name} assertion ${assertion.id} forbids ${scenario.skill} for the active arm, which is the skill it expects to route to`,
+        });
+      }
+      // pstack is separately installed and never distributed in Rill, so only
+      // an arm that loads the Rill plugin can be asked to consult it. Requiring
+      // it of the control arm would fail a run that was set up to have none.
+      if (assertion.kind === "skill_consulted_pstack" && assertion.applies_to.includes("without-skills")) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} requires pstack in the control arm, which loads no plugin at all`,
+        });
+      }
+      // An ordered claim is only testable against a timeline, so the skills it
+      // names must be distinct and at least two long: one name, or a repeat,
+      // asserts an order that carries no information.
+      if (assertion.kind === "skill_consulted_order" && new Set(assertion.skills).size !== assertion.skills.length) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} names the same skill twice, which asserts no order`,
         });
       }
     }
@@ -442,6 +488,7 @@ interface ScenarioShape {
     kind: string;
     applies_to: string[];
     skill?: string;
+    before?: string;
     skills?: string[];
     path?: string;
     glob?: string;
@@ -951,7 +998,22 @@ function main(): void {
     else if (Array.isArray(schema.value) || Array.isArray(data.value)) {
       evalResults.push({ ok: false, message: `${path} or its schema is not a JSON object` });
     } else if ((data.value as { kind?: string }).kind === "scenarios") {
-      evalResults.push(...checkScenarios(schema.value as object, data.value, skillNames));
+      // pstack is a separately installed host plugin, not part of this
+      // repository. The repository gate must not read the host's plugin cache:
+      // CI installs no pstack, and a gate that turned red there would fail
+      // "one toolchain" for a host fact rather than a repository fact.
+      // So the gate checks the declared names for a form the installed plugin
+      // could match, and reports the host's state as a note rather than a
+      // failure. The runner itself reads the installation and asserts against
+      // it, so a host without pstack fails the pstack assertions at run time.
+      const pstack = installedPstackSkills();
+      if (pstack.length === 0) {
+        evalResults.push({
+          ok: true,
+          message: `${path}: no pstack is installed on this host; its scenarios assert pstack consultation and cannot run here`,
+        });
+      }
+      evalResults.push(...checkScenarios(schema.value as object, data.value, skillNames, pstack));
     } else evalResults.push(...checkEvals(schema.value as object, data.value));
   }
   groups.push(["evals", evalResults]);

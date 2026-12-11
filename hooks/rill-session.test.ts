@@ -90,12 +90,20 @@ describe("Claude Code Rill session hooks", () => {
     expect(startFor(sessionA, "resume")).toEqual({});
     expect(commandFor("rill-framework:rill-opt-in", sessionC).systemMessage).toContain("saved");
     const staleSessionPrompt = run("UserPromptSubmit", { session_id: sessionA, prompt: "continue" });
-    expect(staleSessionPrompt.hookSpecificOutput.additionalContext).toContain("inactive for this prompt");
+    expect(staleSessionPrompt).toEqual({});
     expect(startFor(sessionA, "resume")).toEqual({});
     expect(startFor(sessionB, "resume")).toEqual({});
     expectActive(startFor(sessionC, "startup"), "SessionStart");
     expectActive(commandFor("rill-framework:rill", sessionA), "UserPromptExpansion");
     expectActive(startFor(sessionA, "resume"), "SessionStart");
+  });
+
+  test("repeating opt-in for an authorized directory preserves active sessions", () => {
+    expect(command("rill-framework:rill-opt-in").systemMessage).toContain("saved");
+    expectActive(start("startup"), "SessionStart");
+    expect(command("rill-framework:rill-opt-in").systemMessage).toContain("saved");
+    expect(run("UserPromptSubmit", { prompt: "continue" })).toEqual({});
+    expectActive(start("resume"), "SessionStart");
   });
 
   test("scope changes add a scoped reminder before the next prompt", () => {
@@ -104,6 +112,8 @@ describe("Claude Code Rill session hooks", () => {
     const reminder = run("UserPromptSubmit", { cwd: other, prompt: "continue" });
     expect(reminder.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
     expect(reminder.hookSpecificOutput.additionalContext).toContain("inactive for this prompt");
+    expect(run("UserPromptSubmit", { cwd: other, prompt: "continue again" })).toEqual({});
+    expect(run("UserPromptSubmit", { cwd: other, prompt: "continue a third time" })).toEqual({});
     expect(start("resume", { cwd: other })).toEqual({});
   });
 
@@ -112,8 +122,10 @@ describe("Claude Code Rill session hooks", () => {
     const reminder = run("UserPromptSubmit", { cwd: other, prompt: "continue" });
     expect(reminder.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
     expect(reminder.hookSpecificOutput.additionalContext).toContain("inactive for this prompt");
+    expect(run("UserPromptSubmit", { cwd: other, prompt: "continue again" })).toEqual({});
+    expect(run("UserPromptSubmit", { cwd: other, prompt: "continue a third time" })).toEqual({});
     expect(start("resume", { cwd: other })).toEqual({});
-    expect(JSON.parse(readFileSync(stateFile(), "utf8")).reason).toBe("scope-changed");
+    expect(JSON.parse(readFileSync(stateFile(), "utf8")).reason).toBe("scope-changed-notified");
   });
 
   test("a prompt inside the recorded scope keeps an explicit session active", () => {

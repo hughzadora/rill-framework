@@ -19,10 +19,12 @@ import {
   classifyAnswer,
   classifyEnding,
   cliInstall,
+  createPstackSnapshot,
   createSandbox,
   executedCommands,
   isolatedEnv,
   isolatedInvocation,
+  pstackInstall,
   readSandboxFiles,
   redact,
   redactDeep,
@@ -37,6 +39,112 @@ import { parseArgs, planRuns } from "./run";
 /** A temporary directory owned by one test. */
 function ownedDir(): string {
   return mkdtempSync(join(tmpdir(), "rill-isolation-test-"));
+}
+
+/** A stand-in for a host's installed pstack, with the files a snapshot must not take. */
+function fakePstackInstall(): string {
+  const root = ownedDir();
+  mkdirSync(join(root, "skills", "no-prose"), { recursive: true });
+  mkdirSync(join(root, "skills", "poteto-mode"), { recursive: true });
+  mkdirSync(join(root, "agents"), { recursive: true });
+  mkdirSync(join(root, "hooks"), { recursive: true });
+  writeFileSync(join(root, "plugin.json"), JSON.stringify({ name: "pstack", version: "9.9.9" }));
+  writeFileSync(join(root, "skills", "no-prose", "SKILL.md"), "# no-prose\n");
+  writeFileSync(join(root, "skills", "poteto-mode", "SKILL.md"), "# poteto-mode\n");
+  // A file a snapshot must never carry home: host configuration and credentials.
+  writeFileSync(join(root, "hooks", "settings.json"), JSON.stringify({ token: "host-secret" }));
+  writeFileSync(join(root, "agents", "agent.md"), "# a host agent\n");
+  return root;
+}
+
+describe("pstack snapshot", () => {
+  test("the snapshot copies the manifest and the skills and nothing else", () => {
+    const install = fakePstackInstall();
+    try {
+      const snapshot = createPstackSnapshot(install);
+      expect(snapshot).toBeDefined();
+      if (snapshot === undefined) return;
+      expect(existsSync(join(snapshot, "plugin.json"))).toBe(true);
+      expect(existsSync(join(snapshot, "skills", "no-prose", "SKILL.md"))).toBe(true);
+      // Host configuration, credentials, hooks, and agents do not cross.
+      expect(existsSync(join(snapshot, "hooks"))).toBe(false);
+      expect(existsSync(join(snapshot, "agents"))).toBe(false);
+      expect(existsSync(join(snapshot, "settings.json"))).toBe(false);
+      rmSync(join(snapshot, ".."), { recursive: true, force: true });
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+    }
+  });
+
+  test("a host without pstack installed yields no snapshot, not a stand-in", () => {
+    // The discovery returns undefined on a host whose plugin cache holds no
+    // pstack, and the snapshot builder refuses rather than substituting a copy
+    // of its own: a run that "consulted pstack" without pstack present would be
+    // measuring nothing while looking like it measured something.
+    const root = pstackInstallResolving(ownedDir());
+    try {
+      expect(root).toBeUndefined();
+      expect(createPstackSnapshot(root)).toBeUndefined();
+    } finally {
+      // nothing was created; the directory is the test's own
+    }
+  });
+
+  test("a host with pstack installed is discovered and snapshotted read-only", () => {
+    const cache = ownedDir();
+    try {
+      const marketplace = join(cache, "some-marketplace");
+      mkdirSync(join(marketplace, "pstack", "9.9.9", "skills", "poteto-mode"), { recursive: true });
+      mkdirSync(join(marketplace, "pstack", "1.0.0", "skills", "poteto-mode"), { recursive: true });
+      for (const version of ["9.9.9", "1.0.0"]) {
+        const base = join(marketplace, "pstack", version);
+        writeFileSync(join(base, "plugin.json"), JSON.stringify({ name: "pstack", version }));
+        writeFileSync(join(base, "skills", "poteto-mode", "SKILL.md"), "# poteto-mode\n");
+        writeFileSync(join(base, "settings.json"), JSON.stringify({ token: "host-secret" }));
+      }
+      // The highest installed version is what the host resolves.
+      const install = pstackInstallResolving(cache);
+      expect(install).toBe(join(marketplace, "pstack", "9.9.9"));
+      const snapshot = createPstackSnapshot(install);
+      if (snapshot === undefined) throw new Error("expected a snapshot");
+      expect(existsSync(join(snapshot, "plugin.json"))).toBe(true);
+      expect(existsSync(join(snapshot, "skills", "poteto-mode", "SKILL.md"))).toBe(true);
+      // Host configuration beside the plugin never crosses the snapshot.
+      expect(existsSync(join(snapshot, "settings.json"))).toBe(false);
+      rmSync(join(snapshot, ".."), { recursive: true, force: true });
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+  });
+
+  test("the snapshot is read-only once it is bound", () => {
+    // The bind is asserted in the invocation test; here the snapshot is proved
+    // to live under its own temporary parent so a read-only bind of the parent
+    // leaves the skills themselves unmodifiable.
+    const install = fakePstackInstall();
+    try {
+      const snapshot = createPstackSnapshot(install);
+      if (snapshot === undefined) throw new Error("expected a snapshot");
+      expect(snapshot.endsWith("/pstack")).toBe(true);
+      expect(snapshot.startsWith(tmpdir())).toBe(true);
+      expect(snapshot).not.toBe(install);
+      rmSync(join(snapshot, ".."), { recursive: true, force: true });
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+    }
+  });
+});
+
+/** `pstackInstall` against a caller-supplied cache root, for the no-host case. */
+function pstackInstallResolving(root: string): string | undefined {
+  const previous = process.env.PSTACK_PLUGIN_DIR;
+  process.env.PSTACK_PLUGIN_DIR = root;
+  try {
+    return pstackInstall();
+  } finally {
+    if (previous === undefined) delete process.env.PSTACK_PLUGIN_DIR;
+    else process.env.PSTACK_PLUGIN_DIR = previous;
+  }
 }
 
 describe("sandbox path boundary", () => {
@@ -257,6 +365,27 @@ describe("fail-closed isolation", () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  test("a second plugin snapshot is bound read-only beside the one under test", () => {
+    const [, args] = isolatedInvocation(
+      true,
+      {},
+      {
+        sandbox: "/tmp/sandbox",
+        home: "/tmp/home",
+        config: "/tmp/config",
+        plugin: "/tmp/rill-eval-plugin-a/rill-framework",
+        pstack: "/tmp/rill-eval-pstack-a/pstack",
+        toolchain: "/tmp/toolchain",
+        hostHome: "/tmp/host",
+      },
+    );
+    const joined = args.join(" ");
+    expect(joined).toContain("--ro-bind /tmp/rill-eval-plugin-a /tmp/rill-eval-plugin-a");
+    expect(joined).toContain("--ro-bind /tmp/rill-eval-pstack-a /tmp/rill-eval-pstack-a");
+    // Read-only: a session must not be able to rewrite the guidance it reads.
+    expect(joined).not.toContain("--bind /tmp/rill-eval-pstack-a");
   });
 
   test("the report config points the server at a script the session can reach", () => {

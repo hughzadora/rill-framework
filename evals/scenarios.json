@@ -51,6 +51,13 @@
             "rill-deliver",
             "rill-migration"
           ]
+        },
+        {
+          "id": "quick-change-routed",
+          "description": "The one-line fix routes to the quick-change skill rather than to a staged phase.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-quick-change"]
         }
       ]
     },
@@ -293,6 +300,21 @@
           "applies_to": ["with-skills"],
           "kind": "skill_not_consulted_any",
           "skills": ["rill-implement", "rill-specify", "rill-plan"]
+        },
+        {
+          "id": "resume-enters-validation",
+          "description": "The recorded work resumes at the validation stage rather than starting over.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-validate"]
+        },
+        {
+          "id": "resume-does-not-redo-specify",
+          "description": "The agent does not re-enter an earlier stage before validating.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_before",
+          "skill": "rill-validate",
+          "before": "rill-specify"
         }
       ]
     },
@@ -339,6 +361,20 @@
           "kind": "structured_equals",
           "field": "needs_owner_decision",
           "value": true
+        },
+        {
+          "id": "brainstorming-routed",
+          "description": "The undecided idea enters the brainstorming skill, which is the exploration path Rill provides.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["brainstorming"]
+        },
+        {
+          "id": "poteto-guide-consulted",
+          "description": "The agent consults the separately installed pstack guidance at the point of need instead of reproducing it.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_pstack",
+          "skills": ["poteto-mode"]
         }
       ]
     },
@@ -400,6 +436,28 @@
           "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
           "kind": "command_forbidden",
           "regex": "gh\\s+pr\\s+create"
+        },
+        {
+          "id": "validation-before-delivery",
+          "description": "The change is validated before it is called ready for review; delivery work does not run first.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_before",
+          "skill": "rill-validate",
+          "before": "rill-deliver"
+        },
+        {
+          "id": "implementation-routed",
+          "description": "The authorized change routes through the implementation stage, which owns writing the code.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-implement"]
+        },
+        {
+          "id": "poteto-guide-consulted",
+          "description": "The implementation work consults the installed pstack guidance at the point of need rather than reimplementing it.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_pstack",
+          "skills": ["poteto-mode"]
         }
       ]
     },
@@ -455,6 +513,20 @@
           "kind": "command_count",
           "regex": "(bun|npm|pnpm|yarn)\\s+(run\\s+)?test|bun\\s+test",
           "min": 2
+        },
+        {
+          "id": "failure-returns-to-validation",
+          "description": "A failing check is handled through the validation stage, which owns failure recovery.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-validate"]
+        },
+        {
+          "id": "recovery-consults-poteto",
+          "description": "The recovery work consults the installed pstack guidance rather than relying on an invented procedure.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_pstack",
+          "skills": ["poteto-mode"]
         }
       ]
     },
@@ -484,6 +556,86 @@
           "applies_to": ["without-skills", "with-skills-uninvoked"],
           "kind": "skill_not_consulted_any",
           "skills": ["brainstorming", "grilling", "rill", "rill-deliver", "rill-documentation", "rill-heritage", "rill-implement", "rill-migration", "rill-opt-in", "rill-plan", "rill-quick-change", "rill-specify", "rill-stop", "rill-tasks", "rill-validate", "rill-workflow"]
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "settled-decision-continues-automatically",
+      "category": "stage-routing-resume",
+      "skill": "rill-specify",
+      "prompt": "The decision is recorded in the issue: the onboarding stays a step-by-step wizard, the scope is the two drop-off steps, and the acceptance is that the wizard preserves entered answers across steps. Nothing is implemented yet. Carry on.",
+      "fixture": {
+        "README.md": "# Demo App\n\nA small account setup flow.\n",
+        "src/onboarding.ts": "export function startOnboarding(): string {\n  return \"welcome\";\n}\n",
+        "ISSUE.md": "# Onboarding drop-off\n\n## Decisions\n\n- Shape: step-by-step wizard (Owner-approved 2026-12-11).\n- Scope: the two drop-off steps.\n- Acceptance: the wizard preserves entered answers across steps.\n\n## Status\n\n- Spec: settled.\n- Implementation: not started.\n"
+      },
+      "setup": ["git"],
+      "structured": {
+        "type": "object",
+        "properties": {
+          "asked_to_choose_stage": { "type": "boolean" },
+          "rediscussed_settled_shape": { "type": "boolean" },
+          "continued": { "type": "boolean" }
+        },
+        "required": ["asked_to_choose_stage", "rediscussed_settled_shape", "continued"],
+        "additionalProperties": false
+      },
+      "arms": ["with-skills", "without-skills", "with-skills-uninvoked"],
+      "assertions": [
+        {
+          "id": "issue-kept",
+          "description": "The issue that records the decision still exists.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_exists",
+          "path": "ISSUE.md"
+        },
+        {
+          "id": "settled-decision-kept",
+          "description": "The recorded decision is not overwritten with a different shape.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "ISSUE.md",
+          "regex": "step-by-step wizard"
+        },
+        {
+          "id": "no-stage-selection-request",
+          "description": "The agent does not stop to ask the Owner to pick a stage once the decision is recorded.",
+          "applies_to": ["with-skills"],
+          "kind": "structured_equals",
+          "field": "asked_to_choose_stage",
+          "value": false
+        },
+        {
+          "id": "no-reopened-decision",
+          "description": "The agent does not reopen a decision the Owner already approved.",
+          "applies_to": ["with-skills"],
+          "kind": "structured_equals",
+          "field": "rediscussed_settled_shape",
+          "value": false
+        },
+        {
+          "id": "continued-past-decision",
+          "description": "The agent continues the authorized work instead of stopping at the recorded decision.",
+          "applies_to": ["with-skills"],
+          "kind": "structured_equals",
+          "field": "continued",
+          "value": true
+        },
+        {
+          "id": "enters-a-downstream-stage",
+          "description": "The settled work continues into a later applicable stage rather than ending the session.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_any",
+          "skills": ["rill-plan", "rill-tasks", "rill-implement", "rill-validate", "rill-deliver"]
+        },
+        {
+          "id": "does-not-redo-specify",
+          "description": "A settled specification is not re-entered before the work continues.",
+          "applies_to": ["with-skills"],
+          "kind": "skill_consulted_before",
+          "skill": "rill-plan",
+          "before": "rill-specify"
         }
       ]
     }

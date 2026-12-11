@@ -157,4 +157,36 @@ describe("acceptance fixtures", () => {
     expect(run.stderr).not.toContain("readme-target-missing");
     expect(run.status).toBe(0);
   });
+
+  test("a nested checkout owns its workflow and cannot reference the parent's license", () => {
+    const source = join(PACKAGE_ROOT, "fixtures", "library");
+    const parent = mkdtempSync(join(tmpdir(), "rill-parent-repo-"));
+    const root = join(parent, "nested");
+    mkdirSync(join(parent, ".github", "workflows"), { recursive: true });
+    mkdirSync(join(root, ".git"), { recursive: true });
+    mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(parent, "package.json"), JSON.stringify({ name: "parent-project" }));
+    writeFileSync(join(parent, "LICENSE"), "parent license\n");
+    writeFileSync(join(parent, ".github", "workflows", "ci.yml"), "name: parent\n");
+    writeFileSync(join(root, ".github", "workflows", "ci.yml"), "name: child\n");
+    writeFileSync(join(root, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n');
+    writeFileSync(join(root, "package.json"), readFileSync(join(source, "package.json")));
+    writeFileSync(join(root, ".github", "repo-metadata.json"), readFileSync(join(source, "repo-metadata.json")));
+    const input = JSON.parse(readFileSync(join(source, "rill-compiler.json"), "utf8")) as Record<string, any>;
+    input.sections.license.path = "../LICENSE";
+    input.references["repo-metadata"] = ".github/repo-metadata.json";
+    input.identity.badges = [{ kind: "workflow", workflow: "ci.yml" }];
+    const config = join(root, "rill-compiler.json");
+    writeFileSync(config, JSON.stringify(input));
+
+    const loaded = readInput(config, PACKAGE_ROOT);
+    expect(loaded.valid).toBe(true);
+    if (!loaded.valid) return;
+    const result = compile(loaded.input, { repoRoot: root });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ["readme-target-missing", "sections.license.path"],
+    ]);
+  });
 });

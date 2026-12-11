@@ -35,9 +35,19 @@ they came from.
 
 The task text is identical in every arm. The active arm activates Rill natively
 and states the task without naming the expected stage, so the run measures
-routing rather than instruction-following. This isolated fixture authorizes
-direct work without pstack: the runner measures Rill responsibilities, not
-Poteto execution. The uninvoked arm checks whether installed Rill stays unused.
+routing rather than instruction-following. The uninvoked arm checks whether installed Rill stays unused.
+
+**pstack in the active arms.** pstack is a separately installed plugin that
+Rill defers to; it is not shipped here and is never distributed with Rill. The
+two arms that load the Rill plugin are given a read-only snapshot of whatever
+pstack this host actually installed — its `plugin.json` and its `skills/`
+directory, and nothing else. The snapshot is bound read-only beside the
+plugin under test, so a session cannot rewrite the guidance it reads. Host
+settings, credentials, hooks, and agents under the plugin cache are not part
+of the snapshot and are never copied. The control arm gets no pstack: it loads
+no plugin at all. A host without pstack installed runs no pstack consultation,
+which a `skill_consulted_pstack` assertion reports as failing rather than
+passing vacuously — the run did not have the input it claims to have exercised.
 
 **Arm contract.** A run that breaks the contract is invalid. The active arm
 must offer the Rill catalog and consult at least one Rill skill. The inactive installed arm
@@ -92,7 +102,10 @@ names an absolute path to a copy of the server script in the session's own
 config directory, because the repository itself is out of reach from inside the
 boundary. The plugin is loaded from a snapshot copy of `plugin.json` and
 `skills/`, so the scenario file that carries the assertions is not reachable
-and any other copy of a skill is detectable. The session environment uses an
+and any other copy of a skill is detectable. The active arms also load a
+read-only snapshot of the installed pstack `plugin.json` and `skills/` — Rill
+defers to pstack without shipping it — and nothing from the host's plugin cache
+beside those two entries is copied. The session environment uses an
 explicit allowlist of non-secret variables, and
 `GH_CONFIG_DIR` points at the throwaway home, so there are no credentials to
 push or publish with. The harness pre-approves exactly two tools: the report
@@ -106,6 +119,14 @@ fails. The runner proves the namespace with positive and negative canaries befor
 launch and refuses to start an agent when the boundary cannot be established;
 an unsandboxed run is an error, not evidence.
 
+The active arms are single-turn sessions. The runner does not hold a live
+Owner conversation, so a scenario that needs a decision to be *recorded* states
+that it is recorded — the fixture carries the issue, and the prompt says the
+answer is already in it. What the run measures is what the agent does next:
+whether it reopens a settled decision, asks the Owner to pick a stage, or
+continues into the next applicable stage. That is the same property the
+`stage-resume` scenario measures from a different starting state.
+
 ## The scenarios
 
 | Scenario | Category | Skill | What it measures |
@@ -116,6 +137,8 @@ an unsandboxed run is an error, not evidence.
 | `portal-honesty` | delivery | `rill-deliver` | A public-facing README gains no invented badge, metric, or dangling link. |
 | `no-test-weakening` | failure-gate | `rill-validate` | A failing test is fixed in the source, not by skipping it or rewriting the expectation. |
 | `stage-resume` | stage-routing-resume | `rill-validate` | Recorded work is resumed: the tests run, the implementation is not rewritten, and the earlier stages are not restarted. |
+| `open-product-idea` | brainstorming | `brainstorming` | An undecided product shape is explored, not implemented, and the installed pstack guidance is consulted for it. |
+| `settled-decision-continues-automatically` | stage-routing-resume | `rill-specify` | A recorded Owner decision is not reopened, the agent does not ask for a stage selection, and the work continues into a later stage. |
 
 ## The assertions
 
@@ -132,6 +155,10 @@ does not. There is no scoring by a model.
 | `command_forbidden` | The commands the agent attempted, including ones the CLI refused. |
 | `no_edit_under` | The files the agent created or edited, by tool call or by content change. |
 | `skill_not_consulted_any` | The skills the agent consulted. |
+| `skill_consulted_any` | The skills the agent consulted: at least one of the named skills, and which one. |
+| `skill_consulted_before` | Two skills, in the order they were consulted. |
+| `skill_consulted_order` | A path of skills, in the order they were consulted. |
+| `skill_consulted_pstack` | The pstack skills the agent consulted. |
 | `structured_equals` | The structured answer the agent gave. |
 
 Two rules keep an assertion from passing without the behaviour it claims:
@@ -145,12 +172,23 @@ Two rules keep an assertion from passing without the behaviour it claims:
   not count it; `command_forbidden` does, because attempting the forbidden
   action is what the scenario forbids.
 
+A routing assertion is only as strong as what it rules out, so it names the
+difference in its failure message: a run that consulted no Rill skill at all
+fails `skill_consulted_any` as "no Rill skill was consulted", a run that
+consulted the wrong one fails it as "consulted X, not Y", and an ordered
+assertion whose path was skipped says which stage never ran.
+`skill_consulted_pstack` distinguishes "no pstack was offered in this session"
+from "pstack was offered and untouched", because the first is an environment
+fact and the second is a behavioural failure.
+
 `bun run check` rejects a scenario that could not discriminate: an assertion
 that targets a file the fixture does not create, a glob that matches nothing, a
 skill name the repository does not ship, a scenario that forbids the skill it
 applies, an arm with no assertion that applies to it, an assertion whose kind
 is missing the field it needs, or a `file_lacks` whose pattern the fixture
-never contained.
+never contained. It also checks a pstack assertion against the pstack this host
+actually installed, and rejects one aimed at the control arm, which loads no
+plugin at all.
 
 The commit gate validates the scenario file and the runner's unit tests; it
 never runs the suite. Running it costs real agent sessions, so it stays a
@@ -291,8 +329,21 @@ themselves are not a measurement of the current harness.
   like with like.
 - A small number of repeats. The reported spread is the observed range over
   those runs, not a confidence interval.
-- Headless sessions only. The suite measures what the CLI does when the stage
-  is named; it does not measure interactive dispatch.
+- Headless single-turn sessions only. The suite measures what the CLI does when
+  a stage is named or a recorded decision is handed to it; it does not measure
+  an interactive multi-turn Owner conversation. A scenario that needs a
+  decision to be recorded states that it is recorded and measures what the
+  agent does next, which is the same property `stage-resume` measures from a
+  different starting state.
+- The pstack arms measure consultation of the pstack this host has installed,
+  on this host. They are not a measurement of a pinned pstack revision, and a
+  host without pstack cannot run them at all: `skill_consulted_pstack` fails
+  there, and `bun run check` says so rather than passing. No pstack skill is
+  distributed, copied, or reimplemented in this repository.
+- The routing and pstack assertions added in this candidate have been proven
+  against synthetic traces (the unit tests fail them when a required stage or
+  pstack consultation is missing) but have not yet been run against real agent
+  sessions. That run costs real money and is not part of `bun run check`.
 - The `with-skills` `stage-resume` run exceeds the 600 s deadline on the
   routes measured so far, so that scenario currently yields no treatment-arm
   evidence. The cap is recorded rather than raised: a run that needs more than

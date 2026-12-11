@@ -42,6 +42,9 @@ interface RunOutcome {
   arm_violation?: string | null;
   invalid_reason?: string | null;
   consulted_skills: string[];
+  consulted_sequence?: string[];
+  available_pstack_skills?: string[];
+  consulted_pstack_skills?: string[];
   native_skill_calls?: string[];
   read_skill_files?: string[];
   sandboxed?: boolean;
@@ -209,6 +212,30 @@ function skillTable(runs: RunOutcome[]): string {
   return lines.join("\n");
 }
 
+/**
+ * Render the order each active-arm run consulted skills, and the pstack
+ * consultations beside it.
+ *
+ * The order is the routing evidence: a run that entered the wrong stage, or
+ * that skipped a stage the work required, shows here before any assertion
+ * reads it. pstack is listed separately because it is separately installed,
+ * so a run without it is missing an input, not a wrong turn.
+ */
+function routingTable(runs: RunOutcome[]): string {
+  const lines = [
+    "| Scenario | Arm | Run | Consultation order | pstack offered | pstack consulted |",
+    "| --- | --- | ---: | --- | --- | --- |",
+  ];
+  for (const run of runs) {
+    if (run.arm !== "with-skills") continue;
+    const order = (run.consulted_sequence ?? run.consulted_skills).join(" -> ") || "-";
+    lines.push(
+      `| ${run.scenario} | ${run.arm} | ${run.repeat} | ${order} | ${(run.available_pstack_skills ?? []).join(", ") || "none"} | ${(run.consulted_pstack_skills ?? []).join(", ") || "none"} |`,
+    );
+  }
+  return lines.length === 2 ? "No active-arm run was recorded." : lines.join("\n");
+}
+
 /** Render the capped runs. */
 function cappedTable(runs: RunOutcome[]): string {
   const capped = runs.filter((run) => kind(run) === "capped");
@@ -326,6 +353,10 @@ export function render(report: Report): string {
     "### Skills consulted",
     "",
     skillTable(report.runs),
+    "",
+    "### Routing order and pstack",
+    "",
+    routingTable(report.runs),
     "",
   ].join("\n");
 }
