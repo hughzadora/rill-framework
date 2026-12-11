@@ -324,6 +324,10 @@ export function createPstackSnapshot(source: string | undefined): string | undef
     rmSync(parent, { recursive: true, force: true });
     return undefined;
   }
+  if (!treeStaysInside(skills, install)) {
+    rmSync(parent, { recursive: true, force: true });
+    return undefined;
+  }
   cpSync(skills, join(snapshot, "skills"), { recursive: true, dereference: false });
   return snapshot;
 }
@@ -347,6 +351,26 @@ function containedSource(install: string, relative: string): string | undefined 
     return target;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Whether every entry in a tree resolves inside the installed plugin.
+ *
+ * A symlinked skill file could otherwise point at host credentials while the
+ * snapshot looks contained. The whole copied tree is checked, not only the
+ * named files: a link planted inside `skills/` is refused as well.
+ */
+function treeStaysInside(root: string, install: string): boolean {
+  try {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      const path = join(root, entry.name);
+      if (!isInside(install, realpathSync(path))) return false;
+      if (entry.isDirectory() && !treeStaysInside(path, install)) return false;
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 

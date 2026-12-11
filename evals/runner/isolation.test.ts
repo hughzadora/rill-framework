@@ -119,6 +119,20 @@ describe("pstack snapshot", () => {
     }
   });
 
+  test("a symlink inside skills that escapes the installed plugin is refused", () => {
+    const install = fakePstackInstall();
+    const outside = ownedDir();
+    try {
+      writeFileSync(join(outside, "secret.md"), "host secret");
+      rmSync(join(install, "skills", "poteto-mode", "SKILL.md"));
+      symlinkSync(join(outside, "secret.md"), join(install, "skills", "poteto-mode", "SKILL.md"));
+      expect(createPstackSnapshot(install)).toBeUndefined();
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   test("a host without pstack installed yields no snapshot, not a stand-in", () => {
     // The discovery returns undefined on a host whose plugin cache holds no
     // pstack, and the snapshot builder refuses rather than substituting a copy
