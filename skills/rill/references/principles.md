@@ -20,7 +20,7 @@ Verified by diffing the installed 0.15.51 snapshot against the pinned revision:
 
 - `skills/poteto-mode/SKILL.md`: the installed snapshot has an extra two-line Claude Code adapter note; the pinned revision does not. The principle set and the rest of the file are identical.
 - `skills/principle-type-system-discipline/SKILL.md`: the same two-line Claude Code adapter note is present only in the installed snapshot.
-- The other 23 `principle-*` leaf files are byte-identical. The only differences are those two adapter notes, which are host setup, not principles, and Rill uses neither.
+- The other 23 `principle-*` leaf files are byte-identical. These two adapter notes are host setup, not principles. Rill leaves pstack's notes in place and follows the Claude Code adapter when invoking user-only helpers.
 
 ## Coverage
 
