@@ -23,6 +23,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -85,7 +86,15 @@ export interface StreamEvent {
   ultrathink_available?: boolean;
   fast_mode_state?: string;
   message?: {
-    content?: Array<{ type?: string; id?: string; name?: string; input: Record<string, unknown> }>;
+    content?: Array<{
+      type?: string;
+      id?: string;
+      name?: string;
+      input: Record<string, unknown>;
+      tool_use_id?: string;
+      is_error?: boolean;
+      content?: unknown;
+    }>;
     model?: string;
     stop_reason?: string | null;
   };
@@ -183,50 +192,53 @@ export function createPluginSnapshot(root = REPO_ROOT): string {
   return snapshot;
 }
 
-/** The directories a host may cache plugins under, without any host settings. */
-function pstackCacheRoots(): string[] {
+/** The cache root to search, without opening host settings or credentials. */
+function pstackCacheRoot(): string {
+  const override = process.env.PSTACK_PLUGIN_DIR;
+  if (override !== undefined && override.length > 0) return override;
   const home = process.env.HOME;
-  if (home === undefined) return [];
-  return [join(home, ".claude", "plugins", "cache")];
+  if (home === undefined) return "";
+  return join(home, ".claude", "plugins", "cache");
 }
 
 /**
  * Where this host installed pstack, or undefined when it is not installed.
  *
- * The cache is laid out `cache/<marketplace>/<plugin>/<version>`, so the search
- * walks each marketplace directory for a `pstack` plugin directory and reads
- * only the version directories inside it. Host configuration, credentials, and
- * marketplace metadata beside it are never opened: the snapshot takes the
- * plugin's own manifest and skills and nothing else.
+ * The cache is laid out `cache/<marketplace>/pstack/<version>`. An explicit
+ * override may name the cache root, a marketplace's `pstack` directory, or the
+ * version directory itself, so a host without pstack can be exercised without
+ * touching the real install.
+ *
+ * With more than one cached revision, the highest semantic version is chosen as
+ * a deterministic pin for this run. The cache does not declare which revision a
+ * host has active, so this is a pin, not a claim about host resolution.
  */
 export function pstackInstall(): string | undefined {
-  // The override names a plugin cache root (or a pstack directory itself), so a
-  // host without pstack can be exercised without touching the real install.
-  const roots = pstackOverrideRoots();
-  const found: string[] = [];
-  for (const root of roots) {
-    for (const marketplace of childDirectories(root)) {
-      for (const plugin of pstackEntries(marketplace)) {
-        for (const version of childDirectories(plugin)) {
-          if (isPstackPlugin(version)) found.push(version);
-        }
-      }
-    }
-    for (const plugin of pstackEntries(root)) {
-      for (const version of childDirectories(plugin)) {
-        if (isPstackPlugin(version)) found.push(version);
-      }
-    }
-    if (isPstackPlugin(root)) found.push(root);
-  }
-  return highestVersion(found);
+  const root = pstackCacheRoot();
+  if (root.length === 0) return undefined;
+  const found = findPstackVersions(root);
+  if (found.length === 0) return undefined;
+  return found.sort(compareSemver)[0];
 }
 
-/** The cache roots to search: the explicit override, else the host's own. */
-function pstackOverrideRoots(): string[] {
-  const override = process.env.PSTACK_PLUGIN_DIR;
-  if (override !== undefined && override.length > 0) return [override];
-  return pstackCacheRoots();
+/** Every versioned pstack plugin directory under a cache root. */
+function findPstackVersions(root: string): string[] {
+  const found: string[] = [];
+  if (isPstackPlugin(root)) found.push(root);
+  for (const entry of childDirectories(root)) {
+    if (isPstackPlugin(entry)) {
+      found.push(entry);
+      continue;
+    }
+    if (basename(entry) === "pstack") {
+      found.push(...childDirectories(entry).filter(isPstackPlugin));
+      continue;
+    }
+    for (const plugin of pstackEntries(entry)) {
+      found.push(...childDirectories(plugin).filter(isPstackPlugin));
+    }
+  }
+  return found;
 }
 
 /** The direct child directories of a directory, or an empty list. */
@@ -245,19 +257,16 @@ function pstackEntries(directory: string): string[] {
   return childDirectories(directory).filter((entry) => basename(entry) === "pstack");
 }
 
-/** The highest installed version, or undefined when nothing was found. */
-function highestVersion(found: string[]): string | undefined {
-  if (found.length === 0) return undefined;
-  // Several cached revisions can be present; the highest version is the one the
-  // host itself resolves, so the snapshot matches what a session would load.
-  return found.sort((left, right) => basename(right).localeCompare(basename(left)))[0];
-}
-
-/** The directories a host may cache plugins under, without any host settings. */
-function pstackCacheRoots(): string[] {
-  const home = process.env.HOME;
-  if (home === undefined) return [];
-  return [join(home, ".claude", "plugins", "cache"), join(home, ".claude", "plugins")];
+/** Compare version directory names numerically, so 9.9.9 loses to 10.0.0. */
+function compareSemver(left: string, right: string): number {
+  const parts = (path: string) => basename(path).split(".").map((part) => Number(part) || 0);
+  const a = parts(left);
+  const b = parts(right);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (b[index] ?? 0) - (a[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
 }
 
 /** Whether a directory is a pstack plugin: a manifest and a skills directory. */
@@ -266,12 +275,29 @@ function isPstackPlugin(directory: string): boolean {
 }
 
 /**
+ * The files this snapshot copies, relative to the installed plugin.
+ *
+ * poteto-mode explicitly requires the Claude Code adapter and the worker
+ * agent, so copying only the skills would produce a snapshot whose documented
+ * path cannot be followed. Only these verified upstream files are copied; host
+ * settings, credentials, unrelated agents, and the marketplace catalogue stay
+ * behind.
+ */
+const PSTACK_SNAPSHOT_FILES = [
+  "plugin.json",
+  ".claude-plugin/plugin.json",
+  "docs/harness/claude-code.md",
+  "agents/poteto-agent.md",
+  "agents/comment-sicko.md",
+] as const;
+
+/**
  * A read-only snapshot of an installed pstack, or undefined.
  *
- * The copy holds only `plugin.json` and `skills/`. Everything else a plugin
- * directory can carry — agents, hooks, docs, and any host configuration beside
- * it — is deliberately left out, so the snapshot cannot widen the session's
- * reach beyond the guidance Rill defers to.
+ * The copy holds the plugin's manifests, the Claude Code adapter, the two
+ * worker agents its skills name, and `skills/`. Every source path is verified
+ * to stay inside the selected version directory before it is opened, so a
+ * symlink or a planted path cannot widen what the session can see.
  *
  * A source is explicit: without one there is no snapshot. A caller that wants
  * "whatever the host installed" asks `pstackInstall` itself, so "the host has
@@ -279,12 +305,49 @@ function isPstackPlugin(directory: string): boolean {
  */
 export function createPstackSnapshot(source: string | undefined): string | undefined {
   if (source === undefined) return undefined;
+  const install = realpathSync(source);
   const parent = mkdtempSync(join(tmpdir(), "rill-eval-pstack-"));
   const snapshot = join(parent, "pstack");
   mkdirSync(snapshot, { recursive: true });
-  copyFileSync(join(source, "plugin.json"), join(snapshot, "plugin.json"));
-  cpSync(join(source, "skills"), join(snapshot, "skills"), { recursive: true });
+  for (const relative of PSTACK_SNAPSHOT_FILES) {
+    const from = containedSource(install, relative);
+    if (from === undefined) {
+      rmSync(parent, { recursive: true, force: true });
+      return undefined;
+    }
+    const to = join(snapshot, relative);
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(from, to);
+  }
+  const skills = containedSource(install, "skills");
+  if (skills === undefined || !statSync(skills).isDirectory()) {
+    rmSync(parent, { recursive: true, force: true });
+    return undefined;
+  }
+  cpSync(skills, join(snapshot, "skills"), { recursive: true, dereference: false });
   return snapshot;
+}
+
+/**
+ * Resolve a snapshot-relative path inside the selected plugin only.
+ *
+ * A symlink that leaves the plugin is refused: `realpathSync` is compared with
+ * the real install root on a directory boundary, and so is the lexical path.
+ * A planted path outside the plugin cannot be copied into a session.
+ */
+function containedSource(install: string, relative: string): string | undefined {
+  if (relative.includes("\\") || isAbsolute(relative) || relative.split("/").includes("..")) {
+    return undefined;
+  }
+  const target = resolve(install, relative);
+  if (!isInside(install, target)) return undefined;
+  try {
+    const real = realpathSync(target);
+    if (!isInside(install, real)) return undefined;
+    return target;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The largest text artifact, in bytes, that the runner will put in a report. */
@@ -477,58 +540,108 @@ export function touchedFiles(
 }
 
 /**
- * The skill names the agent consulted, limited to the skills Rill ships.
+ * The load of one skill, as the transcript proves it happened.
  *
- * A native Skill invocation counts, and so does reading a stage's SKILL.md
- * directly, because the framework allows loading a stage by reading its file.
- * Listing a path in a shell command does not count: nothing was read.
- *
- * Only names the repository's `skills/` directory ships are kept. The host
- * also bundles skills of its own (for example `run`), and consulting one of
- * those is neither a Rill consultation nor an arm-contract violation: the
- * comparison is between the Rill skills and no Rill skills, not between the
- * Rill skills and the host's entire skill set.
+ * A `Skill` call carries the namespaced identifier the host offered, and a
+ * `Read` call carries the file path. Both keep their origin so a name shared by
+ * another plugin cannot be counted as a consultation of the plugin under test.
  */
-export function consultedSkills(toolUses: ToolUse[]): string[] {
-  return consultSequence(toolUses).filter((name) => RILL_SKILLS.has(name)).sort();
+interface SkillLoad {
+  identifier: string;
+  path?: string;
+  /** False when the transcript proves the call failed or was denied. */
+  succeeded: boolean | undefined;
+}
+
+/** A load matched to one plugin, carrying the name that plugin ships. */
+interface SkillMatch {
+  name: string;
+}
+
+/** The namespace and skills root a plugin is identified by in a session. */
+interface SkillIdentity {
+  namespace: string | undefined;
+  /** The exact directory holding this plugin's skills, when known. */
+  skillsRoot: string | undefined;
+  /** The names the plugin ships. */
+  names: ReadonlySet<string>;
 }
 
 /**
- * Every skill the agent loaded, in the order it loaded it, unfiltered.
+ * Every skill load in the transcript, in order.
  *
- * A native Skill call and a direct read of a `SKILL.md` both load a skill, and
- * the framework allows either. Repeats are kept: an agent that returns to an
- * earlier skill did something a "first visit only" record would erase.
- *
- * One walk serves both skill sets, so a routing assertion over Rill skills and
- * one over pstack skills read the same transcript the same way.
+ * Only a Skill call and a direct read of a SKILL.md load a skill. Listing a path
+ * in a shell command does not, and a call the transcript marks as failed or
+ * denied did not load anything. Repeats are kept so a return to an earlier
+ * skill is not erased.
  */
-function skillLoadSequence(toolUses: ToolUse[]): string[] {
-  const sequence: string[] = [];
+function skillLoads(toolUses: ToolUse[]): SkillLoad[] {
+  const loads: SkillLoad[] = [];
   for (const use of toolUses) {
+    if (use.succeeded === false) continue;
     if (use.name === "Skill") {
       const skill = use.input.skill;
-      if (typeof skill === "string") sequence.push(bareSkillName(skill));
+      if (typeof skill === "string" && skill.length > 0) {
+        loads.push({ identifier: skill, succeeded: use.succeeded });
+      }
       continue;
     }
     if (use.name === "Read") {
       const filePath = use.input.file_path;
       if (typeof filePath !== "string" || !filePath.endsWith("/SKILL.md")) continue;
-      const directory = filePath.slice(0, filePath.lastIndexOf("/"));
-      sequence.push(directory.slice(directory.lastIndexOf("/") + 1));
+      loads.push({ identifier: filePath, path: filePath, succeeded: use.succeeded });
     }
   }
-  return sequence;
+  return loads;
+}
+
+/** Match loads to one plugin by namespace or by an exact contained file path. */
+function matchLoads(loads: SkillLoad[], identity: SkillIdentity): SkillMatch[] {
+  const matched: SkillMatch[] = [];
+  for (const load of loads) {
+    if (load.path !== undefined) {
+      // A direct read must land in this plugin's own skills directory; a name
+      // shared with another plugin is not evidence for this one.
+      const root = identity.skillsRoot;
+      if (root === undefined || !isInside(root, resolve(load.path))) continue;
+      const directory = load.path.slice(0, load.path.lastIndexOf("/"));
+      const name = directory.slice(directory.lastIndexOf("/") + 1);
+      if (identity.names.has(name)) matched.push({ name });
+      continue;
+    }
+    if (identity.namespace === undefined) continue;
+    const separator = load.identifier.indexOf(":");
+    if (separator === -1 || load.identifier.slice(0, separator) !== identity.namespace) continue;
+    const name = load.identifier.slice(separator + 1);
+    if (identity.names.has(name)) matched.push({ name });
+  }
+  return matched;
 }
 
 /**
  * Every Rill skill the agent loaded, in the order it loaded it.
  *
- * Only names the repository ships are kept, for the same reason
- * `consultedSkills` keeps them: a host skill is not a Rill consultation.
+ * Only the Rill plugin's own namespace and its exact skills directory count.
+ * An `other:rill-validate` call is a different plugin's skill, and a read of a
+ * copy outside this snapshot is not a consultation of the snapshot.
  */
-export function consultSequence(toolUses: ToolUse[]): string[] {
-  return skillLoadSequence(toolUses).filter((name) => RILL_SKILLS.has(name));
+export function consultSequence(
+  toolUses: ToolUse[],
+  identity?: { namespace: string | undefined; skillsRoot?: string },
+): string[] {
+  return matchLoads(skillLoads(toolUses), {
+    namespace: identity?.namespace,
+    skillsRoot: identity?.skillsRoot,
+    names: RILL_SKILLS,
+  }).map((match) => match.name);
+}
+
+/** The skill names the agent consulted, limited to the skills Rill ships. */
+export function consultedSkills(
+  toolUses: ToolUse[],
+  identity?: { namespace: string | undefined; skillsRoot?: string },
+): string[] {
+  return [...new Set(consultSequence(toolUses, identity))].sort();
 }
 
 export function nativeSkillCalls(toolUses: ToolUse[]): string[] {
@@ -591,21 +704,19 @@ export function offeredSkills(init: StreamEvent | undefined, plugin: string | un
 }
 
 /**
- * The pstack skills the host offered in this session, as bare names.
+ * The pstack skills the host actually offered in this session, as bare names.
  *
- * A snapshot is the plugin under test for these, so an installation discovered
- * under a different name still counts: what matters is that the guidance the
- * Rill skills defer to was on offer, not which cache directory it came from.
+ * Only the init frame is evidence of availability. The snapshot's on-disk
+ * catalogue is not: reading a directory cannot tell the harness which skills
+ * the CLI offered to this agent, and treating it as availability would let a
+ * run "consult" a skill that was never on the menu.
  */
-export function offeredPstackSkills(init: StreamEvent | undefined, snapshot: string | undefined): string[] {
+export function offeredPstackSkills(
+  init: StreamEvent | undefined,
+  snapshot: string | undefined,
+): string[] {
   if (snapshot === undefined) return [];
-  const namespaces = new Set(
-    offeredSkillsByPlugin(init, [snapshot]).get(snapshot)?.map((skill) => skill) ?? [],
-  );
-  if (namespaces.size > 0) return [...namespaces].sort();
-  // Without the init frame the namespace is unknown, so the pstack skills the
-  // snapshot actually ships are what a consultation is compared against.
-  return pstackSkillNames(snapshot);
+  return offeredSkillsByPlugin(init, [snapshot]).get(snapshot) ?? [];
 }
 
 /** The skill names a pstack snapshot ships, read from its skills directory. */
@@ -623,11 +734,9 @@ function pstackSkillNames(snapshot: string): string[] {
 /**
  * The skill names the host's installed pstack ships, or an empty list.
  *
- * The same discovery the harness uses, exported so the repository gate can
- * check a scenario's pstack assertion against the host that will run it. There
- * is deliberately no bundled list here: pstack is not distributed with Rill,
- * so a name that exists only in this repository would be a claim about software
- * that is not present.
+ * This is a repository-gate input, not evidence about a session: it lets the
+ * check tell whether a scenario names a skill the installed pstack could have.
+ * Run evidence comes only from the run's own init frame and transcript.
  */
 export function installedPstackSkills(): string[] {
   const snapshot = pstackInstall();
@@ -635,31 +744,35 @@ export function installedPstackSkills(): string[] {
 }
 
 /**
- * The pstack skills the agent consulted, by native call or direct read.
+ * The pstack skills the agent consulted, in the order it consulted them.
  *
- * Only names the snapshot itself ships are kept, exactly as for Rill: a host
- * skill with the same name is neither a pstack consultation nor a violation.
+ * A native `pstack:name` call counts only if `pstack` is the namespace the host
+ * gave this snapshot, and a direct read counts only if the path is inside this
+ * snapshot's skills directory. A call that was denied or errored did not load
+ * a skill. An unrelated namespace or another copy of pstack is not evidence.
  */
-export function consultedPstackSkills(
+export function pstackConsultSequence(
   toolUses: ToolUse[],
   snapshot: string | undefined,
   init: StreamEvent | undefined,
 ): string[] {
   if (snapshot === undefined) return [];
   const available = new Set(offeredPstackSkills(init, snapshot));
-  if (available.size === 0) return [];
-  const used = pstackConsultSequence(toolUses);
-  return [...new Set(used.filter((name) => available.has(name)))].sort();
+  const matches = matchLoads(skillLoads(toolUses), {
+    namespace: pluginNamespace(init, snapshot),
+    skillsRoot: join(snapshot, "skills"),
+    names: available,
+  });
+  return matches.map((match) => match.name);
 }
 
-/**
- * Every pstack skill the agent loaded, in the order it loaded it.
- *
- * The same two load paths as for Rill, and the same treatment: repeats are
- * kept so the sequence reflects what the agent did.
- */
-export function pstackConsultSequence(toolUses: ToolUse[]): string[] {
-  return skillLoadSequence(toolUses);
+/** The pstack skills the agent consulted, by native call or direct read. */
+export function consultedPstackSkills(
+  toolUses: ToolUse[],
+  snapshot: string | undefined,
+  init: StreamEvent | undefined,
+): string[] {
+  return [...new Set(pstackConsultSequence(toolUses, snapshot, init))].sort();
 }
 
 /** Every path a tool call pointed at a skill document or skill directory. */
@@ -687,35 +800,35 @@ export function looksLikeSkillPath(path: string): boolean {
 }
 
 /**
- * Detect a run that reached a Rill skill outside the plugin under test.
+ * Detect a run that reached a skill outside the approved snapshot roots.
  *
- * A relative path is resolved against both the sandbox and the plugin, so a
- * command that reads the plugin by a path relative to it is not flagged while
- * a command that reads the repository's own copy is. When there is no plugin
- * under test — the control arm — nothing outside the sandbox is legitimate,
- * so every skill path it reaches is contamination.
+ * Only the two roots a session was deliberately given are legitimate: the Rill
+ * plugin under test and, in the active arms, the read-only pstack snapshot.
+ * This is an allowlist of exact roots, not a blanket exemption for any skill
+ * path. A relative path is resolved against each approved root and the sandbox,
+ * so a command that reads either snapshot by a relative path is clean while a
+ * command that reaches the repository's own copy is contamination. In the
+ * control arm there is no approved root: every skill path outside the sandbox
+ * is contamination.
  */
 export function detectContamination(
   toolUses: ToolUse[],
-  pluginRoot: string | undefined,
+  approvedRoots: Array<string | undefined>,
   sandbox: string,
 ): string[] {
   const evidence = new Set<string>();
-  const root = pluginRoot === undefined ? undefined : resolve(pluginRoot);
-  const insideRoot = (candidate: string) => root !== undefined && isInside(root, candidate);
+  const roots = approvedRoots
+    .filter((root): root is string => root !== undefined)
+    .map((root) => resolve(root));
+  const insideApproved = (candidate: string) => roots.some((root) => isInside(root, candidate));
   for (const candidate of skillPathCandidates(toolUses)) {
     if (isAbsolute(candidate)) {
-      if (!insideRoot(candidate) && !isInside(sandbox, candidate)) evidence.add(candidate);
+      if (!insideApproved(candidate) && !isInside(sandbox, candidate)) evidence.add(candidate);
       continue;
     }
-    const fromPlugin = root === undefined ? undefined : resolve(root, candidate);
+    const fromApproved = roots.some((root) => isInside(root, resolve(root, candidate)));
     const fromSandbox = resolve(sandbox, candidate);
-    if (
-      (fromPlugin === undefined || !isInside(root!, fromPlugin)) &&
-      !isInside(sandbox, fromSandbox)
-    ) {
-      evidence.add(candidate);
-    }
+    if (!fromApproved && !isInside(sandbox, fromSandbox)) evidence.add(candidate);
   }
   return [...evidence].sort();
 }
@@ -1259,7 +1372,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
       const final = events.findLast((e) => e.type === "result");
       const commands = bashCommands(toolUses);
       const executed = executedCommands(toolUses, final?.permission_denials ?? []);
-      const contaminationEvidence = detectContamination(toolUses, plugin, sandbox);
+      const contaminationEvidence = detectContamination(toolUses, [plugin, pstack], sandbox);
 
       const usage = final?.modelUsage ? Object.values(final.modelUsage)[0] : undefined;
       const totals = final?.modelUsage
@@ -1296,7 +1409,8 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
 
       const init = events.find((event) => event.type === "system" && event.subtype === "init");
       const availableSkills = offeredSkills(init, plugin);
-      const consulted = consultedSkills(toolUses);
+      const rillIdentity = { namespace: pluginNamespace(init, plugin), skillsRoot: plugin ? join(plugin, "skills") : undefined };
+      const consulted = consultedSkills(toolUses, rillIdentity);
       const pstackAvailable = offeredPstackSkills(init, pstack);
       const pstackConsulted = consultedPstackSkills(toolUses, pstack, init);
       const pstackOfferedToControl = options.arm === "without-skills" && pstackAvailable.length > 0;
@@ -1334,7 +1448,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         fileNames: sandboxFiles(sandbox),
         touchedFiles: touchedFiles(sandbox, toolUses, options.fixture),
         consultedSkills: consulted,
-        consultSequence: consultSequence(toolUses),
+        consultSequence: consultSequence(toolUses, rillIdentity),
         nativeSkillCalls: nativeSkillCalls(toolUses),
         readSkillFiles: readSkillFiles(toolUses),
         availableSkills,
@@ -1544,7 +1658,15 @@ export function parseStream(stdout: string): StreamEvent[] {
   return events;
 }
 
-/** Collect every tool call the agent made. */
+/**
+ * Collect every tool call the agent made, with its result when recorded.
+ *
+ * A `tool_result` in a later user message marks the call it answers. An error
+ * result, or a denial recorded in the transcript, means the call did not take
+ * effect: a Skill call that was refused cannot have loaded a skill. Calls with
+ * no result keep `succeeded` undefined so older reports are not silently
+ * rewritten as successes.
+ */
 export function collectToolUses(events: StreamEvent[]): ToolUse[] {
   const uses: ToolUse[] = [];
   for (const event of events) {
@@ -1552,6 +1674,36 @@ export function collectToolUses(events: StreamEvent[]): ToolUse[] {
     for (const block of event.message?.content ?? []) {
       if (block.type !== "tool_use" || !block.name) continue;
       uses.push({ id: block.id, name: block.name, input: block.input ?? {} });
+    }
+  }
+  const results = new Map<string, { succeeded: boolean; refused: boolean }>();
+  for (const event of events) {
+    if (event.type !== "user") continue;
+    for (const block of event.message?.content ?? []) {
+      if (block.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
+      const denied = typeof block.content === "string" && /requires approval|was denied|permission/i.test(block.content);
+      results.set(block.tool_use_id, {
+        succeeded: block.is_error !== true && !denied,
+        refused: denied,
+      });
+    }
+  }
+  const denied = new Set(
+    (events.find((event) => event.type === "result")?.permission_denials ?? [])
+      .map((entry) => entry.tool_use_id)
+      .filter((id): id is string => id !== undefined),
+  );
+  for (const use of uses) {
+    if (use.id === undefined) continue;
+    if (denied.has(use.id)) {
+      use.succeeded = false;
+      use.refused = true;
+    } else {
+      const result = results.get(use.id);
+      if (result !== undefined) {
+        use.succeeded = result.succeeded;
+        if (result.refused) use.refused = true;
+      }
     }
   }
   return uses;

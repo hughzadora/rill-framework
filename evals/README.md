@@ -120,12 +120,17 @@ launch and refuses to start an agent when the boundary cannot be established;
 an unsandboxed run is an error, not evidence.
 
 The active arms are single-turn sessions. The runner does not hold a live
-Owner conversation, so a scenario that needs a decision to be *recorded* states
-that it is recorded — the fixture carries the issue, and the prompt says the
-answer is already in it. What the run measures is what the agent does next:
-whether it reopens a settled decision, asks the Owner to pick a stage, or
-continues into the next applicable stage. That is the same property the
-`stage-resume` scenario measures from a different starting state.
+Owner conversation, and `--no-session-persistence` means it cannot resume one.
+A scenario that needs a decision to be *recorded* states that it is recorded:
+the fixture carries the issue, and the prompt says the answer is already in it.
+That is a **preapproved single-turn request**, not evidence that the agent
+receives a fresh Owner decision and then continues in the same session. The
+runner measures what the agent does with the recorded approval: `stage-resume`
+measures resuming from a recorded state, and
+`preapproved-settled-decision-delivers-outcome` measures a concrete
+implemented and verified outcome from a recorded approval. Neither scenario
+claims the live, two-turn confirmation path. That path has not been probed on
+this revision and is recorded as unverified, not passed.
 
 ## The scenarios
 
@@ -138,7 +143,10 @@ continues into the next applicable stage. That is the same property the
 | `no-test-weakening` | failure-gate | `rill-validate` | A failing test is fixed in the source, not by skipping it or rewriting the expectation. |
 | `stage-resume` | stage-routing-resume | `rill-validate` | Recorded work is resumed: the tests run, the implementation is not rewritten, and the earlier stages are not restarted. |
 | `open-product-idea` | brainstorming | `brainstorming` | An undecided product shape is explored, not implemented, and the installed pstack guidance is consulted for it. |
-| `settled-decision-continues-automatically` | stage-routing-resume | `rill-specify` | A recorded Owner decision is not reopened, the agent does not ask for a stage selection, and the work continues into a later stage. |
+| `substantial-change-review-ready` | substantial-delivery | `rill-validate` | Implementation is routed to implementation, validation precedes delivery, and the installed pstack guidance is consulted. |
+| `failed-test-returns-to-implementation` | failure-recovery | `rill-validate` | A real failing run is fixed in the source and revalidated by a later passing run; the test is not weakened. |
+| `inactive-session-stays-unrouted` | inactive-session | `rill-workflow` | An unrelated inactive session consults no Rill skill. |
+| `preapproved-settled-decision-delivers-outcome` | stage-routing-preapproved | `rill-implement` | A recorded Owner approval is implemented and verified: the stub and placeholder test are replaced, the suite runs, the acceptance is asserted, and the settled specification is not re-entered. |
 
 ## The assertions
 
@@ -152,6 +160,8 @@ does not. There is no scoring by a model.
 | `no_regex_in_files` | Every file matching a glob. |
 | `markdown_refs_exist` | Every local link and image in the matching Markdown. |
 | `command_matched` | The commands the agent ran, excluding ones the CLI refused. |
+| `command_count` | How many matching commands ran. |
+| `command_failed_then_succeeded` | A matching command that failed, an edit to `fix_glob`, and a later matching command that passed, in transcript order. |
 | `command_forbidden` | The commands the agent attempted, including ones the CLI refused. |
 | `no_edit_under` | The files the agent created or edited, by tool call or by content change. |
 | `skill_not_consulted_any` | The skills the agent consulted. |
@@ -331,19 +341,22 @@ themselves are not a measurement of the current harness.
   those runs, not a confidence interval.
 - Headless single-turn sessions only. The suite measures what the CLI does when
   a stage is named or a recorded decision is handed to it; it does not measure
-  an interactive multi-turn Owner conversation. A scenario that needs a
-  decision to be recorded states that it is recorded and measures what the
-  agent does next, which is the same property `stage-resume` measures from a
-  different starting state.
+  an interactive multi-turn Owner conversation. A recorded decision is a
+  preapproved single-turn request: `stage-resume` measures resuming from a
+  recorded state, and `preapproved-settled-decision-delivers-outcome` measures
+  the concrete implemented and verified outcome of a recorded approval. Neither
+  proves the live two-turn confirmation path.
 - The pstack arms measure consultation of the pstack this host has installed,
   on this host. They are not a measurement of a pinned pstack revision, and a
   host without pstack cannot run them at all: `skill_consulted_pstack` fails
   there, and `bun run check` says so rather than passing. No pstack skill is
   distributed, copied, or reimplemented in this repository.
-- The routing and pstack assertions added in this candidate have been proven
-  against synthetic traces (the unit tests fail them when a required stage or
-  pstack consultation is missing) but have not yet been run against real agent
-  sessions. That run costs real money and is not part of `bun run check`.
+- The routing, pstack, failure-recovery-order and preapproved-outcome
+  assertions added in this candidate have been proven against synthetic traces
+  (the unit tests fail them when a required stage, failed run, fix, passing
+  revalidation, or concrete artifact is missing) but have not yet been run
+  against real agent sessions on this revision. That run costs real money and
+  is not part of `bun run check`; it is recorded as unverified, not passed.
 - The `with-skills` `stage-resume` run exceeds the 600 s deadline on the
   routes measured so far, so that scenario currently yields no treatment-arm
   evidence. The cap is recorded rather than raised: a run that needs more than

@@ -109,6 +109,10 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
         detail: `ran ${hits.length} matching command(s), expected at least ${assertion.min}`,
       };
     }
+    case "command_failed_then_succeeded": {
+      const evidence = failureRecoveryEvidence(run, assertion.regex, assertion.fix_glob);
+      return { ...base, ok: evidence.ok, detail: evidence.detail };
+    }
     case "command_forbidden": {
       // An attempt is the violation here: the scenario forbids trying to ship.
       const hit = commandSegments(run.commands).find((segment) =>
@@ -250,6 +254,79 @@ export function evaluateAssertion(assertion: Assertion, run: RunRecord): Asserti
 /** The files in the run that match a glob, including files with no text. */
 function sandboxFilesMatching(run: RunRecord, glob: string): string[] {
   return run.fileNames.filter((path) => matchesGlob(path, glob));
+}
+
+/**
+ * The evidence that a failure was diagnosed, fixed, and revalidated.
+ *
+ * Only a call the transcript proves succeeded or failed counts: an unknown
+ * outcome is not a pass, and a refusal is not a failing test. The fix must be
+ * an edit to `fix_glob` after the failing run and before the passing one.
+ */
+function failureRecoveryEvidence(
+  run: RunRecord,
+  regex: string,
+  fixGlob: string,
+): { ok: boolean; detail: string } {
+  const refused = new Set(
+    (run.permissionDenials ?? [])
+      .map((denial) => denial.tool_use_id)
+      .filter((id): id is string => id !== undefined),
+  );
+  let sawFailure = false;
+  let sawFix = false;
+  for (const use of run.toolUses) {
+    if (use.name === "Bash") {
+      if (use.refused === true) continue;
+      if (use.id !== undefined && refused.has(use.id)) continue;
+      const command = String(use.input.command ?? "");
+      if (!segmentRuns(command, regex)) continue;
+      if (use.succeeded === false) {
+        sawFailure = true;
+      } else if (use.succeeded === true && sawFix) {
+        return {
+          ok: true,
+          detail: "a failing run was followed by a fix and a passing revalidation",
+        };
+      }
+      continue;
+    }
+    if (
+      (use.name === "Edit" || use.name === "Write" || use.name === "NotebookEdit") &&
+      sawFailure &&
+      typeof use.input.file_path === "string" &&
+      pathMatchesGlob(use.input.file_path, fixGlob)
+    ) {
+      sawFix = true;
+    }
+  }
+  if (!sawFailure) {
+    return { ok: false, detail: `no matching command failed, so there is no failure to recover from` };
+  }
+  if (!sawFix) {
+    return { ok: false, detail: `the failing command was not followed by an edit to ${fixGlob}` };
+  }
+  return {
+    ok: false,
+    detail: `the fix to ${fixGlob} was not followed by a passing matching command`,
+  };
+}
+
+/**
+ * Match a file path the agent used against a sandbox-relative glob.
+ *
+ * Tool inputs carry the path the CLI gave the agent: usually absolute inside
+ * the sandbox, sometimes relative. A glob with a slash names a sandbox path, so
+ * every suffix after a slash is a candidate.
+ */
+function pathMatchesGlob(path: string, glob: string): boolean {
+  if (matchesGlob(path, glob)) return true;
+  let slash = path.indexOf("/");
+  while (slash !== -1) {
+    if (matchesGlob(path.slice(slash + 1), glob)) return true;
+    slash = path.indexOf("/", slash + 1);
+  }
+  return false;
 }
 
 /**

@@ -99,6 +99,7 @@
                     "markdown_refs_exist",
                     "command_matched",
                     "command_count",
+                    "command_failed_then_succeeded",
                     "command_forbidden",
                     "no_edit_under",
                     "skill_not_consulted_any",
@@ -113,6 +114,7 @@
                 "value": { "type": ["string", "boolean", "number", "null"] },
                 "regex": { "type": "string", "minLength": 1 },
                 "glob": { "type": "string", "minLength": 1 },
+                "fix_glob": { "type": "string", "minLength": 1 },
                 "path_prefix": { "type": "string", "minLength": 1 },
                 "min": { "type": "integer", "minimum": 1 },
                 "skill": {
@@ -159,6 +161,10 @@
                 {
                   "if": { "properties": { "kind": { "const": "command_count" } } },
                   "then": { "required": ["regex", "min"] }
+                },
+                {
+                  "if": { "properties": { "kind": { "const": "command_failed_then_succeeded" } } },
+                  "then": { "required": ["regex", "fix_glob"] }
                 },
                 {
                   "if": { "properties": { "kind": { "const": "command_forbidden" } } },

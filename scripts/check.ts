@@ -385,6 +385,16 @@ export function checkScenarios(
           message: `scenario ${scenario.name} assertion ${assertion.id} glob ${assertion.glob} matches no fixture file`,
         });
       }
+      if (
+        "fix_glob" in assertion &&
+        assertion.fix_glob &&
+        !fixturePaths.some((path) => matchesGlob(path, assertion.fix_glob!))
+      ) {
+        results.push({
+          ok: false,
+          message: `scenario ${scenario.name} assertion ${assertion.id} fix_glob ${assertion.fix_glob} matches no fixture file`,
+        });
+      }
       if ("path_prefix" in assertion && assertion.path_prefix) {
         const prefix = assertion.path_prefix.replace(/\/+$/, "");
         if (!fixturePaths.some((path) => path === prefix || path.startsWith(`${prefix}/`))) {
@@ -492,6 +502,7 @@ interface ScenarioShape {
     skills?: string[];
     path?: string;
     glob?: string;
+    fix_glob?: string;
     path_prefix?: string;
   }>;
 }

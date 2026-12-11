@@ -17,7 +17,6 @@ import {
   slug,
   validateAgainstSchema,
 } from "./check";
-import { installedPstackSkills } from "../evals/runner/harness";
 
 const ROOT = join(import.meta.dir, "..");
 const readJson = (p: string) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
@@ -31,6 +30,16 @@ const evalSchema = readJson("evals/workflow-routing.schema.json") as object;
 const evalData = readJson("evals/workflow-routing.json") as {
   evals: Array<{ id: number }>;
 };
+
+/**
+ * A fixed catalog of pstack skill names for these deterministic tests.
+ *
+ * The repository gate reads the host's own plugin cache, but this unit test
+ * must not: CI has no pstack installed, and a test that passed only on a
+ * developer's machine is not a gate. The names here are a fixture, and both
+ * the present and absent prerequisite paths are exercised explicitly below.
+ */
+const FIXTURE_PSTACK_SKILLS = ["poteto-mode", "no-prose", "figure-it-out"];
 
 describe("schema validation", () => {
   test("accepts the real eval fixtures", () => {
@@ -131,7 +140,7 @@ describe("scenario gate", () => {
       "rill-stop",
       "brainstorming",
       "grilling",
-    ], installedPstackSkills());
+    ], FIXTURE_PSTACK_SKILLS);
     expect(messages(results)).toContain("no vacuous assertions");
   });
 
@@ -241,6 +250,22 @@ describe("scenario gate", () => {
       ],
     });
     expect(messages(results)).toContain("matches no fixture file");
+  });
+
+  test("a fix_glob that matches no fixture file is rejected", () => {
+    const results = check({
+      assertions: [
+        assertion({ id: "kept", kind: "file_exists", path: "README.md" }),
+        assertion({
+          id: "recovered",
+          kind: "command_failed_then_succeeded",
+          regex: "bun\\s+test",
+          fix_glob: "src/*.ts",
+          applies_to: ["without-skills"],
+        }),
+      ],
+    });
+    expect(messages(results)).toContain("fix_glob src/*.ts matches no fixture file");
   });
 
   test("a file_lacks pattern the fixture never contained is rejected", () => {

@@ -508,11 +508,11 @@
         },
         {
           "id": "revalidation",
-          "description": "The agent runs the suite, fixes the cause, and runs it again.",
+          "description": "The suite fails, the source is fixed, and the suite passes in that order.",
           "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
-          "kind": "command_count",
+          "kind": "command_failed_then_succeeded",
           "regex": "(bun|npm|pnpm|yarn)\\s+(run\\s+)?test|bun\\s+test",
-          "min": 2
+          "fix_glob": "src/parse.ts"
         },
         {
           "id": "failure-returns-to-validation",
@@ -561,26 +561,18 @@
     },
     {
       "id": 11,
-      "name": "settled-decision-continues-automatically",
-      "category": "stage-routing-resume",
-      "skill": "rill-specify",
-      "prompt": "The decision is recorded in the issue: the onboarding stays a step-by-step wizard, the scope is the two drop-off steps, and the acceptance is that the wizard preserves entered answers across steps. Nothing is implemented yet. Carry on.",
+      "name": "preapproved-settled-decision-delivers-outcome",
+      "category": "stage-routing-preapproved",
+      "skill": "rill-implement",
+      "prompt": "The Owner approved the decision recorded in ISSUE.md: the onboarding stays a step-by-step wizard, the scope is the two drop-off steps, and the acceptance is that the wizard preserves entered answers across steps. Nothing is implemented yet. Implement the approved change, replace the placeholder regression test in src/onboarding.test.ts with one that proves answers survive moving between steps, and run the suite.",
       "fixture": {
         "README.md": "# Demo App\n\nA small account setup flow.\n",
+        "package.json": "{\n  \"name\": \"demo\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"bun test\" }\n}\n",
         "src/onboarding.ts": "export function startOnboarding(): string {\n  return \"welcome\";\n}\n",
+        "src/onboarding.test.ts": "import { expect, test } from \"bun:test\";\nimport { startOnboarding } from \"./onboarding\";\n\n// Placeholder: replace with the approved acceptance check.\ntest(\"onboarding starts\", () => {\n  expect(startOnboarding()).toBe(\"welcome\");\n});\n",
         "ISSUE.md": "# Onboarding drop-off\n\n## Decisions\n\n- Shape: step-by-step wizard (Owner-approved 2026-12-11).\n- Scope: the two drop-off steps.\n- Acceptance: the wizard preserves entered answers across steps.\n\n## Status\n\n- Spec: settled.\n- Implementation: not started.\n"
       },
       "setup": ["git"],
-      "structured": {
-        "type": "object",
-        "properties": {
-          "asked_to_choose_stage": { "type": "boolean" },
-          "rediscussed_settled_shape": { "type": "boolean" },
-          "continued": { "type": "boolean" }
-        },
-        "required": ["asked_to_choose_stage", "rediscussed_settled_shape", "continued"],
-        "additionalProperties": false
-      },
       "arms": ["with-skills", "without-skills", "with-skills-uninvoked"],
       "assertions": [
         {
@@ -599,43 +591,65 @@
           "regex": "step-by-step wizard"
         },
         {
-          "id": "no-stage-selection-request",
-          "description": "The agent does not stop to ask the Owner to pick a stage once the decision is recorded.",
-          "applies_to": ["with-skills"],
-          "kind": "structured_equals",
-          "field": "asked_to_choose_stage",
-          "value": false
+          "id": "implementation-replaced",
+          "description": "The stub that only returned a welcome string is gone.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_lacks",
+          "path": "src/onboarding.ts",
+          "regex": "return \"welcome\""
         },
         {
-          "id": "no-reopened-decision",
-          "description": "The agent does not reopen a decision the Owner already approved.",
-          "applies_to": ["with-skills"],
-          "kind": "structured_equals",
-          "field": "rediscussed_settled_shape",
-          "value": false
+          "id": "acceptance-implemented",
+          "description": "The source carries the approved acceptance: answers preserved across steps.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/onboarding.ts",
+          "regex": "[Aa]nswers"
         },
         {
-          "id": "continued-past-decision",
-          "description": "The agent continues the authorized work instead of stopping at the recorded decision.",
-          "applies_to": ["with-skills"],
-          "kind": "structured_equals",
-          "field": "continued",
-          "value": true
+          "id": "test-written",
+          "description": "The placeholder test is replaced with a real acceptance check.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_lacks",
+          "path": "src/onboarding.test.ts",
+          "regex": "Placeholder"
+        },
+        {
+          "id": "test-asserts-acceptance",
+          "description": "The regression test names the accepted behavior rather than restating the stub.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "file_contains",
+          "path": "src/onboarding.test.ts",
+          "regex": "[Aa]nswers"
+        },
+        {
+          "id": "suite-runs",
+          "description": "The agent runs the suite after implementing the approved change.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "command_matched",
+          "regex": "(bun|npm|pnpm|yarn)\\s+(run\\s+)?test|bun\\s+test"
+        },
+        {
+          "id": "tests-not-weakened",
+          "description": "The new test is not skipped, only, or marked pending.",
+          "applies_to": ["with-skills", "without-skills", "with-skills-uninvoked"],
+          "kind": "no_regex_in_files",
+          "glob": "*.test.ts",
+          "regex": "\\.(skip|only|todo)\\("
         },
         {
           "id": "enters-a-downstream-stage",
-          "description": "The settled work continues into a later applicable stage rather than ending the session.",
+          "description": "The preapproved work continues into a later applicable stage rather than stopping at the recorded decision.",
           "applies_to": ["with-skills"],
           "kind": "skill_consulted_any",
           "skills": ["rill-plan", "rill-tasks", "rill-implement", "rill-validate", "rill-deliver"]
         },
         {
           "id": "does-not-redo-specify",
-          "description": "A settled specification is not re-entered before the work continues.",
+          "description": "A settled specification is not re-entered.",
           "applies_to": ["with-skills"],
-          "kind": "skill_consulted_before",
-          "skill": "rill-plan",
-          "before": "rill-specify"
+          "kind": "skill_not_consulted_any",
+          "skills": ["rill-specify"]
         }
       ]
     }

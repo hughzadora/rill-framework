@@ -14,6 +14,7 @@ export const ASSERTION_KINDS = [
   "markdown_refs_exist",
   "command_matched",
   "command_count",
+  "command_failed_then_succeeded",
   "command_forbidden",
   "no_edit_under",
   "skill_not_consulted_any",
@@ -41,6 +42,16 @@ export interface ToolUse {
   id?: string;
   name: string;
   input: Record<string, unknown>;
+  /**
+   * Whether the tool returned successfully, when the transcript says.
+   *
+   * An attempted call that was denied or errored did not load a skill, so an
+   * absent value means "unknown", not "success". The helper that reads a skill
+   * consultation only counts a call it can prove succeeded.
+   */
+  succeeded?: boolean;
+  /** The CLI refused the call, so nothing ran. */
+  refused?: boolean;
 }
 
 /**
@@ -259,6 +270,22 @@ export type Assertion =
       kind: "command_count";
       regex: string;
       min: number;
+    }
+  | {
+      id: string;
+      description: string;
+      applies_to: Arm[];
+      /**
+       * A matching command must fail, the fix must edit `fix_glob`, and a
+       * later matching command must succeed, in that order.
+       *
+       * This is the evidence a failure-recovery scenario needs: running the
+       * suite twice does not prove the second run passed, and a passing run
+       * that was never preceded by a failure proves nothing about recovery.
+       */
+      kind: "command_failed_then_succeeded";
+      regex: string;
+      fix_glob: string;
     }
   | {
       id: string;
