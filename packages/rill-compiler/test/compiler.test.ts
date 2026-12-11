@@ -1,448 +1,279 @@
-/**
- * Behavioral tests for the compiler package.
- *
- * These tests prove the acceptance contract: distinct inputs render distinct
- * outputs, every rendered command comes from the input document, invalid input
- * never renders, writes refuse undeclared or escaping paths, and the same
- * inputs always produce byte-identical output.
- */
-import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, expect, test } from "bun:test";
+import { readInput } from "../src/validate";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-  check,
-  compile,
-  readInput,
-  verifyRepositoryMatch,
-  writeOutputs,
-} from "../src/index";
-import type { ProjectInput } from "../src/types";
+import { tmpdir } from "node:os";
+import { check, compile, loadSchema, validateInput, verifyRepositoryMatch, writeOutputs } from "../src/index";
+import type { OutputFile, ProjectInput } from "../src/types";
 
 const PACKAGE_ROOT = resolve(import.meta.dir, "..");
+const TITLES = ["Overview", "Features", "Getting Started", "Usage", "Development", "Project Structure", "Contributing", "License"];
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 function repo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "rill-compiler-"));
-  mkdirSync(join(dir, ".git"), { recursive: true });
-  writeFileSync(join(dir, ".git", "config"), `[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n`);
-  return dir;
+  const root = mkdtempSync(join(tmpdir(), "rill-compiler-"));
+  roots.push(root);
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(root, ".git/config"), '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n');
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "widgets", version: "1.4.2" }));
+  mkdirSync(join(root, ".github"));
+  const metadata = { identity: { name: "Widgets", maturity: "experimental" }, readme_markers: [] };
+  writeFileSync(join(root, ".github/repo-metadata.json"), JSON.stringify(metadata));
+  return root;
 }
 
-function manifests(root: string, extra: Record<string, string> = {}): void {
-  mkdirSync(join(root, ".github"), { recursive: true });
-  writeFileSync(
-    join(root, "package.json"),
-    JSON.stringify({ name: "widgets", version: "1.4.2" }, null, 2),
-  );
-  writeFileSync(
-    join(root, ".github/repo-metadata.json"),
-    JSON.stringify(
-      {
-        identity: { name: "Widgets", maturity: "experimental" },
-        readme_markers: ["**Status:** Experimental, version {version}."],
-        writable: { description: "A Web widget kit." },
-      },
-      null,
-      2,
-    ),
-  );
-  for (const [path, content] of Object.entries(extra)) {
-    const abs = join(root, path);
-    mkdirSync(resolve(abs, ".."), { recursive: true });
-    writeFileSync(abs, content);
-  }
-}
-
-function webInput(overrides: Partial<ProjectInput> = {}): ProjectInput {
+function input(): ProjectInput {
   return {
-    schema_version: 1,
+    schema_version: 2,
     identity: {
       name: "Widgets",
-      tagline: "Build web widgets faster.",
-      description: "A Web widget kit for product teams.",
+      tagline: "Useful widgets",
+      description: "A widget library.",
       repository: "acme/widgets",
+      badges: [
+        { kind: "os", os: ["linux"] },
+        { kind: "release" },
+        { kind: "platform", platforms: ["claude-code"] },
+        { kind: "workflow", workflow: "release.yml" },
+        { kind: "license" },
+        { kind: "version" },
+      ],
     },
-    kind: "web",
     commands: {
       install: ["bun install"],
+      run: ["bun run start"],
       check: ["bun run check"],
       test: ["bun test"],
-      run: ["bun run dev"],
+      build: ["bun run build"],
     },
     sections: {
-      about: { enabled: true, content: "Widgets is a kit." },
-      "getting-started": { enabled: true, prerequisites: "Bun 1.x." },
-      usage: { enabled: true, content: "Use widgets." },
-      "license": { enabled: true, spdx: "MIT", path: "LICENSE" },
+      features: "Composable widgets.",
+      "getting-started": "Install dependencies.",
+      usage: "Import a widget.",
+      development: "Run development commands.",
+      "project-structure": "Source is in src/.",
+      contributing: "Open a pull request.",
+      license: { spdx: "MIT", path: "LICENSE" },
     },
     references: {
       "repo-metadata": ".github/repo-metadata.json",
       "package-manifest": "package.json",
       outputs: [{ path: "README.md", template: "readme" }],
     },
-    ...overrides,
-  } as ProjectInput;
+  };
 }
 
-function nonWebInput(): ProjectInput {
-  return webInput({
-    identity: {
-      name: "Toolchain CLI",
-      tagline: "Run checks without a browser.",
-      description: "A command line toolchain for local checks.",
-      repository: "acme/toolchain-cli",
-      homepage: "https://example.com/toolchain",
-    },
-    kind: "non-web",
-    commands: { install: ["bun install"], check: ["bun run check"], run: ["rill check"] },
-    sections: {
-      about: { enabled: true, content: "A CLI toolchain." },
-      "getting-started": { enabled: true },
-      usage: { enabled: true, content: "Run the toolchain." },
-      "changelog": { enabled: true, path: "CHANGELOG.md" },
-      "acknowledgments": { enabled: true, content: "Thanks to the community." },
-      license: { enabled: true, spdx: "Apache-2.0", path: "LICENSE" },
-    },
-  });
+function render(project: ProjectInput, root: string): string {
+  const result = compile(project, { repoRoot: root });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  return result.outputs[0].content;
 }
 
-describe("input validation", () => {
-  test("accepts a well-formed input document", () => {
-    const root = repo();
-    manifests(root);
-    const result = readInput(write(root, "input.json", webInput()), PACKAGE_ROOT);
-    expect(result.valid).toBe(true);
-  });
-
-  test("rejects an input document with a missing command group", () => {
-    const root = repo();
-    const bad = webInput();
-    delete (bad.commands as Record<string, unknown>).install;
-    const result = readInput(write(root, "input.json", bad), PACKAGE_ROOT);
-    expect(result.valid).toBe(false);
-    if (result.valid) return;
-    expect(result.diagnostics.length).toBeGreaterThan(0);
-    expect(result.diagnostics.every((d) => d.severity === "error")).toBe(true);
-  });
-
-  test("rejects a repository field that is not owner/repo", () => {
-    const root = repo();
-    manifests(root);
-    const bad = webInput();
-    bad.identity.repository = "https://github.com/acme/widgets";
-    const result = readInput(write(root, "input.json", bad), PACKAGE_ROOT);
-    expect(result.valid).toBe(false);
-  });
-
-  test("fails closed on unreadable input", () => {
-    const result = readInput("/definitely/missing/input.json", PACKAGE_ROOT);
-    expect(result.valid).toBe(false);
-    if (result.valid) return;
-    expect(result.diagnostics[0].code).toBe("input-unreadable");
-  });
+test("schema v2 renders exactly the fixed eight headings in order", () => {
+  const readme = render(input(), repo());
+  expect([...readme.matchAll(/^## (.+)$/gm)].map((match) => match[1])).toEqual(TITLES);
 });
 
-describe("compilation", () => {
-  test("renders the README from the input document and manifests", () => {
-    const root = repo();
-    manifests(root);
-    const result = compile(readValid(PACKAGE_ROOT, root, webInput()), { repoRoot: root });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const readme = result.outputs[0].content;
-    expect(readme).toContain("<h1>Widgets</h1>");
-    expect(readme).toContain("**Status:** Experimental, version 1.4.2.");
-    expect(readme).toContain("bun install");
-    expect(readme).toContain("## License");
-    expect(readme.startsWith("<!-- generated by rill-compiler")).toBe(true);
-
-    // Markdown structure survives rendering: the tagline and description stay
-    // separate paragraphs, and the status line is its own paragraph.
-    expect(readme).toContain("**Build web widgets faster.**\n\nA Web widget kit for product teams.");
-    expect(readme).toContain("A Web widget kit for product teams.\n\n**Status:**");
-    // No runaway blank lines anywhere in the document.
-    expect(readme).not.toMatch(/\n{4,}/);
-  });
-
-  test("omits the prerequisites paragraph without leaving blank lines", () => {
-    const root = repo();
-    manifests(root);
-    const input = webInput();
-    delete input.sections["getting-started"].prerequisites;
-    const result = compile(readValid(PACKAGE_ROOT, root, input), { repoRoot: root });
-    if (!result.ok) throw new Error("expected a successful compile");
-    const gettingStarted = /## Getting Started\n([\s\S]*?)### Installation/.exec(result.outputs[0].content);
-    expect(gettingStarted).not.toBeNull();
-    expect(gettingStarted![1].trim()).toBe("");
-  });
-
-  test("renders distinct output for a non-web project with different identity", () => {
-    const web = repo();
-    manifests(web);
-    const nonWeb = repo();
-    manifests(nonWeb);
-
-    const webResult = compile(readValid(PACKAGE_ROOT, web, webInput()), { repoRoot: web });
-    const nonWebResult = compile(readValid(PACKAGE_ROOT, nonWeb, nonWebInput()), { repoRoot: nonWeb });
-    expect(webResult.ok && nonWebResult.ok).toBe(true);
-    if (!webResult.ok || !nonWebResult.ok) return;
-    expect(webResult.outputs[0].content).not.toBe(nonWebResult.outputs[0].content);
-    expect(nonWebResult.outputs[0].content).toContain("<h1>Toolchain CLI</h1>");
-    expect(nonWebResult.outputs[0].content).toContain("## Changelog");
-    expect(nonWebResult.outputs[0].content).toContain("Apache-2.0");
-  });
-
-  test("renders byte-identical output for identical inputs", () => {
-    const first = repo();
-    const second = repo();
-    manifests(first);
-    manifests(second);
-    const a = compile(readValid(PACKAGE_ROOT, first, webInput()), { repoRoot: first });
-    const b = compile(readValid(PACKAGE_ROOT, second, webInput()), { repoRoot: second });
-    expect(a.ok && b.ok).toBe(true);
-    if (!a.ok || !b.ok) return;
-    expect(a.outputs[0].content).toBe(b.outputs[0].content);
-  });
-
-  test("optional sections that are not declared do not appear", () => {
-    const root = repo();
-    manifests(root);
-    const result = compile(readValid(PACKAGE_ROOT, root, webInput()), { repoRoot: root });
-    if (!result.ok) throw new Error("expected a successful compile");
-    expect(result.outputs[0].content).not.toContain("## Changelog");
-    expect(result.outputs[0].content).not.toContain("## Configuration");
-  });
-
-  test("every documented command comes from the input document", () => {
-    const root = repo();
-    manifests(root);
-    const result = compile(readValid(PACKAGE_ROOT, root, webInput()), { repoRoot: root });
-    if (!result.ok) throw new Error("expected a successful compile");
-    const readme = result.outputs[0].content;
-    const commands = [...readme.matchAll(/```sh\n([^\n]+)\n```/g)].map((m) => m[1]);
-    const input = webInput();
-    const documented = [...input.commands.install, ...input.commands.check!, ...input.commands.test!, ...input.commands.run!];
-    expect(commands.length).toBeGreaterThan(0);
-    for (const command of commands) expect(documented).toContain(command);
-  });
-
-  test("fails closed when the version source has no version", () => {
-    const root = repo();
-    mkdirSync(join(root, ".github"), { recursive: true });
-    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "widgets" }, null, 2));
-    writeFileSync(
-      join(root, ".github/repo-metadata.json"),
-      JSON.stringify({ identity: { name: "Widgets", maturity: "experimental" }, readme_markers: [] }, null, 2),
-    );
-    const result = compile(readValid(PACKAGE_ROOT, root, webInput()), { repoRoot: root });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.diagnostics.some((d) => d.code === "fact-missing-version")).toBe(true);
-  });
+test("all six badges render in canonical order regardless of declaration order", () => {
+  const readme = render(input(), repo());
+  const kinds = [...readme.matchAll(/<img src="https:\/\/img.shields.io\/([^"?]+)(?:\?[^"]*)?"/g)]
+    .map((match) => match[1]);
+  expect(kinds).toEqual([
+    "badge/version-1.4.2-blue",
+    "badge/license-MIT-blue",
+    "github/actions/workflow/status/acme/widgets/release.yml",
+    "github/v/release/acme/widgets",
+    "badge/platform-Claude_Code-blue",
+    "badge/OS-Linux-blue",
+  ]);
 });
 
-describe("drift check", () => {
-  test("check passes when the file matches and fails with a line when stale", () => {
-    const root = repo();
-    manifests(root);
-    const input = readValid(PACKAGE_ROOT, root, webInput());
-    const build = compile(input, { repoRoot: root });
-    if (!build.ok) throw new Error("expected a successful compile");
-    writeFileSync(join(root, "README.md"), build.outputs[0].content.replace("<h1>Widgets</h1>", "<h1>Widgetz</h1>"));
-
-    const result = check(input, { repoRoot: root });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.diagnostics[0].code).toBe("output-stale");
-    expect(result.diagnostics[0].message).toMatch(/differs from generated output at line \d+/);
-
-    writeFileSync(join(root, "README.md"), build.outputs[0].content);
-    expect(check(input, { repoRoot: root }).ok).toBe(true);
-  });
-
-  test("check reports a missing declared output instead of passing", () => {
-    const root = repo();
-    manifests(root);
-    const result = check(readValid(PACKAGE_ROOT, root, webInput()), { repoRoot: root });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.diagnostics[0].code).toBe("output-missing");
-  });
-
-  test("a docs-index output without a header or document list is rejected at the schema, never rendered empty", () => {
-    const root = repo();
-    manifests(root);
-    const input = webInput();
-    input.references.outputs.push({ path: "docs/index.md", template: "docs-index" });
-    const result = readInput(write(root, "input.json", input), PACKAGE_ROOT);
-    expect(result.valid).toBe(false);
-    if (result.valid) return;
-    expect(result.diagnostics.some((d) => d.code === "input-invalid" && d.message.includes("header"))).toBe(true);
-  });
+test("install, run, check, test, and build commands all render", () => {
+  const project = input();
+  const readme = render(project, repo());
+  for (const command of Object.values(project.commands).flat()) {
+    expect(readme).toContain(`\n${command}\n`);
+  }
 });
 
-describe("safe writes", () => {
-  test("writes only declared outputs", () => {
-    const root = repo();
-    manifests(root);
-    const input = readValid(PACKAGE_ROOT, root, webInput());
-    const result = compile(input, { repoRoot: root });
-    if (!result.ok) throw new Error("expected a successful compile");
-    expect(writeOutputs(result.outputs, input, { repoRoot: root })).toEqual([]);
-    expect(readFileSync(join(root, "README.md"), "utf8")).toContain("<h1>Widgets</h1>");
-  });
-
-  test("refuses a path that is not declared in references.outputs", () => {
-    const root = repo();
-    manifests(root);
-    const input = readValid(PACKAGE_ROOT, root, webInput());
-    const result = compile(input, { repoRoot: root });
-    if (!result.ok) throw new Error("expected a successful compile");
-    result.outputs[0].path = "docs/index.md";
-    const diagnostics = writeOutputs(result.outputs, input, { repoRoot: root });
-    expect(diagnostics.length).toBeGreaterThan(0);
-    expect(diagnostics[0].code).toBe("write-undeclared");
-    expect(existsSync(join(root, "docs/index.md"))).toBe(false);
-  });
-
-  test("refuses a path that escapes the repository root", () => {
-    const root = repo();
-    manifests(root);
-    const input = readValid(PACKAGE_ROOT, root, webInput());
-    const outputs = [{ path: "../escaped.md", content: "x", template: "readme" as const }];
-    const diagnostics = writeOutputs(outputs, input, { repoRoot: root });
-    expect(diagnostics.length).toBeGreaterThan(0);
-  });
-
-  test("refuses every write when any path fails a guard", () => {
-    const root = repo();
-    manifests(root);
-    const input = readValid(PACKAGE_ROOT, root, webInput());
-    const declared = { path: "README.md", content: "ok", template: "readme" as const };
-    const escaping = { path: "../escaped.md", content: "x", template: "readme" as const };
-    const diagnostics = writeOutputs([declared, escaping], input, { repoRoot: root });
-    expect(diagnostics.length).toBe(1);
-    expect(existsSync(join(root, "README.md"))).toBe(false);
-  });
+test("schema v2 rejects v1, configurable headings and non-root or duplicate outputs", () => {
+  const project = input();
+  const schema = loadSchema(PACKAGE_ROOT);
+  for (const invalid of [
+    { ...project, commands: undefined },
+    { ...project, commands: { ...project.commands, install: [] } },
+    { ...project, identity: { ...project.identity, repository: "https://github.com/acme/widgets" } },
+    { ...project, schema_version: 1 },
+    { ...project, sections: { ...project.sections, order: TITLES } },
+    { ...project, sections: { ...project.sections, extra: [] } },
+    { ...project, references: { ...project.references, outputs: [] } },
+    { ...project, references: { ...project.references, outputs: [{ path: "docs/README.md", template: "readme" }] } },
+    { ...project, references: { ...project.references, outputs: [...project.references.outputs, ...project.references.outputs] } },
+  ]) {
+    expect(validateInput(schema, invalid).valid).toBe(false);
+  }
 });
 
-describe("repository identity guard", () => {
-  test("accepts the checkout whose origin matches the input", () => {
-    const root = repo();
-    manifests(root);
-    expect(verifyRepositoryMatch(readValid(PACKAGE_ROOT, root, webInput()), { repoRoot: root })).toEqual([]);
-  });
-
-  test("rejects the wrong repository", () => {
-    const root = repo();
-    manifests(root);
-    const input = webInput();
-    input.identity.repository = "someone/else";
-    const diagnostics = verifyRepositoryMatch(input, { repoRoot: root });
-    expect(diagnostics.length).toBe(1);
-    expect(diagnostics[0].code).toBe("wrong-repository");
-  });
-
-  test("rejects remote-facing work when the origin cannot be read", () => {
-    const root = repo();
-    manifests(root);
-    writeFileSync(join(root, ".git/config"), "");
-    const diagnostics = verifyRepositoryMatch(readValid(PACKAGE_ROOT, root, webInput()), { repoRoot: root });
-    expect(diagnostics[0].code).toBe("origin-unreadable");
-  });
+test("readInput fails closed when the config file is missing", () => {
+  expect(readInput(join(repo(), "missing.json"), PACKAGE_ROOT)).toMatchObject({ valid: false, diagnostics: [{ code: "input-unreadable" }] });
 });
 
-describe("docs-index rendering", () => {
-  test("renders the declared documents as a table with links and purposes", () => {
-    const root = repo();
-    manifests(root);
-    const input = webInput();
-    input.references.outputs.push({
-      path: "docs/index.md",
-      template: "docs-index",
-      header: "## Documents",
-      documents: [
-        { title: "Usage guide", path: "guides/usage.md", purpose: "How to run the product" },
-      ],
+test("direct compilation rejects unsafe identity and output declarations", () => {
+  const root = repo();
+  const invalidIdentity = input();
+  invalidIdentity.identity.repository = "https://example.com/acme/widgets";
+  expect(compile(invalidIdentity, { repoRoot: root })).toMatchObject({ ok: false, diagnostics: [{ code: "identity-repository-shape" }] });
+  const invalidOutputs = input();
+  invalidOutputs.references.outputs = [] as unknown as ProjectInput["references"]["outputs"];
+  expect(compile(invalidOutputs, { repoRoot: root })).toMatchObject({ ok: false, diagnostics: [{ code: "output-declaration-invalid" }] });
+});
+
+test.each(["## Extra", "   ## Extra", "Extra\n-----", "<h2>Extra</h2>", "<H2>Extra</H2>", "<h2>Unclosed", "```text\nUnclosed"])(
+  "rejects prose that changes the rendered heading structure: %s",
+  (features) => {
+    const project = input();
+    project.sections.features = features;
+    expect(compile(project, { repoRoot: repo() })).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "readme-heading-structure" }],
     });
-    const generated = compile(readValid(PACKAGE_ROOT, root, input), { repoRoot: root });
-    if (!generated.ok) throw new Error(`expected a successful compile: ${JSON.stringify(generated.diagnostics)}`);
-    const index = generated.outputs.find((output) => output.template === "docs-index");
-    if (!index) throw new Error("no docs-index output");
-    expect(index.content).toContain("## Documents");
-    expect(index.content).toContain("[Usage guide](guides/usage.md)");
-    expect(index.content).toContain("How to run the product");
-  });
+  },
+);
 
-  test("rejects a docs-index output that declares no header or documents", () => {
-    const root = repo();
-    manifests(root);
-    const input = webInput();
-    input.references.outputs.push({ path: "docs/index.md", template: "docs-index" });
-    const result = readInput(write(root, "input.json", input), PACKAGE_ROOT);
-    expect(result.valid).toBe(false);
+test("ignores literal headings in comments, attributes, and code without changing the Markdown", () => {
+  const project = input();
+  const features = '<!-- <h2>Comment</h2> -->\n\n<div title="<h2>Attribute</h2>">Text</div>\n\n`<h2>Code</h2>`';
+  project.sections.features = features;
+  const result = compile(project, { repoRoot: repo() });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.outputs[0].content).toContain(features);
+});
+
+test("renders Markdown punctuation in the project name without adding a section", () => {
+  const project = input();
+  project.identity.name = "## Widgets";
+  project.identity.tagline = "Description\n\n## Still text";
+  const result = compile(project, { repoRoot: repo() });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.outputs[0].content).toContain("<h1>## Widgets</h1>");
+  expect(result.outputs[0].content).toContain("<strong>Description ## Still text</strong>");
+  expect(result.outputs[0].content.match(/^## /gm)).toHaveLength(8);
+});
+
+test("rejects a non-relative license target even when there is no license badge", () => {
+  const project = input();
+  delete project.identity.badges;
+  project.sections.license.path = "https://example.com/LICENSE";
+  expect(compile(project, { repoRoot: repo() })).toMatchObject({
+    ok: false,
+    diagnostics: [{ code: "license-target-unsafe" }],
   });
 });
 
-function write(root: string, name: string, value: unknown): string {
-  const path = join(root, name);
-  writeFileSync(path, JSON.stringify(value, null, 2));
-  return path;
-}
+test("allows subsections and keeps commands with backticks fenced", () => {
+  const project = input();
+  project.sections.features = "### Details";
+  project.commands.build = ["printf '%s\\n' '```'", "## shell comment"];
+  const result = compile(project, { repoRoot: repo() });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.outputs[0].content).toContain("### Details");
+  expect(result.outputs[0].content).toContain("````sh\n");
+});
 
-function readValid(packageRoot: string, root: string, value: ProjectInput): ProjectInput {
-  const result = readInput(write(root, "input.json", value), packageRoot);
-  if (!result.valid) throw new Error(`fixture input rejected: ${JSON.stringify(result.diagnostics)}`);
-  return result.input;
-}
-describe("ordered sections", () => {
-  test("renders extras in the declared order with correct TOC anchors", () => {
-    const root = repo();
-    manifests(root);
-    const input = webInput();
-    input.sections.order = ["about", "extra:install", "getting-started", "usage", "license"];
-    input.sections.extra = [
-      { id: "install", title: "Install", enabled: true, content: "Add the marketplace and install the plugin.", children: ["Claude Code", "Oh My Pi"] },
-    ];
-    const result = compile(readValid(PACKAGE_ROOT, root, input), { repoRoot: root });
-    if (!result.ok) throw new Error(`expected a successful compile: ${JSON.stringify(result.diagnostics)}`);
-    const readme = result.outputs[0].content;
-    const headings = [...readme.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-    expect(headings).toEqual(["About The Project", "Install", "Getting Started", "Usage", "License"]);
-    // The anchor consumers link to must exist as a heading, and the TOC must
-    // reference the slug, not the literal title.
-    expect(readme).toContain('<a href="#install">Install</a>');
-    expect(readme).toContain('<a href="#claude-code">Claude Code</a>');
-  });
+test("root README is required and stale output is detected", () => {
+  const root = repo();
+  const project = input();
+  expect(check(project, { repoRoot: root })).toMatchObject({ ok: false, diagnostics: [{ code: "output-missing" }] });
+  const result = compile(project, { repoRoot: root });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(writeOutputs(result.outputs, project, { repoRoot: root })).toEqual([]);
+  expect(check(project, { repoRoot: root }).ok).toBe(true);
+  writeFileSync(join(root, "README.md"), "stale");
+  const stale = check(project, { repoRoot: root });
+  expect(stale).toMatchObject({ ok: false, diagnostics: [{ code: "output-stale" }] });
+  if (!stale.ok) expect(stale.diagnostics[0].message).toContain("line 1");
+});
 
-  test("rejects an order entry that names a section the project does not have", () => {
-    const root = repo();
-    manifests(root);
-    const input = webInput();
-    input.sections.order = ["about", "extra:missing"];
-    input.sections.extra = [];
-    const result = compile(readValid(PACKAGE_ROOT, root, input), { repoRoot: root });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.diagnostics[0].code).toBe("order-unknown-section");
-    expect(result.diagnostics[0].message).toContain("extra:missing");
-  });
+test("writes refuse paths other than root README", () => {
+  const root = repo();
+  const output = { path: "../escape.md", template: "readme", content: "bad" } as OutputFile;
+  expect(writeOutputs([output], input(), { repoRoot: root })[0].code).toBe("write-undeclared");
+  expect(existsSync(join(root, "README.md"))).toBe(false);
+});
 
-  test("omits a disabled extra from both the body and the table of contents", () => {
-    const root = repo();
-    manifests(root);
-    const input = webInput();
-    input.sections.extra = [
-      { id: "internal-notes", title: "Internal notes", enabled: false, content: "Draft." },
-      { id: "install", title: "Install", enabled: true, content: "Install it." },
-    ];
-    const result = compile(readValid(PACKAGE_ROOT, root, input), { repoRoot: root });
-    if (!result.ok) throw new Error("expected a successful compile");
-    const readme = result.outputs[0].content;
-    expect(readme).toContain("## Install");
-    expect(readme).not.toContain("Internal notes");
-    // Unlisted extras append after the built-in sections.
-    const headings = [...readme.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-    expect(headings[headings.length - 1]).toBe("Install");
+test("refuses the whole write when any output fails the guard", () => {
+  const root = repo();
+  const project = input();
+  const readme = join(root, "README.md");
+  writeFileSync(readme, "previous README");
+  const valid = { path: "README.md", template: "readme", content: "replacement" } as OutputFile;
+  const invalid = { path: "../escape.md", template: "readme", content: "outside" } as OutputFile;
+  expect(writeOutputs([valid, invalid], project, { repoRoot: root })).toMatchObject([{ code: "write-undeclared" }]);
+  expect(readFileSync(readme, "utf8")).toBe("previous README");
+  expect(existsSync(join(root, "..", "escape.md"))).toBe(false);
+});
+
+test("direct writes reject extra output declarations without changing the README", () => {
+  const root = repo();
+  const project = input();
+  const result = compile(project, { repoRoot: root });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  const readme = join(root, "README.md");
+  writeFileSync(readme, "previous README");
+  project.references.outputs.push(project.references.outputs[0]);
+  expect(writeOutputs(result.outputs, project, { repoRoot: root })).toMatchObject([{ code: "write-undeclared" }]);
+  expect(readFileSync(readme, "utf8")).toBe("previous README");
+});
+
+test("rebuilding preserves README permissions", () => {
+  const root = repo();
+  const project = input();
+  const path = join(root, "README.md");
+  writeFileSync(path, "old");
+  chmodSync(path, 0o664);
+  const originalMode = statSync(path).mode & 0o777;
+  const result = compile(project, { repoRoot: root });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(writeOutputs(result.outputs, project, { repoRoot: root })).toEqual([]);
+  expect(statSync(path).mode & 0o777).toBe(originalMode);
+});
+
+test("build and check refuse a symlink in place of the root README", () => {
+  const root = repo();
+  const project = input();
+  const target = join(root, "untouched.md");
+  writeFileSync(target, "unchanged");
+  symlinkSync(target, join(root, "README.md"));
+  const result = compile(project, { repoRoot: root });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(writeOutputs(result.outputs, project, { repoRoot: root })[0].code).toBe("output-unsafe");
+  expect(check(project, { repoRoot: root })).toMatchObject({ ok: false, diagnostics: [{ code: "output-unsafe" }] });
+  expect(readFileSync(target, "utf8")).toBe("unchanged");
+});
+
+test("missing canonical version fails closed", () => {
+  const root = repo();
+  writeFileSync(join(root, "package.json"), "{}");
+  expect(compile(input(), { repoRoot: root })).toMatchObject({
+    ok: false,
+    diagnostics: [{ code: "fact-missing-version" }],
   });
+});
+
+test("remote identity guard checks the canonical repository", () => {
+  const root = repo();
+  const project = input();
+  expect(verifyRepositoryMatch(project, { repoRoot: root })).toEqual([]);
+  project.identity.repository = "wrong/repo";
+  expect(verifyRepositoryMatch(project, { repoRoot: root })[0].code).toBe("wrong-repository");
+  rmSync(join(root, ".git/config"));
+  expect(verifyRepositoryMatch(project, { repoRoot: root })[0].code).toBe("origin-unreadable");
+});
+
+test("rendering is deterministic", () => {
+  expect(render(input(), repo())).toBe(render(input(), repo()));
 });

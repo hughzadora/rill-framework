@@ -1,13 +1,14 @@
 ---
 name: rill-heritage
 description: Maintain a concise, schema-validated record of the upstream tools, ideas, standards, and people a project builds on, why they matter, and how they are integrated. Use on project creation or migration, when adopting or changing a dependency or design idea, and during maintenance.
+disable-model-invocation: true
 ---
 
 # Heritage
 
-Every Rill-driven project records its lineage: the tools, ideas, standards, and people it builds on, why they matter, and where they are actually integrated. The record is part of the project's own documentation, not a second legal-notices file and not a version inventory.
+Use after an explicit Rill invocation or trusted project opt-in.
 
-Apply the [shared philosophy](../rill/SKILL.md#the-philosophy), especially the stewardship extension. Use [contracts](../rill/references/contracts.md) for the register's schema and drift rules.
+Every Rill-driven project records its lineage: the tools, ideas, standards, and people it builds on, why they matter, and where they are actually integrated. The record is part of the project's own documentation, not a second legal-notices file and not a version inventory.
 
 ## When to invoke
 

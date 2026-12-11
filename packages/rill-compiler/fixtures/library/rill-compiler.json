@@ -1,13 +1,30 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "identity": {
     "name": "Atelier",
     "tagline": "Composition primitives for typed agents.",
     "description": "A small library that supplies composition primitives for typed agent runtimes.",
     "repository": "hughzadora/rill-atelier",
-    "badges": [{ "kind": "license", "label": "license" }, { "kind": "version", "label": "version" }, { "kind": "release" }, { "kind": "platform", "platforms": ["codex-catalog"] }]
+    "badges": [
+      {
+        "kind": "license",
+        "label": "license"
+      },
+      {
+        "kind": "version",
+        "label": "version"
+      },
+      {
+        "kind": "release"
+      },
+      {
+        "kind": "platform",
+        "platforms": [
+          "codex-catalog"
+        ]
+      }
+    ]
   },
-  "kind": "library",
   "commands": {
     "install": [
       "bun add atelier"
@@ -20,36 +37,13 @@
     ]
   },
   "sections": {
-    "about": {
-      "enabled": true,
-      "content": "Atelier is a library."
-    },
-    "getting-started": {
-      "enabled": true,
-      "prerequisites": "Bun 1.4 or newer."
-    },
-    "usage": {
-      "enabled": true,
-      "content": "Import the primitives."
-    },
-    "architecture": {
-      "enabled": true,
-      "content": "Three modules."
-    },
-    "roadmap": {
-      "enabled": true,
-      "content": "Tracked in issues."
-    },
-    "contributing": {
-      "enabled": true,
-      "content": "Open an issue first."
-    },
-    "support": {
-      "enabled": true,
-      "content": "Use issues."
-    },
+    "features": "A small library that supplies composition primitives for typed agent runtimes.",
+    "getting-started": "Bun 1.4 or newer.",
+    "usage": "Import the primitives.",
+    "development": "",
+    "project-structure": "",
+    "contributing": "Open an issue first.",
     "license": {
-      "enabled": true,
       "spdx": "MIT",
       "path": "LICENSE"
     }

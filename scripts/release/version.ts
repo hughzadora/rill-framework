@@ -59,6 +59,7 @@ const RELEASED_PREFIXES = [
   "plugin.json",
   ".claude-plugin/",
   ".agents/plugins/",
+  "hooks/",
   "skills/",
   "packages/rill-compiler/",
 ];
@@ -160,7 +161,7 @@ export function allocate(previous: string, input: ReleaseInput): Allocation {
     return {
       ok: false,
       skipped: true,
-      reason: "no released path changed: Skills, plugin manifests, and the compiler package are untouched",
+      reason: "no released path changed: skills, hooks, plugin manifests, and the compiler package are untouched",
     };
   }
   const classification = classify(input.commits);

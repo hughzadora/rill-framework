@@ -2,7 +2,7 @@
 
 A contract is the agreed shape, meaning, and behavior of an interface between parts of a system, or between the system and its users. Define it before the production logic that depends on it, and keep exactly one authoritative source for it.
 
-Contract-first is how Rill applies foundational thinking, boundary discipline, and type-system discipline at a real boundary. It is a practice, not a fourth extension: the philosophy, its three extensions, and their counts are fixed in [rill](../SKILL.md).
+Apply contract-first design when introducing or changing a boundary other components depend on.
 
 ## Contract-first
 

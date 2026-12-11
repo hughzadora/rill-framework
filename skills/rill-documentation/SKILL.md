@@ -1,11 +1,12 @@
 ---
 name: rill-documentation
 description: Maintain one validated Markdown documentation system with YAML frontmatter, explicit document states, a deterministic index, archive, and supersession. Use when creating or changing project documentation, product or architecture decisions, or Mermaid diagrams.
+disable-model-invocation: true
 ---
 
 # Documentation lifecycle
 
-Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) here. Minimize reader load, encode lessons in structure, and keep upstream lineage accurate; a document that duplicates another authority adds load rather than clarity.
+Use after an explicit Rill invocation or trusted project opt-in.
 
 Maintain one Markdown documentation system per project. Markdown files with shared YAML frontmatter are the only maintained document format; do not add a second specification tree, a separate diagrams directory, or a Markdown task tracker that duplicates GitHub Issue status. Adopt only the document types a project needs.
 

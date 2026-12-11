@@ -1,10 +1,3 @@
-/**
- * Behavioral acceptance for verified README badges.
- *
- * These checks exercise the public compiler path: schema validation rejects
- * unsafe declarations, and rendering derives deterministic linked images from
- * validated input and canonical manifests without network access.
- */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +21,7 @@ function staged(overrides: Partial<ProjectInput> = {}, version = "1.4.2-beta.1")
     JSON.stringify({ identity: { name: "Widgets", maturity: "experimental" }, readme_markers: [] }),
   );
   const input: ProjectInput = {
-    schema_version: 1,
+    schema_version: 2,
     identity: {
       name: "Widgets",
       tagline: "Build web widgets faster.",
@@ -37,13 +30,15 @@ function staged(overrides: Partial<ProjectInput> = {}, version = "1.4.2-beta.1")
       badges: [{ kind: "version" }, { kind: "license" }],
       ...overrides.identity,
     },
-    kind: "web",
     commands: { install: ["bun install"] },
     sections: {
-      about: { enabled: true, content: "Widgets is a kit." },
-      "getting-started": { enabled: true },
-      usage: { enabled: true, content: "Use widgets." },
-      license: { enabled: true, spdx: "MIT", path: "LICENSE" },
+      features: "Widgets is a kit.",
+      "getting-started": "",
+      usage: "Use widgets.",
+      development: "",
+      "project-structure": "",
+      contributing: "",
+      license: { spdx: "MIT", path: "LICENSE" },
       ...overrides.sections,
     },
     references: {
@@ -66,12 +61,6 @@ function render(root: string, input: ProjectInput): string {
   return result.outputs[0].content;
 }
 
-/**
- * Return the line containing an img whose src is hosted on img.shields.io,
- * checking the parsed hostname rather than a substring of the URL. Every img
- * tag on the line is considered, and attributes are matched by name so src
- * need not come first and may use single or double quotes.
- */
 export function shieldsBadgeLine(readme: string): string | undefined {
   for (const line of readme.split("\n")) {
     for (const tag of line.matchAll(/<img\b[^>]*>/gi)) {
@@ -84,7 +73,6 @@ export function shieldsBadgeLine(readme: string): string | undefined {
         try {
           if (new URL(src).hostname === "img.shields.io") return line;
         } catch {
-          // An unparseable src is not a badge image; keep scanning other tags.
           continue;
         }
       }
@@ -93,7 +81,6 @@ export function shieldsBadgeLine(readme: string): string | undefined {
   return undefined;
 }
 
-/** Return the badge row by its exact image host, not by a substring anywhere in a URL. */
 function badgeRow(readme: string): string {
   const row = shieldsBadgeLine(readme);
   if (!row) throw new Error("no badge row rendered");
@@ -111,7 +98,7 @@ describe("README badges", () => {
     expect(shieldsBadgeLine(`intro\n${line}\noutro`)).toBeUndefined();
   });
 
-  test("derives version and license badges from canonical facts in declared order", () => {
+  test("derives version and license badges from canonical facts in canonical order", () => {
     const { root, input } = staged();
     const row = badgeRow(render(root, input));
     expect(row).toContain("https://img.shields.io/badge/version-1.4.2--beta.1-blue");
@@ -153,8 +140,6 @@ describe("README badges", () => {
     const row = badgeRow(render(root, input));
     expect(row).toContain("https://img.shields.io/github/v/release/acme/widgets?label=GitHub+release");
     expect(row).toContain('href="https://github.com/acme/widgets/releases/tag/v1.4.2-beta.1"');
-    // The image is the dynamic endpoint: it renders the repository's latest
-    // release, so the alt names both roles instead of asserting they agree.
     expect(row).toContain(
       "GitHub Release for declared version 1.4.2-beta.1; the image shows the latest release; not an npm publication claim",
     );
@@ -269,24 +254,17 @@ describe("README badges", () => {
   });
 
   test("schema rejects an unknown kind, an arbitrary URL, an unsafe workflow filename, and unqualified workflow text, unknown platforms or operating systems, and arbitrary URLs", () => {
-    const cases: ProjectInput["identity"]["badges"] = [
-      // A closed kind set is the contract: widening it must fail here.
-      [{ kind: "downloads" } as never],
-      [{ kind: "release", src: "https://evil.invalid" } as never],
-      [{ kind: "version", src: "https://evil.invalid" } as never],
+    const cases = [
+      [{ kind: "downloads" }],
+      [{ kind: "release", src: "https://evil.invalid" }],
+      [{ kind: "version", src: "https://evil.invalid" }],
       [{ kind: "platform", platforms: ["unknown-host"] }],
       [{ kind: "platform" }],
       [{ kind: "os", os: ["plan9"] }],
       [{ kind: "os" }],
       [{ kind: "os", os: ["linux"], alt: "runs anywhere" }],
-      // The wording contract is enforced by the schema, not only by the
-      // renderer default: each of these authored strings would overstate what
-      // the compiler verified, and the pattern exists to refuse them. Without
-      // these cases, flipping a pattern back to the looser wording still passes.
       [{ kind: "platform", platforms: ["claude-code"], alt: "Supported platforms: Claude Code" }],
       [{ kind: "platform", platforms: ["claude-code"], alt: "platforms: Claude Code" }],
-      // The no-npm-publication claim is derived from canonical facts, so a
-      // consumer must not be able to author alt text that defeats it.
       [{ kind: "release", alt: "Published to npm" }],
       [{ kind: "workflow" }],
       [{ kind: "workflow", workflow: "../../outside.yml" }],
@@ -301,8 +279,8 @@ describe("README badges", () => {
     ];
     for (const badges of cases) {
       const root = mkdtempSync(join(tmpdir(), "rill-badge-invalid-"));
-      const input = staged(undefined, "1.4.2").input;
-      input.identity.badges = badges;
+      const project = staged(undefined, "1.4.2").input;
+      const input = { ...project, identity: { ...project.identity, badges } };
       const config = join(root, "input.json");
       writeFileSync(config, JSON.stringify(input));
       const result = readInput(config, PACKAGE_ROOT);
@@ -316,7 +294,7 @@ describe("README badges", () => {
     const result = compile(input, { repoRoot: root });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.diagnostics.some((d) => d.code === "badge-license-target-unsafe")).toBe(true);
+    expect(result.diagnostics.some((d) => d.code === "license-target-unsafe")).toBe(true);
   });
 
   test("identical validated inputs render byte-identical badge output", () => {

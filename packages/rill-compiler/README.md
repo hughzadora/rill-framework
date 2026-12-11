@@ -3,130 +3,63 @@
 
 <div align="center">
   <h1>rill-compiler</h1>
-  <p><strong>Contract-driven project compiler: validated inputs in, deterministic README and docs index out.</strong></p>
+  <p><strong>Generate and check a canonical README from validated project data.</strong></p>
   <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.4.1-blue" alt="Version 0.4.1 from the declared version source" /></a> <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow (manual dispatch available) status" /></a> <a href="https://github.com/hughzadora/rill-framework/releases/tag/v0.4.1"><img src="https://img.shields.io/github/v/release/hughzadora/rill-framework?label=GitHub+release" alt="GitHub Release for declared version 0.4.1; the image shows the latest release; not an npm publication claim" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/platform-Claude_Code_%7C_OMP_%7C_Codex_catalog-blue" alt="Declared platforms: Claude Code, OMP, Codex catalog" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/OS-macOS_%7C_Linux_%7C_Windows-blue" alt="Operating systems: macOS, Linux, Windows" /></a></p>
   <p><a href="https://github.com/hughzadora/rill-framework/issues">Report a bug or request a feature</a></p>
 </div>
-<details>
-  <summary>Table of Contents</summary>
 
-  <ol>
-    <li><a href="#about-the-project">About The Project</a>    </li>
-    <li><a href="#getting-started">Getting Started</a>      <ul>
-        <li><a href="#installation">Installation</a></li>
-        <li><a href="#verify">Verify</a></li>
-        <li><a href="#test">Test</a></li>
-      </ul>    </li>
-    <li><a href="#usage">Usage</a>    </li>
-    <li><a href="#configuration">Configuration</a>    </li>
-    <li><a href="#architecture">Architecture</a>    </li>
-    <li><a href="#support">Support</a>    </li>
-    <li><a href="#license">License</a>    </li>
-    <li><a href="#acknowledgments">Acknowledgments</a>    </li>
-  </ol>
-</details>
+## Overview
 
-## About The Project
-
-**Contract-driven project compiler: validated inputs in, deterministic README and docs index out.**
-
-One validated input document describes a consumer project; the package renders its README and docs index from that document plus the consumer's own canonical manifests. The same package builds Web, non-Web, and library projects without model calls, network access, or a Framework checkout.
+The compiler reads a schema-v2 configuration and consumer-owned manifests. It builds a root README offline with Bun.
 
 **Status:** Experimental, version 0.4.1.
 
+## Features
+
+Validates schema-v2 project facts and renders a deterministic README with a fixed eight-heading structure and canonical badge order.
+
 ## Getting Started
 
-Bun 1.x. Rendering and checking need no network and no Framework checkout. Semgrep is only needed for the Framework repository's own anti-bypass gate.
-
-### Installation
+Install a pinned tarball from a GitHub Release that supports schema v2.
 
 ```sh
-bun add -d rill-compiler@<released version>
+bun add -d ./rill-compiler-<version>.tgz
 ```
 
-### Verify
+## Usage
+
+Create `rill-compiler.json` using the [input schema](src/schema/input.schema.json). Run the build after editing the input and use check in CI to detect drift.
+
+## Development
+
+Run the compiler test suite with `bun test`.
+
+Check
 
 ```sh
 rill-compiler check --config rill-compiler.json
 ```
 
-### Test
+Test
 
 ```sh
 bun test
 ```
 
-## Usage
-
-**Build** renders every output declared in `references.outputs` and writes it:
+Build
 
 ```sh
-rill-compiler build --config rill-compiler.json --root .
+rill-compiler build --config rill-compiler.json
 ```
 
-**Check** renders and compares without writing, exiting non-zero on drift:
+## Project Structure
 
-```sh
-rill-compiler check --config rill-compiler.json --root .
-```
+`src/` validates project data and renders the README. `bin/` contains the CLIs and `fixtures/` contains example inputs.
 
-**Guard a remote-facing run** (for example before a metadata sync) by proving the checkout is the repository the input names:
+## Contributing
 
-```sh
-rill-compiler build --config rill-compiler.json --root . --verify-remote
-```
-
-Exit codes: `0` success, `1` diagnostics, `2` usage error. Diagnostics are structured lines of `code`, `path`, and `message`, for example:
-
-```text
-FAIL\toutput-stale\tREADME.md\tdiffers from generated output at line 12; rebuild from the input document
-```
-
-| Code | Meaning |
-| --- | --- |
-| `input-unreadable`, `input-invalid` | The input document is missing or fails the schema; nothing renders. |
-| `fact-missing-version`, `fact-unreadable-version-source`, `fact-unreadable-repo-metadata` | A canonical manifest the compiler reads is missing or malformed. |
-| `output-missing`, `output-stale` | A declared output is absent, or differs from the render at the reported line. |
-| `write-undeclared`, `write-escapes-root` | A write would touch an undeclared path or leave the repository root; every write is refused. |
-| `order-unknown-section` | `sections.order` names a section this project does not have. |
-| `wrong-repository`, `origin-unreadable` | Raised only with `--verify-remote`: remote-facing work must stop here. |
-
-## Configuration
-
-The input document is validated against `src/schema/input.schema.json` (JSON Schema 2020-12) before anything is rendered. Its shape:
-
-| Field | Purpose |
-| --- | --- |
-| `identity` | `name`, `tagline`, `description`, `repository` as `owner/repo`, optional `homepage` and ordered `badges`. |
-| `identity.badges` | Optional `version`, `license`, `workflow`, `release`, `platform`, and `os` declarations with optional `label`/`alt`, required `workflow` filename for workflow badges, and required allowlisted `platforms` or `os` values for platform and operating-system badges. The renderer derives all image and target URLs from this input, the canonical version source, and the license section; no arbitrary URL is accepted. A workflow badge reflects GitHub Actions status at view time and must be described as a release workflow with manual dispatch available. A release badge links to the GitHub Release for the declared version without implying npm publication; a platform badge lists only allowlisted host platforms with catalog-only status described separately; an operating-system badge states the consumer-declared operating systems and is not proof of tested support; platform and operating-system badges are worded `Declared platforms:` and `Operating systems:` so an allowlisted entry is never described as verified support, and a release badge accepts no authored alt text because its no-npm-publication wording is derived from canonical facts. A release badge's image is the dynamic GitHub endpoint and shows the repository's latest release, while its link names the declared version's tag. The compiler does not verify release existence, npm publication, status, host CLI flows, or operating-system support at build time. |
-| `kind` | `web`, `non-web`, or `library`; selects example shape, not a template fork. |
-| `commands` | Exact install/check/test/run/build commands. Every rendered example comes from here. |
-| `sections` | Ordered content blocks. `order` declares the sequence; `extra` holds consumer-authored sections with their own titles; the built-in keys cover the common set. `enabled: false` omits a section entirely. |
-| `references` | Paths to the consumer's canonical manifests and every path the compiler may write. |
-
-A `docs-index` output carries its `header` and `documents` in the input document, so the compiler never invents a document list.
-
-Read more: [the input schema](src/schema/input.schema.json) is the authority, and the package's own tests exercise it from both sides.
-
-## Architecture
-
-- [`src/validate.ts`](src/validate.ts) compiles the schema and returns structured diagnostics; invalid input never reaches a renderer.
-- [`src/facts.ts`](src/facts.ts) reads version, maturity, README markers, and the checkout's origin from consumer-owned files.
-- [`src/compile.ts`](src/compile.ts) renders Markdown from Eta templates with no clock, randomness, or network in the render path.
-- [`src/badges.ts`](src/badges.ts) derives linked Shields and GitHub URLs from validated badge declarations and canonical facts; it never fetches status.
-- [`src/index.ts`](src/index.ts) exposes `compile`, `check`, `writeOutputs`, and `verifyRepositoryMatch`. Validation and diagnostics precede the first write; one failing guard refuses every write.
-- [`bin/rill-compiler.ts`](bin/rill-compiler.ts) is the CLI a consumer installs.
-
-Upstream lineage is recorded in the Framework's [heritage register](../../skills/rill-heritage/references/register.json); the README renderer follows readme-md-generator's input/renderer separation, and the portal and manual shape follow ponytail and rumdl as references.
-
-## Support
-
-Report defects and propose changes through [issues](https://github.com/hughzadora/rill-framework/issues) in the Framework repository.
+Report compiler defects and propose changes through the Framework GitHub repository.
 
 ## License
 
-rill-compiler is licensed under [MIT](../../LICENSE).
-
-## Acknowledgments
-
-[Eta](https://github.com/bgub/eta) renders the templates, [Ajv](https://github.com/ajv-validator/ajv) validates the input, [Shields.io](https://github.com/badges/shields) serves the linked badge images, and the ideas come from [readme-md-generator](https://github.com/kefranabg/readme-md-generator), [ponytail](https://github.com/dietrichgebert/ponytail), and [rumdl](https://github.com/rvben/rumdl) — all cited with pinned revisions in the heritage register.
+Licensed under <a href="../../LICENSE">MIT</a>.

@@ -6,7 +6,7 @@
     {
       "name": "rill-framework",
       "source": "./",
-      "description": "Spec-driven engineering skills for product discovery, implementation, verification, and delivery."
+      "description": "Spec-driven engineering skills and a deterministic README compiler."
     }
   ]
 }

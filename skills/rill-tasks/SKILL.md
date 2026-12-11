@@ -1,11 +1,12 @@
 ---
 name: rill-tasks
 description: Turn approved scope into bounded native GitHub issues and verify issue metadata, relationships, linked branches, PRs, and checks using Git and gh. Use before substantial GitHub implementation and for verifying delivery links.
+disable-model-invocation: true
 ---
 
 # Tasks
 
-Apply the [shared philosophy](../rill/SKILL.md#the-philosophy) at this stage. Sequence work into verifiable units, separate before serializing shared state, and build the lever for repeated operations; keep one writer per branch and the issue as record, not lock.
+Use after an explicit Rill invocation or trusted project opt-in.
 
 Start from approved scope, acceptance criteria and applicable contracts from [Plan](../rill-plan/SKILL.md); when resuming, reuse the decisions and existing native issue. Split only genuinely independent or ordered delivery units, each with observable acceptance, and link real dependencies explicitly. Use the GitHub Issue as the task record. Express its type, priority, and workstream through GitHub's native issue metadata — Issue Type and repository Issue Fields — not through labels. Record relationships as native sub-issue and blocked-by/blocking links, and record active work as a linked branch (the issue's Development section), not as a branch name in a comment. Labels are auxiliary classification only (for example area or scope); they never substitute for type, fields, or relationships. Milestones group issues without tracking their individual status. Do not use GitHub Projects (classic or V2), a second tracker, a browser, or a desktop application for routine operations. Use Git and `gh`; do not request Projects access.
 

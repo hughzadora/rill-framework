@@ -7,7 +7,7 @@
       "category": "idea",
       "relation": "adapted",
       "status": "active",
-      "purpose": "Source of the 24 engineering principles and the structure of Rill's philosophy.",
+      "purpose": "Separately installed execution skills and upstream source for the historical principle coverage.",
       "source": {
         "url": "https://github.com/cursor/plugins/tree/main/pstack",
         "revision": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
@@ -200,8 +200,8 @@
       "id": "eta",
       "name": "Eta",
       "category": "tool",
-      "relation": "direct",
-      "status": "active",
+      "relation": "superseded",
+      "status": "retired",
       "purpose": "Renders the README template from validated repository metadata and package manifests.",
       "source": {
         "url": "https://github.com/bgub/eta",
@@ -212,17 +212,18 @@
         "spdx": "MIT"
       },
       "integration": [
-        "packages/rill-compiler/src/templates/*"
+        "packages/rill-compiler/src/compile.ts"
       ],
       "version_source": "packages/rill-compiler/package.json dependencies and its bun.lock",
-      "follow_up": "Upgrade with the compiler package's lockfile, then run bun test, bun run check, and bun run readme:build."
+      "follow_up": "README v2 renders the fixed section structure directly.",
+      "decided": "2026-12-11"
     },
     {
       "id": "readme-md-generator",
       "name": "readme-md-generator",
       "category": "tool",
-      "relation": "inspired",
-      "status": "active",
+      "relation": "superseded",
+      "status": "retired",
       "purpose": "Inspired the use of a data-driven EJS-compatible README template; its CLI is not used.",
       "source": {
         "url": "https://github.com/kefranabg/readme-md-generator",
@@ -234,10 +235,11 @@
         "spdx": "MIT"
       },
       "integration": [
-        "packages/rill-compiler/src/templates/*"
+        "packages/rill-compiler/src/compile.ts"
       ],
       "version_source": "Pinned source revision",
-      "follow_up": "Do not depend on or install its CLI; retain its inspiration attribution while the data-driven template approach remains."
+      "follow_up": "README v2 renders the fixed section structure directly.",
+      "decided": "2026-12-11"
     },
     {
       "id": "stripe-openapi",
@@ -344,7 +346,6 @@
         "notice": "Referenced as a design direction only; no source is redistributed."
       },
       "integration": [
-        "packages/rill-compiler/src/templates/*",
         "rill-compiler.json"
       ],
       "version_source": "Pinned source revision",
@@ -367,7 +368,7 @@
         "notice": "Referenced as a document-shape standard only; the tool is not redistributed with Rill."
       },
       "integration": [
-        "packages/rill-compiler/src/templates/*"
+        "rill-compiler.json"
       ],
       "version_source": "Pinned source revision",
       "follow_up": "Re-read upstream only when the compiler's manual structure changes materially."

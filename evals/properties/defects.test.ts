@@ -34,14 +34,14 @@ import {
   formatSemVer,
   touchesRelease as realTouchesRelease,
 } from "../../scripts/release/version";
-import { compileDocsIndex, compileReadme } from "../../packages/rill-compiler/src/compile";
+import { compileReadme } from "../../packages/rill-compiler/src/compile";
 import {
   allocationSucceeds,
   breakingIsBreaking,
   breakingReleasedCommits,
   commit,
-  documents,
-  documentsCompleteAndOrdered,
+  webInput,
+  canonicalSectionsCompleteAndOrdered,
   deterministic,
   kindMatchesBump,
   noReleaseNoAllocate,
@@ -60,7 +60,6 @@ import {
   unreleasedIsNotRelease,
   version,
   versionOf,
-  webInput,
   type Allocate,
   type Classify,
   type CompareSemVer,
@@ -158,9 +157,10 @@ const renderWithPerCallValue: typeof compileReadme = (() => {
 const renderDroppingContext: typeof compileReadme = (input, facts) =>
   `${compileReadme(input, facts)}\n{name} {version} {maturity}`;
 
-/** Drops the last declared document from the index. */
-const docsIndexDroppingLast: typeof compileDocsIndex = (header, declared) =>
-  compileDocsIndex(header, declared.slice(0, -1));
+const renderOmittingContributingContent: typeof compileReadme = (input, facts) => {
+  const reduced = { ...input, sections: { ...input.sections, contributing: "" } };
+  return compileReadme(reduced, facts);
+};
 
 /* ------------------------------------------------------------------ *
  * Each predicate must reject its defect. The final test confirms that the
@@ -278,12 +278,12 @@ describe("each property rejects its deliberate defect", () => {
     );
   });
 
-  test("the docs-index property rejects a renderer that drops a document", () => {
+  test("the canonical-section property rejects a renderer that drops content", () => {
     rejects(
       counterexample(() =>
-        fc.assert(fc.property(documents(), documentsCompleteAndOrdered(docsIndexDroppingLast)), { numRuns: 50, seed: 31 }),
+        fc.assert(fc.property(webInput(), canonicalSectionsCompleteAndOrdered(renderOmittingContributingContent)), { numRuns: 50, seed: 31 }),
       ),
-      "compileDocsIndex dropped a declared document",
+      "compileReadme dropped a declared section",
     );
   });
 
@@ -310,6 +310,6 @@ describe("each property rejects its deliberate defect", () => {
     );
     fc.assert(fc.property(webInput(), deterministic(compileReadme)), { numRuns: 20 });
     fc.assert(fc.property(webInput(), substitutesPlaceholders(compileReadme)), { numRuns: 60 });
-    fc.assert(fc.property(documents(), documentsCompleteAndOrdered(compileDocsIndex)), { numRuns: 100 });
+    fc.assert(fc.property(webInput(), canonicalSectionsCompleteAndOrdered(compileReadme)), { numRuns: 100 });
   });
 });

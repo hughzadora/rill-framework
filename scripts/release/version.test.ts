@@ -131,8 +131,11 @@ describe("classify", () => {
 });
 
 describe("touchesRelease", () => {
-  test("counts the plugin manifests, Skills, and the compiler package", () => {
+  test("counts the plugin manifests, hooks, Skills, and the compiler package", () => {
     expect(touchesRelease(["plugin.json"])).toBe(true);
+    expect(touchesRelease(["hooks/hooks.json"])).toBe(true);
+    expect(touchesRelease(["hooks/rill-session.mjs"])).toBe(true);
+    expect(touchesRelease(["hooks/rill-session.test.ts"])).toBe(false);
     expect(touchesRelease(["skills/rill/SKILL.md"])).toBe(true);
     expect(touchesRelease(["packages/rill-compiler/src/compile.ts"])).toBe(true);
     expect(touchesRelease([".claude-plugin/plugin.json"])).toBe(true);
