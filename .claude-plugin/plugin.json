@@ -1,6 +1,6 @@
 {
   "name": "rill-framework",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "An agent engineering workflow shaped by Owner preferences, using upstream pstack and local-first verification.",
   "author": { "name": "hughzadora" },
   "repository": "https://github.com/hughzadora/rill-framework",
