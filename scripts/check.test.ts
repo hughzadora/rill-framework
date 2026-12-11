@@ -166,10 +166,11 @@ describe("scenario gate", () => {
     expect(messages(results)).toContain("no vacuous assertions");
   });
 
-  test("a pstack assertion fails loudly on a host that has no pstack installed", () => {
+  test("a host without pstack reports the missing prerequisite without failing the gate", () => {
     // pstack is separately installed, so "no pstack here" is an environment
-    // fact the scenario cannot satisfy. It must fail the check rather than
-    // pass as though the consultation had been measured.
+    // fact: the scenario cannot satisfy it on this host, and the repository
+    // gate says so instead of pretending the consultation was measured. A
+    // selected live integration run on such a host will fail the assertion.
     const results = checkScenarios(schema, data, [
       "brainstorming",
       "rill-quick-change",
