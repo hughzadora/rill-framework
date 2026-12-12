@@ -32,7 +32,7 @@
       "status": "active",
       "purpose": "Basis for the brainstorming skill's question-driven design dialogue.",
       "source": {
-        "url": "https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/plugins/rill-framework/skills/brainstorming/SKILL.md",
+        "url": "https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/brainstorming/SKILL.md",
         "revision": "22f0b463e7a5e579904dd6211a520321035526f7",
         "retrieved": "2026-12-07"
       },
@@ -54,7 +54,7 @@
       "status": "active",
       "purpose": "Basis for the grilling skill's adversarial plan review.",
       "source": {
-        "url": "https://github.com/mattpocock/plugins/rill-framework/skills/blob/58af1d77d729302e277e034758973e42561a63f8/plugins/rill-framework/skills/productivity/grilling/SKILL.md",
+        "url": "https://github.com/mattpocock/skills/blob/58af1d77d729302e277e034758973e42561a63f8/skills/productivity/grilling/SKILL.md",
         "revision": "58af1d77d729302e277e034758973e42561a63f8",
         "retrieved": "2026-12-07"
       },
