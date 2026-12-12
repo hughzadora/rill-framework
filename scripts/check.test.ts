@@ -58,6 +58,7 @@ describe("native plugin payload boundary", () => {
       "hooks/rill-session.mjs",
       "skills/rill/SKILL.md",
       "skills/rill/references/owner-policy.md",
+      "skills/rill/references/register.schema.json",
       "LICENSE",
     ]).every((result) => result.ok)).toBe(true);
   });
@@ -78,6 +79,8 @@ describe("native plugin payload boundary", () => {
       "skills/rill/__tests__/helper.ts",
       "skills/rill/package.json",
       "skills/rill/bun.lock",
+      "skills/rill/eslint.config.mjs",
+      "skills/rill/.editorconfig",
     ]) {
       expect(checkPluginPayload([path]).some((result) => !result.ok)).toBe(true);
     }

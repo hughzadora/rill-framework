@@ -10,32 +10,32 @@
 
 ## Overview
 
-Rill Framework is a set of 16 agent Skills and five Claude Code lifecycle Hooks for routing authorized engineering work through the right existing responsibilities. It keeps project scope in the repository's issue and execution state in the active host, uses independently installed pstack for relevant guidance, and verifies changes with project-native checks.
+Rill Framework is a set of 16 agent Skills and five Claude Code lifecycle Hooks for routing authorized engineering work through the right existing responsibilities. Claude Code 2.1.340 is the verified host for the full plugin lifecycle; OMP 19.4.8 marketplace installation is verified, but Rill does not provide Claude lifecycle Hooks for OMP. Node.js is required for the Claude hooks. Repository development and README builds use the existing mise configuration, Bun 1.4.5 and the frozen lockfile. Project scope remains in the issue while the active host holds session execution tasks.
 
 **Status:** Experimental, version 0.5.1.
 
 ## Features
 
-The native plugin at [plugins/rill-framework](plugins/rill-framework) contains the 16 Skills, five Claude lifecycle Hooks, and their runtime resources. Rill routes authorized work among existing skills; it does not provide an execution runtime or task database. pstack is a separate upstream plugin installed independently. [Rill Starter](https://github.com/hughzadora/rill-starter) is a separate starting point for consumer projects. The [rill-compiler and rill-quality tools](packages/rill-compiler/README.md) are distributed separately as GitHub Release archives, not installed with the plugin. The Codex catalog metadata also points to the isolated runtime, but Codex CLI installation and runtime behavior have not been verified.
+The native plugin at [plugins/rill-framework](plugins/rill-framework) contains the 16 Skills, five Claude lifecycle Hooks, and their runtime resources. Rill routes authorized work among existing skills; it does not provide an execution runtime or task database. pstack is a separate upstream plugin installed independently. [Rill Starter](https://github.com/hughzadora/rill-starter) is a separate starting point for consumer projects. The [rill-compiler and rill-quality tools](packages/rill-compiler/README.md) are distributed separately as GitHub Release archives, not installed with the plugin. The Codex catalog metadata points to the isolated runtime, but Codex CLI installation and runtime behavior have not been verified.
 
 ## Getting Started
 
 ### Prerequisites
 
-Claude Code with its native plugin marketplace, Git, and a project repository. Install pstack separately if you want its guidance.
+Verified host versions: Claude Code 2.1.340 and OMP 19.4.8. Full plugin hooks and lifecycle were verified in Claude Code; OMP marketplace installation was verified, but Rill does not provide Claude lifecycle Hooks for OMP. Node.js must be available to run the bundled Claude hooks. For Framework development and README generation, use the repository's mise configuration, Bun 1.4.5, and the frozen lockfile. Install pstack separately if you want its guidance.
 
 ### Install for Claude Code
 
 ```sh
 claude plugin marketplace add hughzadora/rill-framework
-claude plugin install rill-framework@rill-framework
+claude plugin install rill-framework@rill-framework --scope project
 ```
 
-In a Claude Code session, invoke `/rill-framework:rill` for this directory. The lifecycle Hooks are Claude-specific; an isolated project-scope fresh install and upgrade from v0.5.1 were verified on Claude Code 2.1.340.
+In a Claude Code session, invoke `/rill-framework:rill` for this directory. Native installation and skill discovery were tested on Claude Code 2.1.340.
 
 ### Install for OMP
 
-OMP 19.4.8 marketplace installation of the isolated runtime was independently verified. To use OMP, use OMP's commands as an alternative to the Claude Code commands above (do not run both host installers):
+OMP 19.4.8 marketplace installation of the isolated runtime is verified. Use these commands as an alternative to the Claude Code commands above; do not run both host installers.
 
 ```sh
 omp plugin marketplace add hughzadora/rill-framework
@@ -46,9 +46,11 @@ Rill's Claude lifecycle Hooks are not an OMP lifecycle implementation; use the a
 
 ## Usage
 
-In Claude Code, `/rill-framework:rill` activates Rill for the current directory and session; `/rill-framework:rill-stop` stops that session. `/rill-framework:rill-opt-in` opts the directory into new sessions, and `/rill-framework:rill-opt-in off` revokes it. For a substantial issue, Rill follows the issue's ordered acceptance, creates the active session's native Todo breakdown, and updates it from evidence. Start with [activation and routing](plugins/rill-framework/skills/rill/SKILL.md), then let Rill select only the applicable responsibilities.
+In Claude Code, `/rill-framework:rill` activates Rill for the current directory and session; `/rill-framework:rill-stop` stops that session. `/rill-framework:rill-opt-in` opts the directory into new sessions, and `/rill-framework:rill-opt-in off` revokes it. For a first task, use an accepted issue and state the intended outcome and acceptance in plain terms. For example: “Fix the incorrect port documented in README.md to match `src/config.ts`, add or update a regression check, and run the relevant tests. Keep the issue as scope authority and prepare the change for review; do not push or open a PR.” Rill classifies the request, tracks multi-step work in the active host's native Todo, verifies the diff, and leaves protected delivery actions to their existing gates. Start with [activation and routing](plugins/rill-framework/skills/rill/SKILL.md).
 
-To upgrade, use the host's native plugin update command and restart or refresh the session as directed by that host. If installation reports a Bun workspace or dependency-install warning, verify that the marketplace source selects `plugins/rill-framework/`, rather than the repository root. For lifecycle or directory opt-in issues, invoke the Rill activation skill and inspect its session-scoped status; do not manually edit plugin caches.
+To update Claude Code's project-scope installation, run `claude plugin update rill-framework@rill-framework --scope project`, then restart the session. For OMP, run `omp plugin upgrade rill-framework@rill-framework --scope project` and restart or refresh its session. If installation reports a Bun workspace or dependency-install warning, verify that the marketplace source selects `plugins/rill-framework/`, rather than the repository root. Do not edit plugin caches to recover an installation.
+
+The OMP install makes Rill skills available to an OMP session. Start by asking for an outcome and acceptance against an existing issue, for example: “Fix the incorrect port documented in README.md to match `src/config.ts`, add or update a regression check, and run the relevant tests. Prepare the change for review; do not push or open a PR.” The same request works in Claude Code after invoking `/rill-framework:rill` for the current directory.
 
 ## Development
 
@@ -56,13 +58,7 @@ To upgrade, use the host's native plugin update command and restart or refresh t
 
 The repository pins its toolchain in `package.json` and `bun.lock`; use the configured mise runtime and install exactly from the lockfile.
 
-### Verify changes
-
-Run the complete repository checks, tests, strict native manifest validation, and consumer package verification before preparing a candidate.
-
-### Build generated documentation
-
-Edit the schema-v2 input `rill-compiler.json`, then regenerate both checked README outputs. The drift check rejects hand-edited generated files.
+Edit schema-v2 `rill-compiler.json`; never edit the generated README directly. Regenerate both outputs and confirm the drift checks pass.
 
 Check
 
@@ -86,17 +82,17 @@ bun run readme:build:package
 ## Project Structure
 
 - `plugins/rill-framework/` — the isolated native distributable Skills, Hooks, manifests, and license.
-- `plugins/rill-framework/skills/` — canonical skill sources and bundled runtime references.
-- `plugins/rill-framework/hooks/` — canonical lifecycle hook definitions and runtime script.
+- `plugins/rill-framework/skills/` — runtime skills and bundled references.
+- `plugins/rill-framework/hooks/` — lifecycle hook definitions and runtime script.
 - `packages/rill-compiler/` — separately released README compiler and quality CLI, with representative [web](packages/rill-compiler/fixtures/web/rill-compiler.json), [non-web](packages/rill-compiler/fixtures/non-web/rill-compiler.json), and [library](packages/rill-compiler/fixtures/library/rill-compiler.json) inputs.
 - `scripts/` — repository checks, release planning, and package verification.
 - `evals/` — deterministic routing scenarios and isolated behavioral runner.
 
-See [Owner Policy](plugins/rill-framework/skills/rill/references/owner-policy.md) for scope and engineering decisions, [workflow routing](plugins/rill-framework/skills/rill-workflow/SKILL.md) for responsibility selection, and [compiler usage](packages/rill-compiler/README.md) for the separate release package.
+See [Owner Policy](plugins/rill-framework/skills/rill/references/owner-policy.md), [workflow routing](plugins/rill-framework/skills/rill-workflow/SKILL.md), and [compiler usage](packages/rill-compiler/README.md).
 
 ## Contributing
 
-Open or reuse the canonical GitHub issue for project scope and acceptance, keep execution status in the current host's native Todo, and use a focused branch linked to that issue. Run `bun install --frozen-lockfile`, `bun run check`, `bun test`, `claude plugin validate plugins/rill-framework --strict`, and `bun run release:verify`. Update generated README outputs from their input. Record actual checks and host evidence in the linked pull request. Use [private vulnerability reporting](SECURITY.md) for security issues.
+Open or reuse the canonical GitHub issue for project scope and acceptance; keep session execution status in the current host's native Todo. Use a focused branch linked to the issue. Run `bun install --frozen-lockfile`, `bun run check`, `bun test`, strict plugin validation, and compiler consumer verification. Update generated README outputs from their input and record actual checks and host evidence in the linked PR. Use [private vulnerability reporting](SECURITY.md) for security issues.
 
 ## License
 

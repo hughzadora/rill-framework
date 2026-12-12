@@ -262,7 +262,7 @@ export function checkNativeCatalogSources(claude: unknown, agents: unknown): Res
 
 export function checkPluginPayload(files: readonly string[]): Result[] {
   const developmentOnly =
-    /(?:^|\/)(?:__tests__|evals|fixtures|node_modules|test|tests|\.git|\.github|\.claude|\.agents)(?:\/|$)|(?:^|\/)[^/]*(?:\.test|\.spec)\.[^/]+$|(?:^|\/)(?:package\.json|(?:bun\.lock(?:b)?|package-lock\.json|pnpm-lock\.ya?ml|yarn\.lock|npm-shrinkwrap\.json)|tsconfig(?:\.[^/]*)?\.json|vitest\.config\.[^/]+)$/i;
+    /(?:^|\/)(?:__tests__|evals|fixtures|node_modules|test|tests|\.git|\.github|\.claude|\.agents)(?:\/|$)|(?:^|\/)[^/]*(?:\.test|\.spec)\.[^/]+$|(?:^|\/)(?:package\.json|(?:bun\.lock(?:b)?|package-lock\.json|pnpm-lock\.ya?ml|yarn\.lock|npm-shrinkwrap\.json)|tsconfig(?:\.[^/]*)?\.json|(?:eslint|prettier|vitest|jest|vite|webpack|rollup|postcss|babel)\.config\.[^/]+|biome\.jsonc?|\.editorconfig|\.npmrc|\.gitignore)$/i;
   const allowed = (path: string) =>
     !path.endsWith(" [symlink]") &&
     !developmentOnly.test(path) &&

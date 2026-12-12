@@ -110,6 +110,27 @@ test("does not duplicate install commands already grouped in Getting Started", (
   expect(readme.match(/claude plugin install rill-framework@rill-framework/g)).toHaveLength(1);
 });
 
+test("does not suppress install commands mentioned only in an HTML comment", () => {
+  const project = input();
+  project.commands.install = ["claude plugin install rill-framework@rill-framework"];
+  project.sections["getting-started"] = `<!-- ${project.commands.install[0]} -->`;
+  const readme = render(project, repo());
+  expect(readme.match(/claude plugin install rill-framework@rill-framework/g)).toHaveLength(2);
+  expect(readme).toContain(`\n${project.commands.install[0]}\n`);
+});
+
+test.each([
+  `<!-- \`\`\`sh\nclaude plugin install rill-framework@rill-framework\n\`\`\` -->`,
+  `\`\`\`\`text\n\`\`\`sh\nclaude plugin install rill-framework@rill-framework\n\`\`\`\n\`\`\`\``,
+])("does not suppress install commands in comments or nested fences", (prose) => {
+  const project = input();
+  project.commands.install = ["claude plugin install rill-framework@rill-framework"];
+  project.sections["getting-started"] = prose;
+  const readme = render(project, repo());
+  expect(readme.match(/claude plugin install rill-framework@rill-framework/g)).toHaveLength(2);
+  expect(readme).toContain(`\n\`\`\`sh\n${project.commands.install[0]}\n\`\`\``);
+});
+
 test("schema v2 rejects v1, configurable headings and non-root or duplicate outputs", () => {
   const project = input();
   const schema = loadSchema(PACKAGE_ROOT);

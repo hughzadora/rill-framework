@@ -13,6 +13,39 @@ const SECTION_TITLES = [
   "License",
 ] as const;
 
+function hasInstallCommandBlock(markdown: string, commands: string[]): boolean {
+  const visible = markdown.replace(new RegExp("<!--[\\s\\S]*?-->", "g"), "");
+  let fence: { marker: string; length: number; shell: boolean; lines: string[] } | undefined;
+  for (const line of visible.split("\n")) {
+    const opening = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      const closing = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
+      if (closing?.[1][0] === fence.marker && closing[1].length >= fence.length) {
+        if (fence.shell && commandsFitBlock(fence.lines, commands)) return true;
+        fence = undefined;
+      } else {
+        fence.lines.push(line);
+      }
+      continue;
+    }
+    if (!opening) continue;
+    const info = opening[2].trim().toLowerCase();
+    fence = {
+      marker: opening[1][0],
+      length: opening[1].length,
+      shell: /^(?:sh|shell|bash)(?:\s|$)/.test(info),
+      lines: [],
+    };
+  }
+  return false;
+}
+
+function commandsFitBlock(lines: string[], commands: string[]): boolean {
+  return lines.some((_, index) =>
+    commands.every((command, offset) => lines[index + offset]?.trim() === command),
+  );
+}
+
 function commandBlock(commands: string[] | undefined, label?: string): string {
   if (!commands?.length) return "";
   const text = commands.join("\n");
@@ -54,7 +87,7 @@ export function compileReadme(input: ProjectInput, facts: Facts, diagnostics: Di
     Features: [sections.features],
     "Getting Started": [
       sections["getting-started"],
-      sections["getting-started"].includes(commands.install.join("\n"))
+      hasInstallCommandBlock(sections["getting-started"], commands.install)
         ? ""
         : commandBlock(commands.install),
     ],
