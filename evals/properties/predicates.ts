@@ -34,7 +34,7 @@ import type { ProjectInput } from "../../packages/rill-compiler/src/types";
 /* --- shared input spaces -------------------------------------------- */
 
 export const versionOf = (major: number, minor: number, patch: number) => `${major}.${minor}.${patch}`;
-export const RELEASED_PATHS = ["skills/rill/SKILL.md"] as const;
+export const RELEASED_PATHS = ["plugins/rill-framework/skills/rill/SKILL.md"] as const;
 export const UNRELEASED_PATHS = ["README.md"] as const;
 export const releasedCommit: Commit = { message: "fix: x", paths: [...RELEASED_PATHS] };
 

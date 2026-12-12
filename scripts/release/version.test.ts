@@ -11,7 +11,7 @@ import {
   type Commit,
 } from "./version";
 
-const releasedPaths = ["skills/rill/SKILL.md"];
+const releasedPaths = ["plugins/rill-framework/skills/rill/SKILL.md"];
 const c = (message: string, paths: readonly string[] = releasedPaths): Commit => ({ message, paths });
 
 describe("parseSemVer", () => {
@@ -126,23 +126,24 @@ describe("classify", () => {
   });
 
   test("a breaking commit that reaches released content still counts", () => {
-    expect(classify([c("fix: y"), c("feat!: drop", ["skills/rill/SKILL.md"])])).toBe("breaking");
+    expect(classify([c("fix: y"), c("feat!: drop", ["plugins/rill-framework/skills/rill/SKILL.md"])])).toBe("breaking");
   });
 });
 
 describe("touchesRelease", () => {
-  test("counts the plugin manifests, hooks, Skills, and the compiler package", () => {
+  test("counts only native plugin payload and compiler package", () => {
     expect(touchesRelease(["plugin.json"])).toBe(true);
-    expect(touchesRelease(["hooks/hooks.json"])).toBe(true);
-    expect(touchesRelease(["hooks/rill-session.mjs"])).toBe(true);
-    expect(touchesRelease(["hooks/rill-session.test.ts"])).toBe(false);
-    expect(touchesRelease(["skills/rill/SKILL.md"])).toBe(true);
+    expect(touchesRelease(["plugins/rill-framework/hooks/hooks.json"])).toBe(true);
+    expect(touchesRelease(["plugins/rill-framework/hooks/rill-session.mjs"])).toBe(true);
+    expect(touchesRelease(["plugins/rill-framework/hooks/rill-session.test.ts"])).toBe(false);
+    expect(touchesRelease(["plugins/rill-framework/skills/rill/SKILL.md"])).toBe(true);
     expect(touchesRelease(["packages/rill-compiler/src/compile.ts"])).toBe(true);
-    expect(touchesRelease([".claude-plugin/plugin.json"])).toBe(true);
+    expect(touchesRelease([".claude-plugin/marketplace.json"])).toBe(true);
+    expect(touchesRelease([".agents/plugins/marketplace.json"])).toBe(true);
   });
 
-  test("ignores Framework-internal files", () => {
-    for (const path of ["README.md", "scripts/check.ts", ".github/workflows/release.yml", "LICENSE"]) {
+  test("ignores Framework-internal files and legacy runtime paths", () => {
+    for (const path of ["README.md", "scripts/check.ts", ".github/workflows/release.yml", "LICENSE", "skills/rill/SKILL.md", "hooks/hooks.json"]) {
       expect(touchesRelease([path])).toBe(false);
     }
   });
@@ -158,13 +159,13 @@ describe("touchesRelease", () => {
     // A path that merely contains an unreleased pattern, or extends a test
     // file's name, is not itself unreleased.
     expect(touchesRelease(["packages/rill-compiler/src/compile.test.ts.backup"])).toBe(true);
-    expect(touchesRelease(["skills/x/packages/rill-compiler/fixtures/y"])).toBe(true);
-    expect(touchesRelease(["skills/x/packages/rill-compiler/test/y"])).toBe(true);
-    expect(touchesRelease(["skills/x/packages/rill-compiler/node_modules/y"])).toBe(true);
+    expect(touchesRelease(["plugins/rill-framework/packages/rill-compiler/fixtures/y"])).toBe(true);
+    expect(touchesRelease(["plugins/rill-framework/packages/rill-compiler/test/y"])).toBe(true);
+    expect(touchesRelease(["plugins/rill-framework/packages/rill-compiler/node_modules/y"])).toBe(true);
   });
 
   test("is true if any path in the list is released", () => {
-    expect(touchesRelease(["README.md", "skills/rill/SKILL.md"])).toBe(true);
+    expect(touchesRelease(["README.md", "plugins/rill-framework/skills/rill/SKILL.md"])).toBe(true);
   });
 });
 

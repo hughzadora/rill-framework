@@ -3,7 +3,7 @@
   "plugins": [
     {
       "name": "rill-framework",
-      "source": { "source": "local", "path": "./" },
+      "source": { "source": "local", "path": "./plugins/rill-framework" },
       "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
       "category": "Development"
     }

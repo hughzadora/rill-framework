@@ -82,7 +82,7 @@ function remoteBranchMatchesVersion(
 }
 
 /** The paths a bump writes; a release must never fold in unrelated edits. */
-const RELEASE_WRITES = ["plugin.json", ".claude-plugin/plugin.json", "packages/rill-compiler/package.json", "bun.lock", "README.md", "packages/rill-compiler/README.md"] as const;
+const RELEASE_WRITES = ["plugin.json", "plugins/rill-framework/.claude-plugin/plugin.json", "packages/rill-compiler/package.json", "bun.lock", "README.md", "packages/rill-compiler/README.md"] as const;
 
 /**
  * The body the release automation uses for its version pull request.

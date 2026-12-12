@@ -15,13 +15,13 @@
       },
       "license": {
         "spdx": "MIT",
-        "notice": "skills/rill/references/principles.md retains the upstream notice"
+        "notice": "plugins/rill-framework/skills/rill/references/principles.md retains the upstream notice"
       },
       "integration": [
-        "skills/rill/SKILL.md",
-        "skills/rill/references/principles.md"
+        "plugins/rill-framework/skills/rill/SKILL.md",
+        "plugins/rill-framework/skills/rill/references/principles.md"
       ],
-      "version_source": "Pinned revision in skills/rill/references/principles.md",
+      "version_source": "Pinned revision in plugins/rill-framework/skills/rill/references/principles.md",
       "follow_up": "Review upstream pstack before moving the pin; update the provenance record with it."
     },
     {
@@ -38,10 +38,10 @@
       },
       "license": {
         "spdx": "MIT",
-        "notice": "skills/brainstorming/SKILL.md retains the upstream notice"
+        "notice": "plugins/rill-framework/skills/brainstorming/SKILL.md retains the upstream notice"
       },
       "integration": [
-        "skills/brainstorming/SKILL.md"
+        "plugins/rill-framework/skills/brainstorming/SKILL.md"
       ],
       "version_source": "Revision pinned in the source URL",
       "follow_up": "Re-read upstream only when the skill changes materially; do not track upstream edits as requirements."
@@ -60,10 +60,10 @@
       },
       "license": {
         "spdx": "MIT",
-        "notice": "skills/grilling/SKILL.md retains the upstream notice"
+        "notice": "plugins/rill-framework/skills/grilling/SKILL.md retains the upstream notice"
       },
       "integration": [
-        "skills/grilling/SKILL.md"
+        "plugins/rill-framework/skills/grilling/SKILL.md"
       ],
       "version_source": "Revision pinned in the source URL",
       "follow_up": "Re-read upstream only when the skill changes materially."
@@ -127,7 +127,7 @@
       },
       "integration": [
         "evals/workflow-routing.schema.json",
-        "skills/rill-heritage/references/register.schema.json"
+        "plugins/rill-framework/skills/rill-heritage/references/register.schema.json"
       ],
       "version_source": "$schema URI in each schema file",
       "follow_up": "Recheck the draft when a schema needs keywords the current draft lacks."
@@ -170,7 +170,7 @@
       },
       "integration": [
         ".claude-plugin/marketplace.json",
-        ".claude-plugin/plugin.json"
+        "plugins/rill-framework/.claude-plugin/plugin.json"
       ],
       "version_source": "Not versioned; the format is read from the current documentation",
       "follow_up": "Recheck the catalog format when the marketplace manifest changes."
@@ -257,7 +257,7 @@
         "spdx": "MIT"
       },
       "integration": [
-        "skills/rill/references/contracts.md"
+        "plugins/rill-framework/skills/rill/references/contracts.md"
       ],
       "version_source": "GitHub release tag v2603",
       "follow_up": "Review upstream releases before moving the pin; ensure OpenAPI schema changes are validated against contracts.md principles; future compiler tooling will integrate here."
@@ -278,7 +278,7 @@
         "spdx": "Apache-2.0"
       },
       "integration": [
-        "skills/rill/references/contracts.md"
+        "plugins/rill-framework/skills/rill/references/contracts.md"
       ],
       "version_source": "GitHub release tag v1.56.0",
       "follow_up": "Review upstream releases before moving the pin; track goreleaser and npm publishing patterns for reproducible releases; future CLI tooling and release workflow will integrate here."
@@ -299,7 +299,7 @@
         "spdx": "Apache-2.0"
       },
       "integration": [
-        "skills/rill/references/contracts.md",
+        "plugins/rill-framework/skills/rill/references/contracts.md",
         "packages/rill-compiler/src/quality/contracts.ts"
       ],
       "version_source": "GitHub release tag v1.42.0",
@@ -440,7 +440,7 @@
       },
       "integration": [
         "packages/rill-compiler/src/badges.ts",
-        "skills/rill-deliver/references/portal.md",
+        "plugins/rill-framework/skills/rill-deliver/references/portal.md",
         "rill-compiler.json",
         "packages/rill-compiler/rill-compiler.json"
       ],

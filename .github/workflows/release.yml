@@ -141,9 +141,16 @@ jobs:
           set -euo pipefail
           git fetch --tags --force origin
           git checkout "v${VERSION}"
-          # The tag's manifest version must be the version being released; a
-          # mismatch means the tag points somewhere other than this release.
-          test "$(jq -r .version plugin.json)" = "${VERSION}"
+          # The plugin manifest moved into the isolated runtime at v0.5.2.
+          # Older tags use the original root-level mirror, so keep the recovery
+          # path able to republish their compiler assets too.
+          MANIFEST="plugins/rill-framework/.claude-plugin/plugin.json"
+          if [ ! -f "${MANIFEST}" ]; then
+            MANIFEST=".claude-plugin/plugin.json"
+          fi
+          test -f "${MANIFEST}"
+          MANIFEST_VERSION=$(jq -er '.version | strings' "${MANIFEST}")
+          test "${MANIFEST_VERSION}" = "${VERSION}"
 
       - name: Install dependencies from the locked tag
         if: steps.plan.outputs.action == 'tag-and-release' || steps.plan.outputs.action == 'release-assets-only'

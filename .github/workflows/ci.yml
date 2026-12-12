@@ -40,7 +40,6 @@ on:
       - "evals/fixtures/**"
       - "**/*.png"
       - ".agents/**"
-      - "skills/**"
       - "**.md"
       - "!README.md"
       - "!packages/rill-compiler/README.md"
@@ -140,14 +139,14 @@ jobs:
           bun scripts/rules.ts --check
           bun test
 
-      - name: Validate the plugin bundle the way a host does
+      - name: Validate the isolated plugin bundle the way a host does
         # `bun run check` validates the manifests' shape and their mirrors, but
         # not the host's own plugin rules: that gate runs here so a bundle a
         # host would refuse never reaches a merge. Version-pinned, because an
         # unpinned CLI could turn a validator change into a red PR.
         env:
-          CLAUDE_CODE_VERSION: "2.1.337"
-        run: bun x --bun "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" plugin validate . --strict
+          CLAUDE_CODE_VERSION: "2.1.340"
+        run: bun x --bun "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" plugin validate plugins/rill-framework --strict
 
   # ---------------------------------------------------------------------
   # Security: Semgrep's free OSS ruleset, as one extra check.

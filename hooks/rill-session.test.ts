@@ -4,14 +4,14 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import config from "./hooks.json";
+import config from "../plugins/rill-framework/hooks/hooks.json";
 
 let root: string;
 let data: string;
 let scope: string;
 let other: string;
 let session: string;
-const handler = join(import.meta.dir, "rill-session.mjs");
+const handler = join(import.meta.dir, "../plugins/rill-framework/hooks/rill-session.mjs");
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "rill-hook-"));
@@ -46,6 +46,11 @@ const stateFile = () => join(data, "sessions", `${session}.json`);
 function expectActive(result: ReturnType<typeof run>, event: string) {
   expect(result.hookSpecificOutput.hookEventName).toBe(event);
   expect(result.hookSpecificOutput.additionalContext).toContain(JSON.stringify(scope));
+  if (event === "SessionStart" && result.hookSpecificOutput.additionalContext.includes("Read ")) {
+    const entry = join(import.meta.dir, "../plugins/rill-framework/skills/rill/SKILL.md");
+    expect(result.hookSpecificOutput.additionalContext).toContain(JSON.stringify(entry));
+    expect(existsSync(entry)).toBe(true);
+  }
 }
 
 describe("Claude Code Rill session hooks", () => {

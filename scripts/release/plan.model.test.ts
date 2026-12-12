@@ -28,7 +28,7 @@ import { describe, expect, test } from "bun:test";
 import { plan, type PlanInput, type ReleasePlan } from "./plan";
 import { compareSemVer, parseSemVer, type Commit } from "./version";
 
-const RELEASED = ["skills/rill/SKILL.md"];
+const RELEASED = ["plugins/rill-framework/skills/rill/SKILL.md"];
 const commit: Commit = { message: "fix: x", paths: RELEASED };
 
 /** Every version involved in one decision, all canonical. */

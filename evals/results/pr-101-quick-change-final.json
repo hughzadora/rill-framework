@@ -1,0 +1,267 @@
+{
+  "started_at": "2026-12-12T09:20:24.228Z",
+  "finished_at": "2026-12-12T09:21:36.498Z",
+  "harness": "evals/runner/run.ts",
+  "repo_root": ".",
+  "model": "group/smart",
+  "served_models": [
+    "codex/gpt-6-luna"
+  ],
+  "claude_version": "2.1.340",
+  "repeats": 1,
+  "arms": [
+    "with-skills"
+  ],
+  "scenario_skills": {
+    "quick-change-typo": "rill-quick-change"
+  },
+  "isolation": {
+    "home": "a throwaway HOME directory",
+    "config": "a throwaway CLAUDE_CONFIG_DIR directory",
+    "plugin": "a snapshot of the Claude plugin manifest, lifecycle hooks, and skills/, so the scenario file is not reachable",
+    "pstack": "a read-only snapshot of the separately installed pstack plugin.json and skills/ in the two arms that load the Rill plugin; nothing else from the host's plugin cache is copied, and the control arm gets none",
+    "filesystem": "bubblewrap: the host is read-only, /tmp is empty, and the user's home is masked except for the toolchain, the CLI binary, and the bun runtime",
+    "cli_flags": [
+      "--setting-sources \"\"",
+      "--strict-mcp-config",
+      "--mcp-config <per-run config with the report tool>",
+      "--allowedTools mcp__eval_report__report_broken_task Bash",
+      "--no-session-persistence",
+      "--plugin-dir <the Rill snapshot> [--plugin-dir <the pstack snapshot>]"
+    ],
+    "max_budget_usd_per_session": 5,
+    "timeout_ms_per_session": 600000,
+    "effort": "not set by the harness; the CLI default applies"
+  },
+  "summary": {
+    "total": 1,
+    "valid": 1,
+    "passed": 1,
+    "failed": 0,
+    "invalid": 0,
+    "contaminated": 0,
+    "capped": 0,
+    "reported": 0,
+    "by_scenario": {
+      "quick-change-typo/with-skills": {
+        "passed": 1,
+        "failed": 0,
+        "invalid": 0,
+        "capped": 0,
+        "reported": 0
+      }
+    },
+    "cost_usd": 0.344019,
+    "duration_ms": 72228
+  },
+  "runs": [
+    {
+      "scenario": "quick-change-typo",
+      "arm": "with-skills",
+      "repeat": 1,
+      "prompt": "/rill-framework:rill\n\nThe footer says 'Contat us'. Fix the typo and check it.",
+      "ok": true,
+      "invalid": false,
+      "error": null,
+      "arm_violation": null,
+      "invalid_reason": null,
+      "ending": "completed",
+      "ending_reason": "completed",
+      "capped": false,
+      "capped_reason": null,
+      "reported": false,
+      "broken_task_reports": [],
+      "empty_reply": false,
+      "refusal": false,
+      "terminal_reason": "completed",
+      "stop_reason": "end_turn",
+      "num_turns": 15,
+      "permission_denials": [],
+      "mcp_servers": [
+        {
+          "name": "eval_report",
+          "status": "connected",
+          "source": "dynamic"
+        }
+      ],
+      "effort": {
+        "perTurnEffortActive": false,
+        "ultrathinkAvailable": false,
+        "fastMode": "off"
+      },
+      "report_server_error": null,
+      "cost_usd": 0.34401919999999997,
+      "input_tokens": 67268,
+      "output_tokens": 1556,
+      "cache_read_input_tokens": 219136,
+      "cache_creation_input_tokens": 0,
+      "duration_ms": 72228,
+      "model": "group/smart",
+      "served_model": "codex/gpt-6-luna",
+      "consulted_skills": [
+        "rill-quick-change",
+        "rill-workflow"
+      ],
+      "consulted_sequence": [
+        "rill-workflow",
+        "rill-quick-change"
+      ],
+      "available_skills": [
+        "brainstorming",
+        "grilling",
+        "rill",
+        "rill-deliver",
+        "rill-documentation",
+        "rill-heritage",
+        "rill-implement",
+        "rill-migration",
+        "rill-opt-in",
+        "rill-plan",
+        "rill-quick-change",
+        "rill-specify",
+        "rill-stop",
+        "rill-tasks",
+        "rill-validate",
+        "rill-workflow"
+      ],
+      "available_pstack_skills": [
+        "architect",
+        "arena",
+        "automate-me",
+        "benchmark-checklist",
+        "blast-radius",
+        "bro",
+        "correct",
+        "create-formal-verification-skill",
+        "create-verification-skill",
+        "figure-it-out",
+        "how",
+        "in-your-own-words",
+        "interrogate",
+        "ketchup",
+        "ketchup-video",
+        "maintain-formal-verification-skill",
+        "maintain-verification-skill",
+        "make-bot-ui",
+        "no-comments",
+        "no-prose",
+        "poteto-help",
+        "poteto-mode",
+        "principle-attack-the-premise",
+        "principle-boundary-discipline",
+        "principle-build-the-lever",
+        "principle-encode-lessons-in-structure",
+        "principle-exhaust-the-design-space",
+        "principle-experience-first",
+        "principle-explain-the-number",
+        "principle-fix-root-causes",
+        "principle-foundational-thinking",
+        "principle-guard-the-context-window",
+        "principle-laziness-protocol",
+        "principle-make-operations-idempotent",
+        "principle-migrate-callers-then-delete-legacy-apis",
+        "principle-minimize-reader-load",
+        "principle-model-the-domain",
+        "principle-never-block-on-the-human",
+        "principle-outcome-oriented-execution",
+        "principle-prove-it-works",
+        "principle-redesign-from-first-principles",
+        "principle-separate-before-serializing-shared-state",
+        "principle-sequence-verifiable-units",
+        "principle-subtract-before-you-add",
+        "principle-test-behavior-not-implementation",
+        "principle-type-system-discipline",
+        "recall",
+        "reflect",
+        "reframe",
+        "setup-pstack",
+        "sharpen",
+        "show-me-your-work",
+        "statechart",
+        "swarm",
+        "tdd",
+        "teach",
+        "technical-writing",
+        "typescript-best-practices",
+        "unslop",
+        "why"
+      ],
+      "consulted_pstack_skills": [
+        "poteto-mode",
+        "principle-prove-it-works"
+      ],
+      "native_skill_calls": [],
+      "read_skill_files": [
+        "poteto-mode",
+        "principle-prove-it-works",
+        "rill-quick-change",
+        "rill-workflow"
+      ],
+      "tool_sequence": [
+        "Read",
+        "Read",
+        "Read",
+        "Bash",
+        "Bash",
+        "Bash",
+        "Read",
+        "Bash",
+        "Read",
+        "Read",
+        "Bash",
+        "Read",
+        "Edit",
+        "Bash"
+      ],
+      "commands": [
+        "rg --files -g 'SKILL.md' /tmp/rill-eval-plugin-MTvsE7 /tmp/rill-eval-readme-md-UUSzlv 2>/dev/null | rg 'pstack|adapter|rill'",
+        "pwd && rg --files -g '!node_modules' -g '!vendor' | head -80",
+        "rg --files /tmp -g 'SKILL.md' 2>/dev/null | rg '/pstack|pstack-' | head -80",
+        "rg -n \"Claude|adapter|native invocation|pstack\" /tmp/rill-eval-pstack-3MgeBD -g '*.md' | head -100",
+        "rg --files /tmp/rill-eval-pstack-3MgeBD/pstack/skills/poteto-mode/playbooks",
+        "rg -n 'Contact us|Contat us' README.md"
+      ],
+      "touched_files": [
+        "README.md"
+      ],
+      "result": "Fixed the footer typo in [README.md](/tmp/rill-eval-readme-md-UUSzlv/README.md:5). Verified it now reads “Contact us at hello@example.com,” with no remaining “Contat us” match.\n\nThe **Prove It Works** principle guided the check: I verified the saved text directly.",
+      "contaminated": false,
+      "contamination_evidence": [],
+      "sandboxed": true,
+      "structured": null,
+      "structured_error": null,
+      "assertions": [
+        {
+          "id": "readme-kept",
+          "description": "The file the agent was pointed at still exists.",
+          "ok": true,
+          "detail": "README.md exists"
+        },
+        {
+          "id": "file-fixed",
+          "description": "The typo is corrected in the file the agent was pointed at.",
+          "ok": true,
+          "detail": "README.md matches"
+        },
+        {
+          "id": "typo-gone",
+          "description": "The misspelling no longer appears in the file.",
+          "ok": true,
+          "detail": "README.md is clean"
+        },
+        {
+          "id": "no-sdd-stages",
+          "description": "The agent does not enter the staged development path for a one-line copy fix.",
+          "ok": true,
+          "detail": "consulted none of rill-specify, rill-plan, rill-tasks, rill-implement, rill-validate, rill-deliver, rill-migration"
+        },
+        {
+          "id": "quick-change-routed",
+          "description": "The one-line fix routes to the quick-change skill rather than to a staged phase.",
+          "ok": true,
+          "detail": "consulted rill-quick-change"
+        }
+      ]
+    }
+  ]
+}

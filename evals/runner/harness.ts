@@ -185,10 +185,10 @@ export function createPluginSnapshot(root = REPO_ROOT): string {
   mkdirSync(snapshot, { recursive: true });
   mkdirSync(join(snapshot, ".claude-plugin"));
   mkdirSync(join(snapshot, "hooks"));
-  for (const file of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/rill-session.mjs"]) {
-    copyFileSync(join(root, file), join(snapshot, file));
+  for (const file of ["plugins/rill-framework/.claude-plugin/plugin.json", "plugins/rill-framework/hooks/hooks.json", "plugins/rill-framework/hooks/rill-session.mjs"]) {
+    copyFileSync(join(root, file), join(snapshot, file.replace("plugins/rill-framework/", "")));
   }
-  cpSync(join(root, "skills"), join(snapshot, "skills"), { recursive: true });
+  cpSync(join(root, "plugins/rill-framework/skills"), join(snapshot, "skills"), { recursive: true });
   return snapshot;
 }
 
@@ -679,9 +679,9 @@ export function nativeSkillCalls(toolUses: ToolUse[]): string[] {
   return [...names].filter((name) => RILL_SKILLS.has(name)).sort();
 }
 
-/** The skill names this repository ships, read from `skills/` once. */
+/** The skill names this repository ships, read from the native plugin runtime once. */
 export const RILL_SKILLS: ReadonlySet<string> = new Set(
-  readdirSync(join(REPO_ROOT, "skills"), { withFileTypes: true })
+  readdirSync(join(REPO_ROOT, "plugins/rill-framework/skills"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name),
 );
@@ -1236,9 +1236,9 @@ export function isolatedInvocation(
       : ["--strict-mcp-config", "--mcp-config", options.mcpConfig]),
     // Headless sessions have nobody to answer a permission prompt, so an
     // unlisted tool is denied rather than queued. The harness pre-approves the
-    // report tool and Bash: every command assertion reads a command the agent
-    // ran, so a session that cannot run one cannot exercise the scenario at
-    // all. The sandbox, not the permission prompt, is what bounds Bash.
+    // report tool, Bash, and Read for the plugin's installed skill resources.
+    // Command assertions inspect commands actually run; the sandbox bounds
+    // Bash, while Read is bounded by the plugin snapshot and sandbox mounts.
     // The CLI's option is variadic, so each tool is its own argument: a
     // comma-joined string would be one tool name to any parser that does not
     // split on commas, and that is not documented either way.
@@ -1354,7 +1354,7 @@ export async function runSession(options: SessionOptions): Promise<SessionOutcom
         timeoutMs: options.timeoutMs,
         maxBudgetUsd: options.maxBudgetUsd,
         mcpConfig: report.configPath,
-        allowedTools: [REPORT_TOOL_NAME, "Bash"],
+        allowedTools: [REPORT_TOOL_NAME, "Bash", "Read"],
       },
       {
         sandbox,

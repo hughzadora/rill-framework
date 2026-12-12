@@ -57,16 +57,16 @@ export type Allocation =
  */
 const RELEASED_PREFIXES = [
   "plugin.json",
+  "plugins/rill-framework/",
   ".claude-plugin/",
   ".agents/plugins/",
-  "hooks/",
-  "skills/",
   "packages/rill-compiler/",
 ];
 
 /** Files inside a released prefix that do not reach a consumer. */
 const UNRELEASED_WITHIN = [
   /\.test\.ts$/,
+  /^plugins\/rill-framework\/hooks\/.*\.test\.[cm]?tsx?$/,
   /^packages\/rill-compiler\/fixtures\//,
   /^packages\/rill-compiler\/test\//,
   /^packages\/rill-compiler\/node_modules\//,

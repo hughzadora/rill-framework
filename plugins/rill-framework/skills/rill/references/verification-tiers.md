@@ -25,7 +25,7 @@ Rules:
 
 ## Anti-bypass rules
 
-Predictable ways to fake a pass belong in deterministic static checks, not in reviewer vigilance alone. Rill Framework runs local [Semgrep Community Edition](../../../packages/rill-compiler/quality/no-cheating.yaml) rules in the normal check (`bun run check`):
+Predictable ways to fake a pass belong in deterministic static checks, not in reviewer vigilance alone. The maintained anti-cheating rules live in the [rill-compiler GitHub Release package](https://github.com/hughzadora/rill-framework/releases) and are checked with `rill-compiler check` in repository CI:
 
 - Swallowed errors, fake-success check functions, weakened or skipped tests, unjustified `as any`, inline suppressions without a recorded reason, hardcoded home-directory paths, and floating promises.
 - Each rule is tested with a true positive at an exact line and a legitimate negative; `bun run check:rules:fixtures` proves the rules fire where they should and stay quiet on protocol constants, fixtures, intentional configuration, and documented exceptions.
