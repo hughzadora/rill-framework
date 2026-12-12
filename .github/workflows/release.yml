@@ -149,7 +149,8 @@ jobs:
             MANIFEST=".claude-plugin/plugin.json"
           fi
           test -f "${MANIFEST}"
-          test "$(jq -r .version "${MANIFEST}")" = "${VERSION}"
+          MANIFEST_VERSION=$(jq -er '.version | strings' "${MANIFEST}")
+          test "${MANIFEST_VERSION}" = "${VERSION}"
 
       - name: Install dependencies from the locked tag
         if: steps.plan.outputs.action == 'tag-and-release' || steps.plan.outputs.action == 'release-assets-only'
