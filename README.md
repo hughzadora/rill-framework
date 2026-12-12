@@ -58,7 +58,7 @@ bun run readme:build:package
 
 ## Project Structure
 
-Start with the [Rill activation and routing skills](https://github.com/hughzadora/rill-framework/blob/main/plugins/rill-framework/skills/rill/SKILL.md) and [Owner Policy](https://github.com/hughzadora/rill-framework/blob/main/plugins/rill-framework/skills/rill/references/owner-policy.md). Use the compiler package only when working on README generation.
+Start with the [Rill activation and routing skills](plugins/rill-framework/skills/rill/SKILL.md) and [Owner Policy](plugins/rill-framework/skills/rill/references/owner-policy.md). Use the compiler package only when working on README generation.
 
 ## Contributing
 
