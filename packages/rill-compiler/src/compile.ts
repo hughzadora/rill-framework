@@ -52,7 +52,12 @@ export function compileReadme(input: ProjectInput, facts: Facts, diagnostics: Di
   const content: Record<(typeof SECTION_TITLES)[number], string[]> = {
     Overview: [identity.description, ...status],
     Features: [sections.features],
-    "Getting Started": [sections["getting-started"], commandBlock(commands.install)],
+    "Getting Started": [
+      sections["getting-started"],
+      sections["getting-started"].includes(commands.install.join("\n"))
+        ? ""
+        : commandBlock(commands.install),
+    ],
     Usage: [sections.usage, commandBlock(commands.run, "Run")],
     Development: [
       sections.development,

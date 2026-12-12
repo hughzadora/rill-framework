@@ -4,38 +4,65 @@
 <div align="center">
   <h1>Rill Framework</h1>
   <p><strong>Agent engineering workflow shaped by Owner preferences.</strong></p>
-  <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.5.1-blue" alt="Version 0.5.1 from the declared version source" /></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow status for hughzadora/rill-framework" /></a> <a href="https://github.com/hughzadora/rill-framework/releases/tag/v0.5.1"><img src="https://img.shields.io/github/v/release/hughzadora/rill-framework?label=GitHub+release" alt="GitHub Release for declared version 0.5.1; the image shows the latest release; not an npm publication claim" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/platform-Claude_Code_%7C_OMP_%7C_Codex_catalog-blue" alt="Declared platforms: Claude Code, OMP, Codex catalog" /></a></p>
+  <p><a href="https://github.com/hughzadora/rill-framework/releases"><img src="https://img.shields.io/badge/version-0.5.1-blue" alt="Version 0.5.1 from the declared version source" /></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" /></a> <a href="https://github.com/hughzadora/rill-framework/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/hughzadora/rill-framework/release.yml?label=release+workflow" alt="Release workflow status for hughzadora/rill-framework" /></a> <a href="https://github.com/hughzadora/rill-framework/releases/tag/v0.5.1"><img src="https://img.shields.io/github/v/release/hughzadora/rill-framework?label=GitHub+release" alt="GitHub Release for declared version 0.5.1; the image shows the latest release; not an npm publication claim" /></a> <a href="#getting-started"><img src="https://img.shields.io/badge/platform-Claude_Code_%7C_OMP-blue" alt="Declared platforms: Claude Code, OMP" /></a></p>
   <p><a href="https://github.com/hughzadora/rill-framework/issues">Report a bug or request a feature</a></p>
 </div>
 
 ## Overview
 
-Rill is a selected-session engineering workflow for agents, shaped by the Owner's preferences and executed with the independently installed pstack. It favors local verification, autonomous delivery, and letting code do the talking.
+Rill Framework is a set of 16 agent Skills and five Claude Code lifecycle Hooks for routing authorized engineering work through the right existing responsibilities. It keeps project scope in the repository's issue and execution state in the active host, uses independently installed pstack for relevant guidance, and verifies changes with project-native checks.
 
 **Status:** Experimental, version 0.5.1.
 
 ## Features
 
-Rill provides agent workflow skills, Owner Policy, engineering standards, and quality guidance. Its README compiler and release tooling support the workflow. pstack is installed and maintained separately.
+The native plugin at [plugins/rill-framework](plugins/rill-framework) contains the 16 Skills, five Claude lifecycle Hooks, and their runtime resources. Rill routes authorized work among existing skills; it does not provide an execution runtime or task database. pstack is a separate upstream plugin installed independently. [Rill Starter](https://github.com/hughzadora/rill-starter) is a separate starting point for consumer projects. The [rill-compiler and rill-quality tools](packages/rill-compiler/README.md) are distributed separately as GitHub Release archives, not installed with the plugin. The Codex catalog metadata also points to the isolated runtime, but Codex CLI installation and runtime behavior have not been verified.
 
 ## Getting Started
 
-Install Rill from your host's plugin marketplace. Install [pstack](https://github.com/cursor/plugins/tree/main/pstack) separately. Rill lifecycle hooks support Claude Code. Other hosts can use their native Rill skill entry where available.
+### Prerequisites
+
+Claude Code with its native plugin marketplace, Git, and a project repository. Install pstack separately if you want its guidance.
+
+### Install for Claude Code
 
 ```sh
 claude plugin marketplace add hughzadora/rill-framework
 claude plugin install rill-framework@rill-framework
-omp plugin marketplace add hughzadora/rill-framework
-omp plugin install rill-framework@rill-framework
 ```
+
+In a Claude Code session, invoke `/rill-framework:rill` for this directory. The lifecycle Hooks are Claude-specific; an isolated project-scope fresh install and upgrade from v0.5.1 were verified on Claude Code 2.1.340.
+
+### Install for OMP
+
+OMP 19.4.8 marketplace installation of the isolated runtime was independently verified. To use OMP, use OMP's commands as an alternative to the Claude Code commands above (do not run both host installers):
+
+```sh
+omp plugin marketplace add hughzadora/rill-framework
+omp plugin install rill-framework@rill-framework --scope project
+```
+
+Rill's Claude lifecycle Hooks are not an OMP lifecycle implementation; use the available Rill skill entry where the host exposes it.
 
 ## Usage
 
-In Claude Code, enter `/rill-framework:rill` to activate Rill for the current directory and session. `/rill-framework:rill-stop` stops it for that session. `/rill-framework:rill-opt-in` opts the directory into new sessions; `/rill-framework:rill-opt-in off` revokes it. Rill chooses and advances the applicable workflow responsibilities automatically. Follow the installed pstack guidance at the point of need.
+In Claude Code, `/rill-framework:rill` activates Rill for the current directory and session; `/rill-framework:rill-stop` stops that session. `/rill-framework:rill-opt-in` opts the directory into new sessions, and `/rill-framework:rill-opt-in off` revokes it. For a substantial issue, Rill follows the issue's ordered acceptance, creates the active session's native Todo breakdown, and updates it from evidence. Start with [activation and routing](plugins/rill-framework/skills/rill/SKILL.md), then let Rill select only the applicable responsibilities.
+
+To upgrade, use the host's native plugin update command and restart or refresh the session as directed by that host. If installation reports a Bun workspace or dependency-install warning, verify that the marketplace source selects `plugins/rill-framework/`, rather than the repository root. For lifecycle or directory opt-in issues, invoke the Rill activation skill and inspect its session-scoped status; do not manually edit plugin caches.
 
 ## Development
 
-Run the repository's native checks and tests with the pinned toolchain.
+### Environment
+
+The repository pins its toolchain in `package.json` and `bun.lock`; use the configured mise runtime and install exactly from the lockfile.
+
+### Verify changes
+
+Run the complete repository checks, tests, strict native manifest validation, and consumer package verification before preparing a candidate.
+
+### Build generated documentation
+
+Edit the schema-v2 input `rill-compiler.json`, then regenerate both checked README outputs. The drift check rejects hand-edited generated files.
 
 Check
 
@@ -58,11 +85,18 @@ bun run readme:build:package
 
 ## Project Structure
 
-Start with the [Rill activation and routing skills](plugins/rill-framework/skills/rill/SKILL.md) and [Owner Policy](plugins/rill-framework/skills/rill/references/owner-policy.md). Use the compiler package only when working on README generation.
+- `plugins/rill-framework/` — the isolated native distributable Skills, Hooks, manifests, and license.
+- `plugins/rill-framework/skills/` — canonical skill sources and bundled runtime references.
+- `plugins/rill-framework/hooks/` — canonical lifecycle hook definitions and runtime script.
+- `packages/rill-compiler/` — separately released README compiler and quality CLI, with representative [web](packages/rill-compiler/fixtures/web/rill-compiler.json), [non-web](packages/rill-compiler/fixtures/non-web/rill-compiler.json), and [library](packages/rill-compiler/fixtures/library/rill-compiler.json) inputs.
+- `scripts/` — repository checks, release planning, and package verification.
+- `evals/` — deterministic routing scenarios and isolated behavioral runner.
+
+See [Owner Policy](plugins/rill-framework/skills/rill/references/owner-policy.md) for scope and engineering decisions, [workflow routing](plugins/rill-framework/skills/rill-workflow/SKILL.md) for responsibility selection, and [compiler usage](packages/rill-compiler/README.md) for the separate release package.
 
 ## Contributing
 
-Open or reuse a GitHub issue, make a focused branch, run relevant checks, and link the verified pull request. Use [private vulnerability reporting](SECURITY.md) for security issues.
+Open or reuse the canonical GitHub issue for project scope and acceptance, keep execution status in the current host's native Todo, and use a focused branch linked to that issue. Run `bun install --frozen-lockfile`, `bun run check`, `bun test`, `claude plugin validate plugins/rill-framework --strict`, and `bun run release:verify`. Update generated README outputs from their input. Record actual checks and host evidence in the linked pull request. Use [private vulnerability reporting](SECURITY.md) for security issues.
 
 ## License
 

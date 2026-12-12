@@ -261,12 +261,16 @@ export function checkNativeCatalogSources(claude: unknown, agents: unknown): Res
 }
 
 export function checkPluginPayload(files: readonly string[]): Result[] {
+  const developmentOnly =
+    /(?:^|\/)(?:__tests__|evals|fixtures|node_modules|test|tests|\.git|\.github|\.claude|\.agents)(?:\/|$)|(?:^|\/)[^/]*(?:\.test|\.spec)\.[^/]+$|(?:^|\/)(?:package\.json|(?:bun\.lock(?:b)?|package-lock\.json|pnpm-lock\.ya?ml|yarn\.lock|npm-shrinkwrap\.json)|tsconfig(?:\.[^/]*)?\.json|vitest\.config\.[^/]+)$/i;
   const allowed = (path: string) =>
     !path.endsWith(" [symlink]") &&
+    !developmentOnly.test(path) &&
     (path === ".claude-plugin/plugin.json" ||
       path === ".claude-plugin/icon.png" ||
       path === "hooks/hooks.json" ||
       path === "hooks/rill-session.mjs" ||
+      path === "LICENSE" ||
       path.startsWith("skills/"));
   const problems = files.filter((path) => !allowed(path));
   return problems.length === 0
@@ -293,7 +297,15 @@ function listRelativeFiles(dir: string): string[] {
 function checkPluginRoot(): Result[] {
   const files = listRelativeFiles(PLUGIN_ROOT);
   const results = checkPluginPayload(files);
-  for (const required of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/rill-session.mjs"]) {
+  const rootLicense = read("LICENSE");
+  if (files.includes("LICENSE")) {
+    const runtimeLicense = safe(() => read(`${PLUGIN_ROOT}/LICENSE`), `${PLUGIN_ROOT}/LICENSE`);
+    if ("error" in runtimeLicense) results.push(runtimeLicense.error);
+    else if (runtimeLicense.value !== rootLicense) {
+      results.push({ ok: false, message: "plugin LICENSE differs from the repository LICENSE" });
+    }
+  }
+  for (const required of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/rill-session.mjs", "LICENSE"]) {
     if (!files.includes(required)) results.push({ ok: false, message: `plugin runtime is missing ${required}` });
   }
   if (files.includes(".claude-plugin/marketplace.json")) {

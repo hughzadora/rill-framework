@@ -108,12 +108,12 @@ defers to pstack without shipping it — and nothing from the host's plugin cach
 beside those two entries is copied. The session environment uses an
 explicit allowlist of non-secret variables, and
 `GH_CONFIG_DIR` points at the throwaway home, so there are no credentials to
-push or publish with. The harness pre-approves exactly two tools: the report
-tool and `Bash`. A headless session has nobody to answer a permission prompt,
-so an unlisted tool is denied rather than queued, and every command assertion
-reads a command the agent ran — a session that cannot run one cannot exercise
-the scenario at all. The sandbox, not the permission prompt, is what bounds
-`Bash`. The working directory is a fresh sandbox that holds only
+push or publish with. The harness pre-approves the report tool, `Bash`, and
+`Read` for the plugin's installed skill resources. A headless session has nobody
+to answer a permission prompt, so an unlisted tool is denied rather than
+queued. The sandbox bounds `Bash`; `Read` can access the mounted plugin
+snapshot and sandbox, not host files. The working directory is a fresh sandbox
+that holds only
 the scenario fixture, and it is deleted after the run even when the session
 fails. The runner proves the namespace with positive and negative canaries before
 launch and refuses to start an agent when the boundary cannot be established;
@@ -202,7 +202,9 @@ plugin at all.
 
 The commit gate validates the scenario file and the runner's unit tests; it
 never runs the suite. Running it costs real agent sessions, so it stays a
-deliberate step rather than something every commit pays for.
+deliberate step rather than something every commit pays for. The harness permits
+only `Read`, `Bash`, and the report tool: `Read` is needed for mounted plugin
+skills, and the filesystem boundary still determines which paths it can access.
 
 ## The baseline
 

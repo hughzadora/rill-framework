@@ -58,11 +58,27 @@ describe("native plugin payload boundary", () => {
       "hooks/rill-session.mjs",
       "skills/rill/SKILL.md",
       "skills/rill/references/owner-policy.md",
+      "LICENSE",
     ]).every((result) => result.ok)).toBe(true);
   });
 
   test("rejects the development workspace and test payload", () => {
-    for (const path of ["package.json", "bun.lock", "packages/rill-compiler/package.json", "hooks/rill-session.test.ts", "evals/scenarios.json", "scripts/release/index.ts", "assets/icon.png", "skills/rill/escape-link [symlink]"]) {
+    for (const path of [
+      "package.json",
+      "bun.lock",
+      "packages/rill-compiler/package.json",
+      "hooks/rill-session.test.ts",
+      "evals/scenarios.json",
+      "scripts/release/index.ts",
+      "assets/icon.png",
+      "skills/rill/escape-link [symlink]",
+      "skills/rill/foo.test.ts",
+      "skills/rill/node_modules/ajv/index.js",
+      "skills/rill/fixtures/example.json",
+      "skills/rill/__tests__/helper.ts",
+      "skills/rill/package.json",
+      "skills/rill/bun.lock",
+    ]) {
       expect(checkPluginPayload([path]).some((result) => !result.ok)).toBe(true);
     }
   });

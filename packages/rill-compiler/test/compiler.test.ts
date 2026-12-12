@@ -102,6 +102,14 @@ test("install, run, check, test, and build commands all render", () => {
   }
 });
 
+test("does not duplicate install commands already grouped in Getting Started", () => {
+  const project = input();
+  project.commands.install = ["claude plugin install rill-framework@rill-framework"];
+  project.sections["getting-started"] = `### Claude Code\n\n\`\`\`sh\n${project.commands.install[0]}\n\`\`\``;
+  const readme = render(project, repo());
+  expect(readme.match(/claude plugin install rill-framework@rill-framework/g)).toHaveLength(1);
+});
+
 test("schema v2 rejects v1, configurable headings and non-root or duplicate outputs", () => {
   const project = input();
   const schema = loadSchema(PACKAGE_ROOT);
