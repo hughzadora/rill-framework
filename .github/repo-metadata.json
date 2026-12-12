@@ -23,7 +23,7 @@
   ],
   "assets": {
     "icon": {
-      "path": ".claude-plugin/icon.png",
+      "path": "plugins/rill-framework/.claude-plugin/icon.png",
       "width": 512,
       "height": 512,
       "max_bytes": 2097152

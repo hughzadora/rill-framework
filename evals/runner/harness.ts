@@ -185,10 +185,10 @@ export function createPluginSnapshot(root = REPO_ROOT): string {
   mkdirSync(snapshot, { recursive: true });
   mkdirSync(join(snapshot, ".claude-plugin"));
   mkdirSync(join(snapshot, "hooks"));
-  for (const file of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/rill-session.mjs"]) {
-    copyFileSync(join(root, file), join(snapshot, file));
+  for (const file of ["plugins/rill-framework/.claude-plugin/plugin.json", "plugins/rill-framework/hooks/hooks.json", "plugins/rill-framework/hooks/rill-session.mjs"]) {
+    copyFileSync(join(root, file), join(snapshot, file.replace("plugins/rill-framework/", "")));
   }
-  cpSync(join(root, "skills"), join(snapshot, "skills"), { recursive: true });
+  cpSync(join(root, "plugins/rill-framework/skills"), join(snapshot, "skills"), { recursive: true });
   return snapshot;
 }
 
@@ -679,9 +679,9 @@ export function nativeSkillCalls(toolUses: ToolUse[]): string[] {
   return [...names].filter((name) => RILL_SKILLS.has(name)).sort();
 }
 
-/** The skill names this repository ships, read from `skills/` once. */
+/** The skill names this repository ships, read from the native plugin runtime once. */
 export const RILL_SKILLS: ReadonlySet<string> = new Set(
-  readdirSync(join(REPO_ROOT, "skills"), { withFileTypes: true })
+  readdirSync(join(REPO_ROOT, "plugins/rill-framework/skills"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name),
 );

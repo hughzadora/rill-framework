@@ -52,7 +52,7 @@
     "getting-started": "Install Rill from your host's plugin marketplace. Install [pstack](https://github.com/cursor/plugins/tree/main/pstack) separately. Rill lifecycle hooks support Claude Code. Other hosts can use their native Rill skill entry where available.",
     "usage": "In Claude Code, enter `/rill-framework:rill` to activate Rill for the current directory and session. `/rill-framework:rill-stop` stops it for that session. `/rill-framework:rill-opt-in` opts the directory into new sessions; `/rill-framework:rill-opt-in off` revokes it. Rill chooses and advances the applicable workflow responsibilities automatically. Follow the installed pstack guidance at the point of need.",
     "development": "Run the repository's native checks and tests with the pinned toolchain.",
-    "project-structure": "Start with the [Rill activation and routing skills](skills/rill/SKILL.md) and [Owner Policy](skills/rill/references/owner-policy.md). Use the compiler package only when working on README generation.",
+    "project-structure": "Start with the [Rill activation and routing skills](https://github.com/hughzadora/rill-framework/blob/main/plugins/rill-framework/skills/rill/SKILL.md) and [Owner Policy](https://github.com/hughzadora/rill-framework/blob/main/plugins/rill-framework/skills/rill/references/owner-policy.md). Use the compiler package only when working on README generation.",
     "contributing": "Open or reuse a GitHub issue, make a focused branch, run relevant checks, and link the verified pull request. Use [private vulnerability reporting](SECURITY.md) for security issues.",
     "license": {
       "spdx": "MIT",

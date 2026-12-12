@@ -143,7 +143,7 @@ jobs:
           git checkout "v${VERSION}"
           # The tag's manifest version must be the version being released; a
           # mismatch means the tag points somewhere other than this release.
-          test "$(jq -r .version plugin.json)" = "${VERSION}"
+          test "$(jq -r .version plugins/rill-framework/.claude-plugin/plugin.json)" = "${VERSION}"
 
       - name: Install dependencies from the locked tag
         if: steps.plan.outputs.action == 'tag-and-release' || steps.plan.outputs.action == 'release-assets-only'

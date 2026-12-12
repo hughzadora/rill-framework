@@ -19,7 +19,7 @@ export const CANONICAL = "plugin.json";
 
 /** Manifests whose `version` must equal the canonical version. */
 export const MIRRORS = [
-  ".claude-plugin/plugin.json",
+  "plugins/rill-framework/.claude-plugin/plugin.json",
   "packages/rill-compiler/package.json",
 ] as const;
 

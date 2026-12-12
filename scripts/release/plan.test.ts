@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { plan, releaseCommitVersion, type PlanInput } from "./plan";
 import type { Commit } from "./version";
 
-const released = ["skills/rill/SKILL.md"];
+const released = ["plugins/rill-framework/skills/rill/SKILL.md"];
 const c = (message: string, paths: readonly string[] = released): Commit => ({ message, paths });
 
 function input(overrides: Partial<PlanInput>): PlanInput {

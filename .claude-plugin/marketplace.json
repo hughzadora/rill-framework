@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "rill-framework",
-      "source": "./",
+      "source": "./plugins/rill-framework",
       "description": "An agent engineering workflow shaped by Owner preferences, using upstream pstack and local-first verification."
     }
   ]
